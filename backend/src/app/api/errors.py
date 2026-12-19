@@ -12,9 +12,7 @@ from app.core.request_context import current_request_id
 def error_response(status_code: int, code: str, message: str) -> JSONResponse:
     return JSONResponse(
         status_code=status_code,
-        content={
-            "error": {"code": code, "message": message, "request_id": current_request_id()}
-        },
+        content={"error": {"code": code, "message": message, "request_id": current_request_id()}},
     )
 
 

@@ -83,6 +83,20 @@ class Settings(BaseSettings):
         return self
 
 
+class DatabaseSettings(BaseSettings):
+    """The minimal slice needed by migrations, so they run without provider keys."""
+
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        env_file_encoding="utf-8",
+        env_ignore_empty=True,
+        extra="ignore",
+    )
+
+    database_url: str
+    embedding_dim: int = Field(gt=0)
+
+
 @lru_cache
 def get_settings() -> Settings:
     return Settings()  # type: ignore[call-arg]
