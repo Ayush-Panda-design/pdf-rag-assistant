@@ -1,0 +1,90 @@
+"""Gemini embeddings behind the Embedder protocol, with retries and typed errors."""
+
+from collections.abc import Sequence
+
+import httpx
+from google import genai
+from google.genai import errors as genai_errors
+from google.genai import types
+
+from app.core.errors import ProviderBusy, ProviderError, ProviderTimeout
+from app.core.retry import retry_call
+
+
+class _TransientProviderError(ProviderError):
+    """A 5xx from the provider. Retried, and surfaced as ProviderError if retries run out."""
+
+
+def _translate(exc: Exception) -> Exception:
+    if isinstance(exc, httpx.TimeoutException):
+        return ProviderTimeout()
+    if isinstance(exc, genai_errors.APIError):
+        if exc.code == 429:
+            return ProviderBusy()
+        if exc.code >= 500:
+            return _TransientProviderError()
+        return ProviderError()
+    if isinstance(exc, httpx.TransportError):
+        return _TransientProviderError()
+    return exc
+
+
+def _is_retryable(exc: Exception) -> bool:
+    return isinstance(exc, ProviderBusy | ProviderTimeout | _TransientProviderError)
+
+
+class GeminiEmbedder:
+    def __init__(
+        self,
+        *,
+        api_key: str,
+        model: str,
+        dimension: int,
+        batch_size: int,
+        timeout_seconds: float,
+        max_retries: int,
+        base_url: str | None = None,
+    ) -> None:
+        self._model = model
+        self._dimension = dimension
+        self._batch_size = batch_size
+        self._max_retries = max_retries
+        options = types.HttpOptions(timeout=int(timeout_seconds * 1000), base_url=base_url)
+        self._client = genai.Client(api_key=api_key, http_options=options)
+
+    @property
+    def model_name(self) -> str:
+        return self._model
+
+    @property
+    def dimension(self) -> int:
+        return self._dimension
+
+    def embed_documents(self, texts: Sequence[str]) -> list[list[float]]:
+        vectors: list[list[float]] = []
+        for start in range(0, len(texts), self._batch_size):
+            batch = list(texts[start : start + self._batch_size])
+            vectors.extend(self._embed(batch, "RETRIEVAL_DOCUMENT"))
+        return vectors
+
+    def embed_query(self, text: str) -> list[float]:
+        return self._embed([text], "RETRIEVAL_QUERY")[0]
+
+    def _embed(self, batch: list[str], task_type: str) -> list[list[float]]:
+        def call() -> list[list[float]]:
+            try:
+                response = self._client.models.embed_content(
+                    model=self._model,
+                    contents=batch,
+                    config=types.EmbedContentConfig(
+                        task_type=task_type, output_dimensionality=self._dimension
+                    ),
+                )
+            except Exception as exc:
+                raise _translate(exc) from exc
+            vectors = [list(e.values or []) for e in response.embeddings or []]
+            if len(vectors) != len(batch) or any(len(v) != self._dimension for v in vectors):
+                raise ProviderError("The provider returned embeddings of an unexpected shape.")
+            return vectors
+
+        return retry_call(call, retries=self._max_retries, is_retryable=_is_retryable)

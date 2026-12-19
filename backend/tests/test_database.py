@@ -1,68 +1,16 @@
 """Database tests. They need Postgres with pgvector (docker compose up -d db) and skip otherwise."""
 
-import os
 import uuid
-from collections.abc import Iterator
-from pathlib import Path
 
 import pytest
-from alembic import command
-from alembic.config import Config
-from sqlalchemy import Engine, create_engine, inspect, text
-from sqlalchemy.exc import IntegrityError, OperationalError
+from sqlalchemy import Engine, inspect, text
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.errors import NotFoundError
 from app.db.models import Chunk
 from app.repositories.documents import DocumentRepository
-
-BACKEND = Path(__file__).resolve().parents[1]
-BASE_URL = os.environ.get("TEST_DATABASE_BASE_URL", "postgresql+psycopg://rag:rag@localhost:5432")
-TEST_DB = "rag_test"
-DIM = 768
-
-
-def _alembic_config() -> Config:
-    config = Config(str(BACKEND / "alembic.ini"))
-    config.set_main_option("script_location", str(BACKEND / "migrations"))
-    return config
-
-
-@pytest.fixture(scope="module")
-def engine() -> Iterator[Engine]:
-    admin = create_engine(f"{BASE_URL}/postgres", isolation_level="AUTOCOMMIT")
-    try:
-        with admin.connect() as conn:
-            exists = conn.scalar(
-                text("SELECT 1 FROM pg_database WHERE datname = :n"), {"n": TEST_DB}
-            )
-            if not exists:
-                conn.execute(text(f"CREATE DATABASE {TEST_DB}"))
-    except OperationalError:
-        pytest.skip("Postgres is not reachable; run `docker compose up -d db`")
-    finally:
-        admin.dispose()
-
-    url = f"{BASE_URL}/{TEST_DB}"
-    with pytest.MonkeyPatch.context() as mp:
-        mp.setenv("DATABASE_URL", url)
-        mp.setenv("EMBEDDING_DIM", str(DIM))
-        command.downgrade(_alembic_config(), "base")
-        command.upgrade(_alembic_config(), "head")
-    engine = create_engine(url)
-    yield engine
-    engine.dispose()
-
-
-@pytest.fixture
-def session(engine: Engine) -> Iterator[Session]:
-    connection = engine.connect()
-    outer = connection.begin()
-    db_session = Session(bind=connection, join_transaction_mode="create_savepoint")
-    yield db_session
-    db_session.close()
-    outer.rollback()
-    connection.close()
+from tests.conftest import DIM, run_migration
 
 
 def test_migration_creates_tables_and_vector_and_text_indexes(engine: Engine) -> None:
@@ -77,12 +25,9 @@ def test_migration_creates_tables_and_vector_and_text_indexes(engine: Engine) ->
 
 
 def test_migration_downgrade_then_upgrade_round_trips(engine: Engine) -> None:
-    with pytest.MonkeyPatch.context() as mp:
-        mp.setenv("DATABASE_URL", f"{BASE_URL}/{TEST_DB}")
-        mp.setenv("EMBEDDING_DIM", str(DIM))
-        command.downgrade(_alembic_config(), "base")
-        assert "chunks" not in inspect(engine).get_table_names()
-        command.upgrade(_alembic_config(), "head")
+    run_migration("downgrade", "base")
+    assert "chunks" not in inspect(engine).get_table_names()
+    run_migration("upgrade", "head")
     assert "chunks" in inspect(engine).get_table_names()
 
 

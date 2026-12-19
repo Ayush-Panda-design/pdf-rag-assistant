@@ -1,0 +1,17 @@
+"""The seam between the API layer and the composition root.
+
+Routes ask this factory for ready-built services; app.container implements it.
+"""
+
+from typing import Protocol
+
+from sqlalchemy.orm import Session
+
+from app.services.documents import DocumentService
+from app.services.upload import UploadService
+
+
+class ServiceFactory(Protocol):
+    def upload_service(self, session: Session) -> UploadService: ...
+
+    def document_service(self, session: Session) -> DocumentService: ...

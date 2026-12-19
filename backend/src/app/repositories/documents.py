@@ -29,6 +29,43 @@ class DocumentRepository:
             raise NotFoundError("Document not found.")
         return document
 
+    def attach_file(
+        self, *, owner_id: str, document_id: uuid.UUID, storage_key: str, page_count: int
+    ) -> None:
+        document = self.get(owner_id=owner_id, document_id=document_id)
+        document.storage_key = storage_key
+        document.page_count = page_count
+        self._session.flush()
+
+    def mark_ready(
+        self,
+        *,
+        owner_id: str,
+        document_id: uuid.UUID,
+        page_count: int,
+        embedding_model: str,
+        embedding_dim: int,
+    ) -> None:
+        document = self.get(owner_id=owner_id, document_id=document_id)
+        document.status = "ready"
+        document.error = None
+        document.page_count = page_count
+        document.embedding_model = embedding_model
+        document.embedding_dim = embedding_dim
+        self._session.flush()
+
+    def mark_failed(self, *, owner_id: str, document_id: uuid.UUID, error: str) -> None:
+        document = self.get(owner_id=owner_id, document_id=document_id)
+        document.status = "failed"
+        document.error = error
+        self._session.flush()
+
+    def reset_for_retry(self, *, owner_id: str, document_id: uuid.UUID) -> None:
+        document = self.get(owner_id=owner_id, document_id=document_id)
+        document.status = "processing"
+        document.error = None
+        self._session.flush()
+
     def find_by_sha256(self, *, owner_id: str, sha256: str) -> Document | None:
         return self._session.scalar(
             select(Document).where(Document.owner_id == owner_id, Document.sha256 == sha256)
