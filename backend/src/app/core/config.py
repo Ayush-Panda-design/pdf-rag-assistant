@@ -1,0 +1,88 @@
+"""Application settings: the single place configuration is read from the environment."""
+
+from functools import lru_cache
+from typing import Literal
+
+from pydantic import Field, SecretStr, model_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    """All configuration comes from environment variables or a local .env file.
+
+    Empty values count as unset. A missing required value stops startup with a clear message.
+    """
+
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        env_file_encoding="utf-8",
+        env_ignore_empty=True,
+        extra="ignore",
+    )
+
+    environment: Literal["development", "test", "production"] = "development"
+    log_level: str = "INFO"
+    database_url: str
+    cors_origins: str = ""
+    demo_owner_id: str = "demo-owner"
+
+    llm_provider: Literal["gemini", "claude"] = "gemini"
+    gemini_api_key: SecretStr | None = None
+    gemini_api_base_url: str | None = None
+    gemini_model: str | None = None
+    anthropic_api_key: SecretStr | None = None
+    anthropic_api_base_url: str | None = None
+    claude_model: str | None = None
+    llm_timeout_seconds: float = Field(default=60, gt=0)
+    llm_max_retries: int = Field(default=2, ge=0)
+    llm_temperature_qa: float = Field(default=0.0, ge=0, le=2)
+    llm_temperature_letter: float = Field(default=0.2, ge=0, le=2)
+
+    embedding_provider: Literal["gemini", "local"] = "gemini"
+    gemini_embedding_model: str | None = None
+    embedding_dim: int | None = Field(default=None, gt=0)
+    embedding_batch_size: int = Field(default=32, gt=0)
+
+    upload_dir: str = "./data/uploads"
+    max_upload_mb: int = Field(default=20, gt=0)
+    max_pdf_pages: int = Field(default=300, gt=0)
+    chunk_size_chars: int = Field(default=800, gt=0)
+    chunk_overlap_chars: int = Field(default=120, ge=0)
+    retrieval_top_k: int = Field(default=6, gt=0)
+    retrieval_min_score: float | None = None
+    context_max_tokens: int = Field(default=3500, gt=0)
+
+    @property
+    def cors_origin_list(self) -> list[str]:
+        return [o.strip() for o in self.cors_origins.split(",") if o.strip()]
+
+    @model_validator(mode="after")
+    def _require_selected_providers(self) -> "Settings":
+        missing: list[str] = []
+        if self.llm_provider == "gemini":
+            if self.gemini_api_key is None:
+                missing.append("GEMINI_API_KEY")
+            if not self.gemini_model:
+                missing.append("GEMINI_MODEL")
+        else:
+            if self.anthropic_api_key is None:
+                missing.append("ANTHROPIC_API_KEY")
+            if not self.claude_model:
+                missing.append("CLAUDE_MODEL")
+        if self.embedding_provider == "gemini":
+            if self.gemini_api_key is None and "GEMINI_API_KEY" not in missing:
+                missing.append("GEMINI_API_KEY")
+            if not self.gemini_embedding_model:
+                missing.append("GEMINI_EMBEDDING_MODEL")
+        if self.embedding_dim is None:
+            missing.append("EMBEDDING_DIM")
+        if missing:
+            raise ValueError("Missing required configuration: " + ", ".join(missing))
+        if self.chunk_overlap_chars >= self.chunk_size_chars:
+            raise ValueError("CHUNK_OVERLAP_CHARS must be smaller than CHUNK_SIZE_CHARS")
+        return self
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()  # type: ignore[call-arg]
