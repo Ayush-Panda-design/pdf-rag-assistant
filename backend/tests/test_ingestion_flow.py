@@ -12,10 +12,10 @@ from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_owner
 from app.core.errors import ProviderBusy
-from app.main import create_app
 from app.rag.fake_embedder import FakeEmbedder
 from app.repositories.chunks import ChunkRepository
-from tests.conftest import DIM, TEST_DB_URL, make_settings
+from tests.conftest import DIM
+from tests.helpers import API, OWNER, build_app, upload
 from tests.pdf_fixtures import (
     LEAVE_POLICY,
     make_blank_pdf,
@@ -23,9 +23,6 @@ from tests.pdf_fixtures import (
     make_image_only_pdf,
     make_pdf,
 )
-
-API = "/api/v1"
-OWNER = "demo-owner"
 
 
 class FlakyEmbedder(FakeEmbedder):
@@ -48,18 +45,6 @@ def _empty_tables(engine: Engine) -> None:
         conn.execute(text("TRUNCATE documents CASCADE"))
 
 
-def build_app(
-    tmp_path: Path, *, embedder: FakeEmbedder | None = None, **overrides: object
-) -> FastAPI:
-    settings = make_settings(
-        database_url=TEST_DB_URL,
-        embedding_dim=DIM,
-        upload_dir=str(tmp_path / "uploads"),
-        **overrides,
-    )
-    return create_app(settings, embedder=embedder or FakeEmbedder(dimension=DIM))
-
-
 @pytest.fixture
 def app(engine: Engine, tmp_path: Path) -> Iterator[FastAPI]:
     yield build_app(tmp_path)
@@ -68,11 +53,6 @@ def app(engine: Engine, tmp_path: Path) -> Iterator[FastAPI]:
 @pytest.fixture
 def pdf_bytes(tmp_path: Path) -> bytes:
     return make_pdf(LEAVE_POLICY, tmp_path / "policy.pdf").read_bytes()
-
-
-def upload(client: TestClient, content: bytes, name: str = "policy.pdf") -> dict:  # type: ignore[type-arg]
-    response = client.post(f"{API}/documents", files={"file": (name, content, "application/pdf")})
-    return {"status_code": response.status_code, **response.json()}
 
 
 def test_upload_then_worker_makes_document_ready_with_chunks_and_timings(

@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_owner, get_services, get_session
 from app.schemas.documents import DocumentView, UploadResponse
+from app.schemas.search import SearchRequest, SearchResponse
 from app.services.factory import ServiceFactory
 
 router = APIRouter(prefix="/documents", tags=["documents"])
@@ -28,6 +29,24 @@ def upload_document(
 @router.get("")
 def list_documents(owner_id: Owner, services: Services, session: DbSession) -> list[DocumentView]:
     return services.document_service(session).list_documents(owner_id=owner_id)
+
+
+@router.post("/{document_id}/search")
+def search_document(
+    document_id: uuid.UUID,
+    body: SearchRequest,
+    owner_id: Owner,
+    services: Services,
+    session: DbSession,
+) -> SearchResponse:
+    """Return the most relevant chunks with scores. Also used to inspect retrieval quality."""
+    return services.search_service(session).search(
+        owner_id=owner_id,
+        document_id=document_id,
+        query=body.query,
+        top_k=body.top_k,
+        mode=body.mode,
+    )
 
 
 @router.get("/{document_id}")

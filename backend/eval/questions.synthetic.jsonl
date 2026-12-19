@@ -1,0 +1,9 @@
+{"id": "q01", "type": "answerable", "question": "How many days of annual leave does a full-time employee get?", "evidence": ["twenty days of paid annual leave"], "pages": [1]}
+{"id": "q02", "type": "answerable", "question": "How far ahead must annual leave be requested?", "evidence": ["at least two weeks before the intended start date"], "pages": [1]}
+{"id": "q03", "type": "answerable", "question": "How many leave days can be carried forward?", "evidence": ["carried forward up to five days"], "pages": [1]}
+{"id": "q04", "type": "answerable", "question": "When is a medical certificate needed for sick leave?", "evidence": ["absence longer than two consecutive days"], "pages": [2]}
+{"id": "q05", "type": "answerable", "question": "How long is parental leave for primary caregivers?", "evidence": ["twenty-six weeks of paid parental leave"], "pages": [2]}
+{"id": "q06", "type": "answerable", "question": "Who has to approve unpaid leave?", "evidence": ["written approval from the department head"], "pages": [3]}
+{"id": "q07", "type": "no_answer", "question": "What is the company's policy on remote work from other countries?"}
+{"id": "q08", "type": "no_answer", "question": "How much is the annual performance bonus?"}
+{"id": "q09", "type": "no_answer", "question": "What time does the office cafeteria open?"}

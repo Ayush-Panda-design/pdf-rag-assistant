@@ -14,8 +14,10 @@ from app.rag.gemini_embedder import GeminiEmbedder
 from app.rag.pdf_loader import PyMuPdfLoader
 from app.rag.ports import Embedder
 from app.repositories.jobs import PostgresJobQueue
+from app.repositories.retrieval import PgHybridRetriever
 from app.services.documents import DocumentService
 from app.services.ingestion import IngestionProcessor
+from app.services.search import SearchService
 from app.services.upload import UploadService
 from app.services.worker import IngestionWorker
 from app.storage.local import LocalFileStorage
@@ -86,3 +88,11 @@ class Container:
 
     def document_service(self, session: Session) -> DocumentService:
         return DocumentService(session)
+
+    def search_service(self, session: Session) -> SearchService:
+        return SearchService(
+            session=session,
+            embedder=self.embedder,
+            retriever_factory=lambda s: PgHybridRetriever(s, self.embedder),
+            default_top_k=self._settings.retrieval_top_k,
+        )
