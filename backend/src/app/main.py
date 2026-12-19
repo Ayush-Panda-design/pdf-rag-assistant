@@ -1,25 +1,50 @@
 """Application factory. Run with: uvicorn app.main:create_app --factory"""
 
+import threading
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.errors import register_error_handlers
 from app.api.middleware import RequestContextMiddleware
 from app.api.router import api_router
+from app.container import Container
 from app.core.config import Settings, get_settings
 from app.core.logging import configure_logging
 from app.db.session import create_db_engine, create_session_factory
+from app.rag.ports import Embedder
 
 
-def create_app(settings: Settings | None = None) -> FastAPI:
+def create_app(settings: Settings | None = None, *, embedder: Embedder | None = None) -> FastAPI:
     settings = settings or get_settings()
     configure_logging(settings.log_level)
 
-    app = FastAPI(title="PDF RAG API", version="0.1.0")
     engine = create_db_engine(settings.database_url)
+    session_factory = create_session_factory(engine)
+    container = Container(settings, session_factory, embedder=embedder)
+
+    @asynccontextmanager
+    async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+        stop = threading.Event()
+        thread: threading.Thread | None = None
+        if settings.worker_enabled:
+            thread = threading.Thread(
+                target=container.worker.run_forever, args=(stop,), name="ingestion-worker"
+            )
+            thread.start()
+        yield
+        stop.set()
+        if thread is not None:
+            thread.join(timeout=10)
+
+    app = FastAPI(title="PDF RAG API", version="0.1.0", lifespan=lifespan)
     app.state.settings = settings
     app.state.engine = engine
-    app.state.session_factory = create_session_factory(engine)
+    app.state.session_factory = session_factory
+    app.state.services = container
+    app.state.container = container
 
     app.add_middleware(
         CORSMiddleware,

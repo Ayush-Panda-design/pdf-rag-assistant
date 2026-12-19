@@ -29,6 +29,60 @@ class DatabaseUnavailable(AppError):
     message = "The database is unavailable."
 
 
+class InvalidPdf(AppError):
+    status_code = 422
+    code = "INVALID_PDF"
+    message = "The file is not a valid PDF."
+
+
+class FileTooLarge(AppError):
+    status_code = 413
+    code = "FILE_TOO_LARGE"
+    message = "The file exceeds the upload size limit."
+
+
+class TooManyPages(AppError):
+    status_code = 422
+    code = "TOO_MANY_PAGES"
+    message = "The PDF has more pages than allowed."
+
+
+class EncryptedPdf(AppError):
+    status_code = 422
+    code = "ENCRYPTED_PDF"
+    message = "Encrypted or password-protected PDFs are not supported."
+
+
+class NoExtractableText(AppError):
+    status_code = 422
+    code = "NO_EXTRACTABLE_TEXT"
+    message = "No text could be extracted. Scanned PDFs are not supported (no OCR)."
+
+
+class EmbeddingMismatch(AppError):
+    status_code = 409
+    code = "EMBEDDING_MISMATCH"
+    message = "The document was embedded with a different model or dimension."
+
+
+class ProviderBusy(AppError):
+    status_code = 503
+    code = "LLM_BUSY"
+    message = "The AI provider is busy. Please retry shortly."
+
+
+class ProviderTimeout(AppError):
+    status_code = 504
+    code = "LLM_TIMEOUT"
+    message = "The AI provider timed out."
+
+
+class ProviderError(AppError):
+    status_code = 502
+    code = "PROVIDER_ERROR"
+    message = "The AI provider returned an error."
+
+
 class ProviderNotConfigured(AppError):
     status_code = 503
     code = "PROVIDER_NOT_CONFIGURED"

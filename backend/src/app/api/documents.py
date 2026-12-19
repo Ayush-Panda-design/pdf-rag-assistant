@@ -1,0 +1,37 @@
+import uuid
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, UploadFile
+from sqlalchemy.orm import Session
+
+from app.api.deps import get_current_owner, get_services, get_session
+from app.schemas.documents import DocumentView, UploadResponse
+from app.services.factory import ServiceFactory
+
+router = APIRouter(prefix="/documents", tags=["documents"])
+
+Owner = Annotated[str, Depends(get_current_owner)]
+Services = Annotated[ServiceFactory, Depends(get_services)]
+DbSession = Annotated[Session, Depends(get_session)]
+
+
+@router.post("", status_code=202)
+def upload_document(
+    file: UploadFile, owner_id: Owner, services: Services, session: DbSession
+) -> UploadResponse:
+    """Accept a PDF. Processing continues in the background; poll GET /documents/{id}."""
+    return services.upload_service(session).upload(
+        owner_id=owner_id, filename=file.filename, stream=file.file
+    )
+
+
+@router.get("")
+def list_documents(owner_id: Owner, services: Services, session: DbSession) -> list[DocumentView]:
+    return services.document_service(session).list_documents(owner_id=owner_id)
+
+
+@router.get("/{document_id}")
+def get_document(
+    document_id: uuid.UUID, owner_id: Owner, services: Services, session: DbSession
+) -> DocumentView:
+    return services.document_service(session).get(owner_id=owner_id, document_id=document_id)

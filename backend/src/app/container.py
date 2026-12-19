@@ -1,0 +1,88 @@
+"""Composition root: builds concrete implementations from settings and wires services.
+
+This is the only module that knows which implementation backs each protocol.
+"""
+
+from pathlib import Path
+
+from sqlalchemy.orm import Session, sessionmaker
+
+from app.core.config import Settings
+from app.core.errors import ProviderNotConfigured
+from app.rag.chunker import SectionChunker
+from app.rag.gemini_embedder import GeminiEmbedder
+from app.rag.pdf_loader import PyMuPdfLoader
+from app.rag.ports import Embedder
+from app.repositories.jobs import PostgresJobQueue
+from app.services.documents import DocumentService
+from app.services.ingestion import IngestionProcessor
+from app.services.upload import UploadService
+from app.services.worker import IngestionWorker
+from app.storage.local import LocalFileStorage
+
+
+def build_embedder(settings: Settings) -> Embedder:
+    if settings.embedding_provider == "gemini":
+        if (
+            settings.gemini_api_key is None
+            or not settings.gemini_embedding_model
+            or settings.embedding_dim is None
+        ):
+            raise ProviderNotConfigured("Gemini embedding settings are incomplete.")
+        return GeminiEmbedder(
+            api_key=settings.gemini_api_key.get_secret_value(),
+            model=settings.gemini_embedding_model,
+            dimension=settings.embedding_dim,
+            batch_size=settings.embedding_batch_size,
+            timeout_seconds=settings.llm_timeout_seconds,
+            max_retries=settings.llm_max_retries,
+            base_url=settings.gemini_api_base_url,
+        )
+    raise ProviderNotConfigured("The local embedding provider is not implemented yet.")
+
+
+class Container:
+    def __init__(
+        self,
+        settings: Settings,
+        session_factory: sessionmaker[Session],
+        *,
+        embedder: Embedder | None = None,
+    ) -> None:
+        self._settings = settings
+        self._session_factory = session_factory
+        self.storage = LocalFileStorage(Path(settings.upload_dir))
+        self.loader = PyMuPdfLoader(
+            max_pages=settings.max_pdf_pages, min_extracted_chars=settings.min_extracted_chars
+        )
+        self.chunker = SectionChunker(
+            chunk_size=settings.chunk_size_chars, overlap=settings.chunk_overlap_chars
+        )
+        self.embedder = embedder or build_embedder(settings)
+        self.processor = IngestionProcessor(
+            session_factory=session_factory,
+            storage=self.storage,
+            loader=self.loader,
+            chunker=self.chunker,
+            embedder=self.embedder,
+            max_attempts=settings.job_max_attempts,
+        )
+        self.worker = IngestionWorker(
+            session_factory=session_factory,
+            processor=self.processor,
+            poll_seconds=settings.worker_poll_seconds,
+            stale_seconds=settings.job_stale_seconds,
+            max_attempts=settings.job_max_attempts,
+        )
+
+    def upload_service(self, session: Session) -> UploadService:
+        return UploadService(
+            session=session,
+            storage=self.storage,
+            loader=self.loader,
+            queue=PostgresJobQueue(session),
+            max_upload_bytes=self._settings.max_upload_mb * 1024 * 1024,
+        )
+
+    def document_service(self, session: Session) -> DocumentService:
+        return DocumentService(session)

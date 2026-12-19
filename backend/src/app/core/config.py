@@ -51,6 +51,12 @@ class Settings(BaseSettings):
     retrieval_top_k: int = Field(default=6, gt=0)
     retrieval_min_score: float | None = None
     context_max_tokens: int = Field(default=3500, gt=0)
+    min_extracted_chars: int = Field(default=100, ge=0)
+
+    worker_enabled: bool = True
+    worker_poll_seconds: float = Field(default=2.0, gt=0)
+    job_max_attempts: int = Field(default=3, gt=0)
+    job_stale_seconds: int = Field(default=300, gt=0)
 
     @property
     def cors_origin_list(self) -> list[str]:

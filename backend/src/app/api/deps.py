@@ -6,6 +6,7 @@ from fastapi import Request
 from sqlalchemy.orm import Session
 
 from app.core.config import Settings
+from app.services.factory import ServiceFactory
 
 
 def get_settings_dep(request: Request) -> Settings:
@@ -19,6 +20,11 @@ def get_session(request: Request) -> Iterator[Session]:
         yield session
     finally:
         session.close()
+
+
+def get_services(request: Request) -> ServiceFactory:
+    services: ServiceFactory = request.app.state.services
+    return services
 
 
 def get_current_owner(request: Request) -> str:
