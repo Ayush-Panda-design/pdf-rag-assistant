@@ -1,6 +1,7 @@
 """PyMuPDF-backed PdfLoader. Raises typed errors for unusable files."""
 
 from pathlib import Path
+from typing import Any
 
 import pymupdf
 
@@ -29,7 +30,8 @@ class PyMuPdfLoader:
 
     def load(self, path: Path) -> list[ExtractedPage]:
         try:
-            document = pymupdf.open(path)
+            # PyMuPDF's type information is partial; treat the document as Any at this boundary.
+            document: Any = pymupdf.open(path)
         except Exception as exc:
             raise InvalidPdf() from exc
 
