@@ -60,9 +60,14 @@ export function Composer({
         onKeyDown={onKeyDown}
       />
       <div className="composer-foot">
-        <span className="hint" aria-live="off">
-          {value.length > maxChars * 0.8 ? `${value.length}/${maxChars}` : "Enter to send, Shift+Enter for a new line"}
-        </span>
+        {value.length > maxChars * 0.8 ? (
+          <span className="hint" aria-live="off">
+            {value.length}/{maxChars}
+          </span>
+        ) : (
+          // Keyboard advice means nothing on a touchscreen, so phones hide it.
+          <span className="hint composer-keys">Enter to send, Shift+Enter for a new line</span>
+        )}
         <button type="submit" className="send" aria-label="Send" disabled={!canSend}>
           <Icon name="send" />
         </button>

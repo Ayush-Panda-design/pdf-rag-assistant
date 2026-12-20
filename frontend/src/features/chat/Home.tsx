@@ -88,7 +88,7 @@ export function Home({ draft, setDraft, onUploaded, onOpen, inputRef }: Props) {
           onChange={setDraft}
           onSubmit={() => (isGuest ? openSignIn() : setNeedsDocument(true))}
           disabled={false}
-          placeholder="Add a PDF below, then ask anything about it…"
+          placeholder="Add a PDF, then ask anything…"
           maxChars={config.maxMessageChars}
           inputRef={inputRef}
         />
