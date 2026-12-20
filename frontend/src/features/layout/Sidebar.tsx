@@ -60,7 +60,7 @@ export function Sidebar(props: Props) {
     <aside className="sidebar" aria-label="Sidebar">
       <div className="brand">
         <BrandMark />
-        <span className="brand-name">PDF Assistant</span>
+        <span className="brand-name">Evidrion</span>
         <button
           type="button"
           className="icon-button"

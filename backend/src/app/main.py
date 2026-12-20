@@ -47,7 +47,7 @@ def create_app(
         if thread is not None:
             thread.join(timeout=10)
 
-    app = FastAPI(title="PDF RAG API", version="0.1.0", lifespan=lifespan)
+    app = FastAPI(title="Evidrion API", version="0.1.0", lifespan=lifespan)
     app.state.settings = settings
     app.state.engine = engine
     app.state.session_factory = session_factory

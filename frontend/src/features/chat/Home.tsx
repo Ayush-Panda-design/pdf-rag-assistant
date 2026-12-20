@@ -22,6 +22,7 @@ export function Home({ draft, setDraft, onUploaded, inputRef }: Props) {
   return (
     <section className="home" aria-label="New chat">
       <div className="home-body">
+        <p className="home-tagline">Evidrion · Every answer, backed by evidence</p>
         <h1>Chat with your PDF</h1>
         <p className="home-lead">
           Ask questions or draft letters. Every answer comes only from your document.

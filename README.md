@@ -1,4 +1,6 @@
-# PDF RAG
+# Evidrion
+
+*Every answer, backed by evidence.* A RAG app: ask questions and draft letters from your PDFs.
 
 Chat with a PDF: answers and letters generated strictly from the uploaded document.
 
