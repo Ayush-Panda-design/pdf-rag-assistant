@@ -4,6 +4,7 @@ import type { RefObject } from "react";
 import { useSendMessage } from "../../api/chat";
 import type { DocumentView } from "../../api/types";
 import { Icon } from "../../components/Icon";
+import { EmptyChatArt } from "../../components/Illustrations";
 import { config } from "../../config";
 import { describeError } from "../../lib/errors";
 import { DocumentBanner } from "../documents/DocumentBanner";
@@ -120,6 +121,7 @@ export function ChatWindow({ document, session, update, draft, setDraft, inputRe
       <div className="messages" role="log" aria-label="Conversation" aria-live="polite">
         {ready && session.items.length === 0 && (
           <div className="empty">
+            <EmptyChatArt />
             <h2>Ask about this document</h2>
             <p className="hint">
               Answers come only from the PDF, with the pages they were found on.

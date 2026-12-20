@@ -4,9 +4,17 @@ import type { DocumentView } from "../../api/types";
 export function DocumentBanner({ document }: { document: DocumentView }) {
   if (document.status === "processing") {
     return (
-      <p role="status" className="banner banner-info">
-        <span className="spinner" aria-hidden="true" />
-        Reading <strong>{document.filename}</strong>. You can ask questions as soon as it's ready.
+      <p role="status" className="banner banner-info banner-reading">
+        <span className="read-doc" aria-hidden="true">
+          <i />
+          <i />
+          <i />
+        </span>
+        <span>
+          Reading <strong>{document.filename}</strong>. You can ask questions as soon as it's
+          ready.
+        </span>
+        <span className="read-bar" aria-hidden="true" />
       </p>
     );
   }

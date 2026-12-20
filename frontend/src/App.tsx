@@ -4,6 +4,7 @@ import { ApiError } from "./api/client";
 import { useChatHistory } from "./api/chat";
 import { useDocument } from "./api/documents";
 import { Icon } from "./components/Icon";
+import { LoadingChat } from "./components/Loading";
 import { useAuth } from "./features/auth/AuthContext";
 import { ChatWindow } from "./features/chat/ChatWindow";
 import { Home } from "./features/chat/Home";
@@ -151,13 +152,15 @@ export default function App() {
               setDraft={setDraft}
               inputRef={inputRef}
             />
+          ) : !document.isError && !history.isError ? (
+            <LoadingChat />
           ) : (
             <p className="page-note" role="status">
               {document.isError
                 ? describeError(document.error).message
                 : history.isError
                   ? describeError(history.error).message
-                  : "Loading your chat…"}
+                  : ""}
               {history.isError && (
                 <button type="button" className="button pill" onClick={() => void history.refetch()}>
                   Try again
