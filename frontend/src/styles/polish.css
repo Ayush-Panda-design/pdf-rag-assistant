@@ -677,27 +677,29 @@
 /* Phones: everything the first visit needs fits on one screen, with thumb-sized buttons. */
 @media (max-width: 760px) {
   .home-body {
-    justify-content: flex-start;
-    padding: 4px 16px 20px;
+    justify-content: safe center;
+    padding: 4px 16px 9vh;
   }
 
   .home-body .art-hero {
     display: none;
   }
 
-  .home-body .home-tagline {
-    margin: 8px 0 6px;
-    font-size: 0.78rem;
+  /* Less to read: the headline, the message box and the buttons. The rest is for bigger screens. */
+  .home-body .home-tagline,
+  .home-body .home-lead,
+  .home .trust,
+  .home .features {
+    display: none;
   }
 
   .home-body h1 {
-    font-size: 1.9rem;
+    margin-bottom: 22px;
+    font-size: 2.1rem;
   }
 
-  .home-body .home-lead {
-    margin: 8px auto 16px;
-    font-size: 0.95rem;
-    line-height: 1.45;
+  .recent-list li:nth-child(n + 3) {
+    display: none;
   }
 
   .home-body .composer {
