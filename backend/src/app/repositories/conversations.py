@@ -1,0 +1,68 @@
+"""Conversation and message persistence. Every lookup is scoped by owner."""
+
+import uuid
+from typing import Any
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.core.errors import NotFoundError
+from app.db.models import Conversation, Message
+
+
+class ConversationRepository:
+    def __init__(self, session: Session) -> None:
+        self._session = session
+
+    def create(self, *, owner_id: str, document_id: uuid.UUID) -> Conversation:
+        conversation = Conversation(owner_id=owner_id, document_id=document_id)
+        self._session.add(conversation)
+        self._session.flush()
+        return conversation
+
+    def get(
+        self, *, owner_id: str, conversation_id: uuid.UUID, document_id: uuid.UUID
+    ) -> Conversation:
+        """A conversation belongs to one document; any mismatch is reported as not found."""
+        conversation = self._session.scalar(
+            select(Conversation).where(
+                Conversation.id == conversation_id,
+                Conversation.owner_id == owner_id,
+                Conversation.document_id == document_id,
+            )
+        )
+        if conversation is None:
+            raise NotFoundError("Conversation not found.")
+        return conversation
+
+    def add_message(
+        self,
+        *,
+        conversation_id: uuid.UUID,
+        role: str,
+        content: str,
+        kind: str | None = None,
+        citations: list[dict[str, Any]] | None = None,
+        answerable: bool | None = None,
+        model: str | None = None,
+        prompt_version: str | None = None,
+        tokens_in: int | None = None,
+        tokens_out: int | None = None,
+        latency_ms: int | None = None,
+    ) -> Message:
+        message = Message(
+            conversation_id=conversation_id,
+            role=role,
+            content=content,
+            kind=kind,
+            citations=citations,
+            answerable=answerable,
+            model=model,
+            prompt_version=prompt_version,
+            tokens_in=tokens_in,
+            tokens_out=tokens_out,
+            latency_ms=latency_ms,
+        )
+        self._session.add(message)
+        self._session.flush()
+        return message

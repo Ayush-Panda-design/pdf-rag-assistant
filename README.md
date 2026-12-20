@@ -57,6 +57,25 @@ Full-text terms are OR-ed so a natural-language question still matches. Every qu
 `document_id` and `owner_id`. A document embedded with a different model or dimension than the one
 configured is refused with `409 EMBEDDING_MISMATCH`.
 
+## Asking questions
+
+`POST /api/v1/chat` with `{"document_id": "...", "message": "...", "conversation_id": null}`.
+
+The reply has `kind` of `answer` or `insufficient_context`, the `answer`, and `citations` (page,
+section and the exact excerpt used). Answers are accepted only when grounded:
+
+1. If `RETRIEVAL_MIN_SCORE` is set and no retrieved chunk is at least that similar to the question,
+   the model is not called and the reply is the fixed refusal text.
+2. The model sees only the retrieved chunks, each in a `<source id="S1">` block, and must cite those
+   ids. Document text is escaped so it cannot close a block or add a fake one.
+3. An answer with no valid citation is refused. Ids the model invented are dropped, and page numbers
+   come from our own records, never from the model's text.
+
+Every turn is saved with the model, prompt version, token counts and latency. Each question is
+answered on its own: earlier turns in a conversation are stored but not yet sent to the model.
+Prompts live in `backend/src/app/prompt.py`. Without a Gemini key the endpoint returns a
+`PROVIDER_NOT_CONFIGURED` or provider error instead of an answer.
+
 ## Evaluating retrieval
 
 ```powershell

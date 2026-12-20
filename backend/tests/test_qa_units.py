@@ -1,0 +1,145 @@
+"""QA pieces that need no database: citation rules and the Gemini adapter (SDK stubbed)."""
+
+from collections.abc import Iterator
+from types import SimpleNamespace
+from typing import Any
+
+import pytest
+from google.genai import errors as genai_errors
+
+from app.core.errors import ProviderBusy, ProviderError
+from app.llm.base import LLMMessage
+from app.llm.gemini_client import GeminiLLMClient
+from app.prompt import QAModelOutput
+from app.rag.citations import check_citations
+from app.rag.context import ContextItem
+from app.rag.ports import RetrievedChunk
+from tests.conftest import FAKE_KEY
+
+# --- citation check (pure) --------------------------------------------------------------------
+
+
+def item(source_id: str) -> ContextItem:
+    chunk = RetrievedChunk(
+        chunk_id=f"c-{source_id}", document_id="d", page_start=1, page_end=1,
+        section=None, raw_text="t", score=1.0,
+    )  # fmt: skip
+    return ContextItem(source_id=source_id, chunk=chunk)
+
+
+def test_citation_check_rules() -> None:
+    context = [item("S1"), item("S2")]
+    ok = check_citations(
+        answerable=True, answer=" Yes. ", cited_ids=["[S2]", "S1", "S2"], context=context
+    )
+    assert ok.accepted and ok.answer == "Yes." and [s.source_id for s in ok.sources] == ["S2", "S1"]
+
+    mixed = check_citations(answerable=True, answer="Yes", cited_ids=["S1", "S7"], context=context)
+    assert mixed.accepted and mixed.unknown_ids == ["S7"]
+
+    reasons = {
+        "model_refused": check_citations(
+            answerable=False, answer="x", cited_ids=["S1"], context=context
+        ),
+        "empty_answer": check_citations(
+            answerable=True, answer="  ", cited_ids=["S1"], context=context
+        ),
+        "no_valid_citations": check_citations(
+            answerable=True, answer="x", cited_ids=["S7"], context=context
+        ),
+    }
+    assert {name: check.reason for name, check in reasons.items()} == {n: n for n in reasons}
+
+
+# --- Gemini adapter (SDK stubbed) -------------------------------------------------------------
+
+
+class _StubModels:
+    def __init__(self, outcomes: list[object]) -> None:
+        self.outcomes = outcomes
+        self.requests: list[dict[str, Any]] = []
+
+    def generate_content(self, *, model: str, contents: Any, config: Any) -> Any:
+        self.requests.append({"model": model, "contents": contents, "config": config})
+        outcome = self.outcomes.pop(0)
+        if isinstance(outcome, Exception):
+            raise outcome
+        return outcome
+
+
+def gemini_reply(text_: str | None, *, usage: tuple[int, int] | None = (7, 3)) -> Any:
+    meta = (
+        SimpleNamespace(prompt_token_count=usage[0], candidates_token_count=usage[1])
+        if usage
+        else None
+    )
+    return SimpleNamespace(text=text_, usage_metadata=meta)
+
+
+def gemini(outcomes: list[object], retries: int = 2) -> GeminiLLMClient:
+    client = GeminiLLMClient(
+        api_key=FAKE_KEY, model="test-model", timeout_seconds=5, max_retries=retries
+    )
+    client._client = SimpleNamespace(models=_StubModels(outcomes))  # type: ignore[assignment]
+    return client
+
+
+GOOD = '{"answerable": true, "answer": "Twenty days.", "citations": ["S1"]}'
+MESSAGES = [LLMMessage("system", "rules"), LLMMessage("user", "q")]
+
+
+def call(client: GeminiLLMClient) -> Any:
+    return client.generate_structured(messages=MESSAGES, schema=QAModelOutput, temperature=0.0)
+
+
+@pytest.fixture(autouse=False)
+def _no_sleep(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    monkeypatch.setattr("app.core.retry.time.sleep", lambda _: None)
+    yield
+
+
+def test_gemini_client_parses_structured_reply_and_reports_usage() -> None:
+    client = gemini([gemini_reply(GOOD)])
+    result = call(client)
+    assert result.parsed == QAModelOutput(answerable=True, answer="Twenty days.", citations=["S1"])
+    assert (result.model, result.tokens_in, result.tokens_out) == ("test-model", 7, 3)
+
+    request = client._client.models.requests[0]  # type: ignore[attr-defined]
+    assert request["config"].system_instruction == "rules"
+    assert request["config"].temperature == 0.0
+    assert request["config"].response_mime_type == "application/json"
+    assert [c.role for c in request["contents"]] == ["user"]  # the system message is not a turn
+
+
+@pytest.mark.usefixtures("_no_sleep")
+def test_gemini_client_retries_busy_then_succeeds() -> None:
+    client = gemini([genai_errors.APIError(429, {}), gemini_reply(GOOD)])
+    assert call(client).parsed.answerable is True
+    assert len(client._client.models.requests) == 2  # type: ignore[attr-defined]
+
+
+@pytest.mark.usefixtures("_no_sleep")
+def test_gemini_client_gives_up_after_retries_with_a_typed_error() -> None:
+    client = gemini([genai_errors.APIError(429, {})] * 3, retries=2)
+    with pytest.raises(ProviderBusy):
+        call(client)
+
+
+def test_gemini_client_does_not_retry_client_errors() -> None:
+    client = gemini([genai_errors.APIError(400, {}), gemini_reply(GOOD)])
+    with pytest.raises(ProviderError):
+        call(client)
+    assert len(client._client.models.requests) == 1  # type: ignore[attr-defined]
+
+
+@pytest.mark.parametrize(
+    "bad", [None, "", "not json", '{"answerable": true}', '{"answerable": "maybe"}']
+)
+def test_gemini_client_rejects_empty_or_malformed_replies(bad: str | None) -> None:
+    with pytest.raises(ProviderError):
+        call(gemini([gemini_reply(bad)]))
+
+
+def test_gemini_client_tolerates_missing_usage() -> None:
+    result = call(gemini([gemini_reply(GOOD, usage=None)]))
+    assert (result.tokens_in, result.tokens_out) == (None, None)

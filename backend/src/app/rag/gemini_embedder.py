@@ -2,35 +2,12 @@
 
 from collections.abc import Sequence
 
-import httpx
 from google import genai
-from google.genai import errors as genai_errors
 from google.genai import types
 
-from app.core.errors import ProviderBusy, ProviderError, ProviderTimeout
+from app.core.errors import ProviderError
+from app.core.provider_errors import is_retryable, translate_provider_error
 from app.core.retry import retry_call
-
-
-class _TransientProviderError(ProviderError):
-    """A 5xx from the provider. Retried, and surfaced as ProviderError if retries run out."""
-
-
-def _translate(exc: Exception) -> Exception:
-    if isinstance(exc, httpx.TimeoutException):
-        return ProviderTimeout()
-    if isinstance(exc, genai_errors.APIError):
-        if exc.code == 429:
-            return ProviderBusy()
-        if exc.code >= 500:
-            return _TransientProviderError()
-        return ProviderError()
-    if isinstance(exc, httpx.TransportError):
-        return _TransientProviderError()
-    return exc
-
-
-def _is_retryable(exc: Exception) -> bool:
-    return isinstance(exc, ProviderBusy | ProviderTimeout | _TransientProviderError)
 
 
 class GeminiEmbedder:
@@ -81,10 +58,10 @@ class GeminiEmbedder:
                     ),
                 )
             except Exception as exc:
-                raise _translate(exc) from exc
+                raise translate_provider_error(exc) from exc
             vectors = [list(e.values or []) for e in response.embeddings or []]
             if len(vectors) != len(batch) or any(len(v) != self._dimension for v in vectors):
                 raise ProviderError("The provider returned embeddings of an unexpected shape.")
             return vectors
 
-        return retry_call(call, retries=self._max_retries, is_retryable=_is_retryable)
+        return retry_call(call, retries=self._max_retries, is_retryable=is_retryable)

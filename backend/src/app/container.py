@@ -9,6 +9,8 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from app.core.config import Settings
 from app.core.errors import ProviderNotConfigured
+from app.llm.base import LLMClient
+from app.llm.gemini_client import GeminiLLMClient
 from app.rag.chunker import SectionChunker
 from app.rag.gemini_embedder import GeminiEmbedder
 from app.rag.pdf_loader import PyMuPdfLoader
@@ -17,6 +19,7 @@ from app.repositories.jobs import PostgresJobQueue
 from app.repositories.retrieval import PgHybridRetriever
 from app.services.documents import DocumentService
 from app.services.ingestion import IngestionProcessor
+from app.services.qa import QAService
 from app.services.search import SearchService
 from app.services.upload import UploadService
 from app.services.worker import IngestionWorker
@@ -43,6 +46,20 @@ def build_embedder(settings: Settings) -> Embedder:
     raise ProviderNotConfigured("The local embedding provider is not implemented yet.")
 
 
+def build_llm(settings: Settings) -> LLMClient:
+    if settings.llm_provider == "gemini":
+        if settings.gemini_api_key is None or not settings.gemini_model:
+            raise ProviderNotConfigured("Gemini LLM settings are incomplete.")
+        return GeminiLLMClient(
+            api_key=settings.gemini_api_key.get_secret_value(),
+            model=settings.gemini_model,
+            timeout_seconds=settings.llm_timeout_seconds,
+            max_retries=settings.llm_max_retries,
+            base_url=settings.gemini_api_base_url,
+        )
+    raise ProviderNotConfigured("The Claude provider is not implemented yet.")
+
+
 class Container:
     def __init__(
         self,
@@ -50,9 +67,11 @@ class Container:
         session_factory: sessionmaker[Session],
         *,
         embedder: Embedder | None = None,
+        llm: LLMClient | None = None,
     ) -> None:
         self._settings = settings
         self._session_factory = session_factory
+        self.llm = llm or build_llm(settings)
         self.storage = LocalFileStorage(Path(settings.upload_dir))
         self.loader = PyMuPdfLoader(
             max_pages=settings.max_pdf_pages, min_extracted_chars=settings.min_extracted_chars
@@ -95,4 +114,16 @@ class Container:
             embedder=self.embedder,
             retriever_factory=lambda s: PgHybridRetriever(s, self.embedder),
             default_top_k=self._settings.retrieval_top_k,
+        )
+
+    def qa_service(self, session: Session) -> QAService:
+        return QAService(
+            session=session,
+            embedder=self.embedder,
+            retriever_factory=lambda s: PgHybridRetriever(s, self.embedder),
+            llm=self.llm,
+            top_k=self._settings.retrieval_top_k,
+            min_similarity=self._settings.retrieval_min_score,
+            context_max_tokens=self._settings.context_max_tokens,
+            temperature=self._settings.llm_temperature_qa,
         )

@@ -1,0 +1,81 @@
+"""Gemini text generation behind the LLMClient protocol, with retries and typed errors."""
+
+from collections.abc import Sequence
+
+from google import genai
+from google.genai import types
+from pydantic import BaseModel, ValidationError
+
+from app.core.errors import ProviderError
+from app.core.provider_errors import is_retryable, translate_provider_error
+from app.core.retry import retry_call
+from app.llm.base import LLMMessage, LLMResponse
+
+
+class GeminiLLMClient:
+    def __init__(
+        self,
+        *,
+        api_key: str,
+        model: str,
+        timeout_seconds: float,
+        max_retries: int,
+        base_url: str | None = None,
+    ) -> None:
+        self._model = model
+        self._max_retries = max_retries
+        options = types.HttpOptions(timeout=int(timeout_seconds * 1000), base_url=base_url)
+        self._client = genai.Client(api_key=api_key, http_options=options)
+
+    def generate_structured[T: BaseModel](
+        self,
+        *,
+        messages: Sequence[LLMMessage],
+        schema: type[T],
+        temperature: float,
+    ) -> LLMResponse[T]:
+        system = "\n\n".join(m.content for m in messages if m.role == "system") or None
+        contents = [
+            types.Content(
+                role="model" if m.role == "assistant" else "user",
+                parts=[types.Part(text=m.content)],
+            )
+            for m in messages
+            if m.role != "system"
+        ]
+        config = types.GenerateContentConfig(
+            system_instruction=system,
+            temperature=temperature,
+            response_mime_type="application/json",
+            response_schema=schema,
+        )
+
+        def call() -> types.GenerateContentResponse:
+            try:
+                return self._client.models.generate_content(
+                    model=self._model, contents=contents, config=config
+                )
+            except Exception as exc:
+                raise translate_provider_error(exc) from exc
+
+        response = retry_call(call, retries=self._max_retries, is_retryable=is_retryable)
+
+        # A blocked or empty reply has no text; a malformed one fails validation. Neither is
+        # retried: the same prompt would most likely fail the same way.
+        text = response.text
+        if not text:
+            raise ProviderError("The provider returned an empty response.")
+        try:
+            parsed = schema.model_validate_json(text)
+        except ValidationError as exc:
+            raise ProviderError(
+                "The provider returned a response in an unexpected format."
+            ) from exc
+
+        usage = response.usage_metadata
+        return LLMResponse(
+            parsed=parsed,
+            model=self._model,
+            tokens_in=usage.prompt_token_count if usage else None,
+            tokens_out=usage.candidates_token_count if usage else None,
+        )
