@@ -3,7 +3,7 @@
 import logging
 import uuid
 from collections.abc import Callable
-from typing import Any
+from typing import Any, Literal
 
 from sqlalchemy.orm import Session
 
@@ -110,7 +110,9 @@ class QAService:
                 reason = grounded.reason
 
         accepted = grounded is not None and grounded.accepted
-        kind = "answer" if accepted else "insufficient_context"
+        kind: Literal["answer", "insufficient_context"] = (
+            "answer" if accepted else "insufficient_context"
+        )
         answer_text = grounded.answer if grounded is not None and accepted else REFUSAL_TEXT
         citations = (
             [self._citation(item) for item in grounded.sources]
