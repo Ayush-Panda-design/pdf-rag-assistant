@@ -71,6 +71,17 @@ class DocumentRepository:
             select(Document).where(Document.owner_id == owner_id, Document.sha256 == sha256)
         )
 
+    def delete(self, *, owner_id: str, document_id: uuid.UUID) -> str | None:
+        """Remove the document. The database cascades to its chunks, jobs, chats and messages.
+
+        Returns the storage key of the uploaded file so the caller can remove it too.
+        """
+        document = self.get(owner_id=owner_id, document_id=document_id)
+        storage_key = document.storage_key
+        self._session.delete(document)
+        self._session.flush()
+        return storage_key
+
     def list_for_owner(self, *, owner_id: str) -> Sequence[Document]:
         return self._session.scalars(
             select(Document).where(Document.owner_id == owner_id).order_by(Document.created_at)

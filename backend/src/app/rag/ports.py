@@ -32,6 +32,7 @@ class RetrievedChunk:
     raw_text: str
     score: float  # ranking score (RRF for hybrid); only meaningful relative to other results
     similarity: float | None = None  # cosine similarity to the query, comparable across queries
+    chunk_index: int | None = None  # position in the document; lets neighbours be found
 
 
 class PdfLoader(Protocol):
@@ -66,4 +67,12 @@ class Retriever(Protocol):
         owner_id: str,
         top_k: int,
         mode: RetrievalMode = "hybrid",
+    ) -> list[RetrievedChunk]: ...
+
+
+class NeighbourFetcher(Protocol):
+    """Reads specific chunks by position, so context can include the text around a hit."""
+
+    def fetch_by_index(
+        self, *, document_id: str, owner_id: str, indices: Sequence[int]
     ) -> list[RetrievedChunk]: ...

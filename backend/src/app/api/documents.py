@@ -1,7 +1,7 @@
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, UploadFile
+from fastapi import APIRouter, Depends, Response, UploadFile
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_owner, get_services, get_session
@@ -54,3 +54,12 @@ def get_document(
     document_id: uuid.UUID, owner_id: Owner, services: Services, session: DbSession
 ) -> DocumentView:
     return services.document_service(session).get(owner_id=owner_id, document_id=document_id)
+
+
+@router.delete("/{document_id}", status_code=204)
+def delete_document(
+    document_id: uuid.UUID, owner_id: Owner, services: Services, session: DbSession
+) -> Response:
+    """Remove a document together with its chunks, chats and stored file."""
+    services.document_service(session).delete(owner_id=owner_id, document_id=document_id)
+    return Response(status_code=204)

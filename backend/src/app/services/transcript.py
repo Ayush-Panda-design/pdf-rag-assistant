@@ -13,26 +13,47 @@ class HistoryItem:
     content: str
 
 
+# The letter is still open after these: more details or "try again" continue it.
+_OPEN_LETTER = ("letter_needs_info", "letter_rejected")
+
+# Saved as the kind of a user message that changes a finished letter, so later turns can tell it
+# apart from the start of a new letter.
+LETTER_EDIT = "letter_edit"
+
+
 def pending_letter(history: Sequence[HistoryItem]) -> bool:
-    """True when the last reply was a request for more letter details."""
-    return (
-        bool(history)
-        and history[-1].role == "assistant"
-        and history[-1].kind == ("letter_needs_info")
-    )
+    """True when the last reply asked for letter details or rejected its own draft."""
+    return bool(history) and history[-1].role == "assistant" and history[-1].kind in _OPEN_LETTER
 
 
-def letter_transcript(history: Sequence[HistoryItem], message: str) -> list[TranscriptTurn]:
+def finished_letter(history: Sequence[HistoryItem]) -> bool:
+    """True when this conversation has a finished letter that could be edited."""
+    return any(i.role == "assistant" and i.kind == "letter_ready" for i in history)
+
+
+def letter_transcript(
+    history: Sequence[HistoryItem], message: str, *, editing: bool = False
+) -> list[TranscriptTurn]:
     """The letter's turns so far plus the new message.
 
-    The letter began at the first message of the trailing run that ends with a needs-info reply;
+    The letter began at the first message of the trailing run of open-letter replies;
     anything before the last answer, refusal or finished letter belongs to something else.
+
+    When editing, the run continues back through the latest finished letter, skipping anything
+    said since, to the request that started it. An earlier edit is followed back the same way, so
+    the user's original details survive any number of edits. A new letter never follows back.
     """
     run: list[HistoryItem] = []
+    seeking = editing  # looking for the finished letter that is being changed
     for item in reversed(history):
-        if item.role == "assistant" and item.kind != "letter_needs_info":
+        if seeking:
+            if item.role != "assistant" or item.kind != "letter_ready":
+                continue
+            seeking = False
+        elif item.role == "assistant" and item.kind not in _OPEN_LETTER:
             break
         run.append(item)
+        seeking = item.role == "user" and item.kind == LETTER_EDIT
     run.reverse()
     turns = [
         TranscriptTurn(role="user" if i.role == "user" else "assistant", content=i.content)
@@ -40,3 +61,16 @@ def letter_transcript(history: Sequence[HistoryItem], message: str) -> list[Tran
     ]
     turns.append(TranscriptTurn(role="user", content=message))
     return turns
+
+
+def recent_turns(history: Sequence[HistoryItem], *, limit: int = 6) -> list[TranscriptTurn]:
+    """The last few messages, used to resolve follow-ups like "what about the second one?"."""
+    return [
+        TranscriptTurn(role="user" if i.role == "user" else "assistant", content=i.content)
+        for i in history[-limit:]
+    ]
+
+
+def last_was_clarification(history: Sequence[HistoryItem]) -> bool:
+    """True when the previous assistant reply was a clarifying question, so asking again is off."""
+    return bool(history) and history[-1].role == "assistant" and history[-1].kind == "clarification"

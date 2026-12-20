@@ -43,6 +43,7 @@ export async function request<T>(path: string, init?: RequestInit): Promise<T> {
     throw new ApiError(0, "NETWORK_ERROR", "Could not reach the server.");
   }
   if (!response.ok) throw await toApiError(response);
+  if (response.status === 204) return undefined as T;
   return (await response.json()) as T;
 }
 

@@ -39,6 +39,7 @@ export function installFakeApi(handler: Handler): RecordedCall[] {
       };
       calls.push(call);
       const reply = handler(call);
+      if (reply.status === 204) return new Response(null, { status: 204 });
       return new Response(JSON.stringify(reply.json), {
         status: reply.status ?? 200,
         headers: { "Content-Type": "application/json" },
@@ -77,6 +78,9 @@ export function chatResponse(overrides: Partial<ChatResponse> = {}): ChatRespons
     citations: [CITATION],
     questions: [],
     letter: null,
+    options: [],
+    issues: [],
+    interpreted_as: null,
     conversation_id: "conv-1",
     message_id: "msg-1",
     ...overrides,

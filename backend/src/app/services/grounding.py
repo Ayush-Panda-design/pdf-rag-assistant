@@ -5,8 +5,13 @@ from typing import Literal
 
 from app.core.timing import StageTimer
 from app.prompt import ContextBlock
-from app.rag.context import ContextItem, build_context
-from app.rag.ports import RetrievedChunk, Retriever
+from app.rag.context import (
+    ContextItem,
+    build_context,
+    build_expanded_context,
+    neighbour_indices,
+)
+from app.rag.ports import NeighbourFetcher, RetrievedChunk, Retriever
 from app.schemas.chat import CitationView
 
 Skip = Literal["below_similarity_floor", "context_empty"]
@@ -16,6 +21,7 @@ Skip = Literal["below_similarity_floor", "context_empty"]
 class GroundingContext:
     items: list[ContextItem] = field(default_factory=list)
     retrieved: int = 0
+    expanded: int = 0  # neighbouring chunks added around the best hits
     skip: Skip | None = None  # set when the model should not be called at all
     timings_ms: dict[str, float] = field(default_factory=dict)
 
@@ -39,11 +45,17 @@ class ContextProvider:
         top_k: int,
         min_similarity: float | None,
         context_max_tokens: int,
+        neighbours: NeighbourFetcher | None = None,
+        expand_top: int = 3,
+        neighbour_window: int = 1,
     ) -> None:
         self._retriever = retriever
         self._top_k = top_k
         self._min_similarity = min_similarity
         self._context_max_tokens = context_max_tokens
+        self._neighbours = neighbours
+        self._expand_top = expand_top
+        self._neighbour_window = neighbour_window
 
     def fetch(self, *, query: str, owner_id: str, document_id: str) -> GroundingContext:
         timer = StageTimer()
@@ -55,7 +67,22 @@ class ContextProvider:
         if not self._is_relevant(chunks):
             result.skip = "below_similarity_floor"
             return result
-        result.items = build_context(chunks, max_tokens=self._context_max_tokens)
+        extra: list[RetrievedChunk] = []
+        if self._neighbours is not None:
+            wanted = neighbour_indices(
+                chunks, expand_top=self._expand_top, window=self._neighbour_window
+            )
+            with timer.stage("neighbours"):
+                extra = self._neighbours.fetch_by_index(
+                    document_id=document_id, owner_id=owner_id, indices=wanted
+                )
+        if extra:
+            result.items = build_expanded_context(
+                chunks, extra, max_tokens=self._context_max_tokens
+            )
+            result.expanded = sum(1 for i in result.items if i.chunk.score == 0.0)
+        else:
+            result.items = build_context(chunks, max_tokens=self._context_max_tokens)
         if not result.items:
             result.skip = "context_empty"
         return result

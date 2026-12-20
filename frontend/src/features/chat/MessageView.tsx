@@ -3,7 +3,14 @@ import { CitationList } from "./CitationList";
 import { LetterView } from "./LetterView";
 import type { ChatItem } from "./useChatSessions";
 
-function AssistantContent({ response }: { response: ChatResponse }) {
+interface ContentProps {
+  response: ChatResponse;
+  /** Only the newest clarifying question can still be answered by picking an option. */
+  canChoose: boolean;
+  onChoose: (option: string) => void;
+}
+
+function AssistantContent({ response, canChoose, onChoose }: ContentProps) {
   switch (response.kind) {
     case "answer":
       return (
@@ -17,6 +24,34 @@ function AssistantContent({ response }: { response: ChatResponse }) {
         <>
           <p className="bubble-label">Not found in the document</p>
           <p className="prose">{response.answer}</p>
+        </>
+      );
+    case "letter_rejected":
+      return (
+        <>
+          <p className="bubble-label">Letter not finished</p>
+          <p className="prose">{response.answer}</p>
+        </>
+      );
+    case "clarification":
+      return (
+        <>
+          <p className="bubble-label">Which one do you mean?</p>
+          <p className="prose">{response.answer}</p>
+          <ul className="options" aria-label="Choose one">
+            {response.options.map((option) => (
+              <li key={option}>
+                <button
+                  type="button"
+                  className="chip"
+                  disabled={!canChoose}
+                  onClick={() => onChoose(option)}
+                >
+                  {option}
+                </button>
+              </li>
+            ))}
+          </ul>
         </>
       );
     case "letter_needs_info": {
@@ -40,10 +75,12 @@ function AssistantContent({ response }: { response: ChatResponse }) {
 interface Props {
   item: ChatItem;
   onRetry: (text: string, itemId: string) => void;
+  onChoose: (option: string) => void;
   canRetry: boolean;
+  isLatest: boolean;
 }
 
-export function MessageView({ item, onRetry, canRetry }: Props) {
+export function MessageView({ item, onRetry, onChoose, canRetry, isLatest }: Props) {
   if (item.role === "user") {
     return (
       <div className="turn turn-user">
@@ -71,10 +108,18 @@ export function MessageView({ item, onRetry, canRetry }: Props) {
       </div>
     );
   }
+  const { response } = item;
   return (
     <div className="turn turn-assistant">
-      <div className={`bubble bubble-assistant bubble-${item.response.kind}`}>
-        <AssistantContent response={item.response} />
+      <div className={`bubble bubble-assistant bubble-${response.kind}`}>
+        {response.interpreted_as && (
+          <p className="hint interpreted">Understood as: {response.interpreted_as}</p>
+        )}
+        <AssistantContent
+          response={response}
+          canChoose={isLatest && canRetry}
+          onChoose={onChoose}
+        />
       </div>
     </div>
   );

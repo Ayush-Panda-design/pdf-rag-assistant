@@ -4,6 +4,7 @@ from app.core.timing import StageTimer
 from app.llm.base import LLMClient, LLMMessage
 from app.prompt import PROMPT_VERSION, REFUSAL_TEXT, QAModelOutput, build_qa_messages
 from app.rag.citations import check_citations
+from app.rag.clarify import check_clarification
 from app.services.grounding import ContextProvider, citation_view
 from app.services.turn import Turn
 
@@ -14,7 +15,15 @@ class QAResponder:
         self._llm = llm
         self._temperature = temperature
 
-    def answer(self, *, question: str, owner_id: str, document_id: str) -> Turn:
+    def answer(
+        self,
+        *,
+        question: str,
+        typed: str | None = None,
+        owner_id: str,
+        document_id: str,
+        allow_clarification: bool = True,
+    ) -> Turn:
         context = self._provider.fetch(query=question, owner_id=owner_id, document_id=document_id)
         turn = Turn(
             kind="insufficient_context",
@@ -22,6 +31,7 @@ class QAResponder:
             prompt_version=PROMPT_VERSION,
             reason=context.skip or "ok",
             retrieved=context.retrieved,
+            expanded=context.expanded,
             timings_ms=dict(context.timings_ms),
         )
         if context.skip is not None:
@@ -29,7 +39,12 @@ class QAResponder:
 
         messages = [
             LLMMessage(role="system" if m.role == "system" else "user", content=m.content)
-            for m in build_qa_messages(question, context.blocks())
+            for m in build_qa_messages(
+                question,
+                context.blocks(),
+                typed=typed if typed is not None and typed != question else None,
+                allow_clarification=allow_clarification,
+            )
         ]
         timer = StageTimer()
         with timer.stage("llm"):
@@ -41,10 +56,24 @@ class QAResponder:
         turn.tokens_in = response.tokens_in
         turn.tokens_out = response.tokens_out
 
+        parsed = response.parsed
+        if allow_clarification:
+            clarification = check_clarification(
+                answerable=parsed.answerable,
+                question=parsed.clarification,
+                options=parsed.options,
+            )
+            if clarification is not None:
+                turn.kind = "clarification"
+                turn.text = clarification.question
+                turn.options = clarification.options
+                turn.reason = "clarification"
+                return turn
+
         checked = check_citations(
-            answerable=response.parsed.answerable,
-            answer=response.parsed.answer,
-            cited_ids=response.parsed.citations,
+            answerable=parsed.answerable,
+            answer=parsed.answer,
+            cited_ids=parsed.citations,
             context=context.items,
         )
         turn.reason = checked.reason

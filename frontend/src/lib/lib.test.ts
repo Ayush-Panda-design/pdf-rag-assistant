@@ -37,6 +37,12 @@ describe("describeError", () => {
     expect(encrypted.message).toMatch(/password/i);
   });
 
+  it("explains a spent usage limit and does not offer an instant retry", () => {
+    const info = describeError(new ApiError(503, "LLM_QUOTA_EXHAUSTED", "raw"));
+    expect(info.retryable).toBe(false);
+    expect(info.message).toMatch(/usage limit/i);
+  });
+
   it("never shows raw server text for an unknown code", () => {
     const info = describeError(new ApiError(500, "SOMETHING_NEW", "stack trace here"));
     expect(info.message).not.toContain("stack trace");

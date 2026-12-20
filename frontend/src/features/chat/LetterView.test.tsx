@@ -22,9 +22,34 @@ describe("separator", () => {
     expect(separator("Dear Sir,\n", "Text")).toBe("");
     expect(separator("Text", "\nRegards")).toBe("");
   });
+
+  it("adds no space before closing punctuation or after an opening bracket", () => {
+    expect(separator("the 5th semester", ".")).toBe("");
+    expect(separator("parsing", ", and")).toBe("");
+    expect(separator("(", "note")).toBe("");
+    expect(separator("Text", "(note)")).toBe(" ");
+  });
 });
 
 describe("LetterView", () => {
+  it("shows what to check before sending, above the letter", () => {
+    const warned = chatResponse({
+      ...LETTER,
+      issues: ["Only confirmed employees may ask, and you said you are on probation."],
+    });
+    render(<LetterView response={warned} />);
+    const note = screen.getByRole("complementary", { name: "Before you send this" });
+    expect(note).toHaveTextContent("you said you are on probation");
+    expect(note.compareDocumentPosition(screen.getByTestId("letter-body"))).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING,
+    );
+  });
+
+  it("shows no note when nothing is wrong", () => {
+    render(<LetterView response={LETTER} />);
+    expect(screen.queryByRole("complementary")).not.toBeInTheDocument();
+  });
+
   it("marks each segment by where it came from", () => {
     render(<LetterView response={LETTER} />);
     expect(screen.getByText("Leave needs two weeks notice.")).toHaveClass("seg-doc");

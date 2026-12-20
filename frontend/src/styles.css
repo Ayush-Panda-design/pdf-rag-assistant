@@ -553,3 +553,92 @@ textarea {
   justify-content: space-between;
   align-items: center;
 }
+
+/* Clarifying questions and rephrased questions */
+
+.options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.chip:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.interpreted {
+  font-style: italic;
+}
+
+.letter-issues {
+  margin-bottom: 0.75rem;
+  padding: 0.6rem 0.8rem;
+  border-left: 4px solid #b7791f;
+  border-radius: 4px;
+  background: #fffaf0;
+}
+
+.letter-issues ul {
+  margin: 0.25rem 0 0;
+  padding-left: 1.1rem;
+}
+
+.document-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.document-delete {
+  align-self: flex-end;
+  padding: 2px 8px;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: 0.78rem;
+  cursor: pointer;
+}
+
+.document-delete:hover,
+.document-delete:focus-visible {
+  color: var(--danger, #f87171);
+  text-decoration: underline;
+}
+
+.document-confirm {
+  padding: 8px 10px;
+  border: 1px solid var(--danger, #f87171);
+  border-radius: 10px;
+  font-size: 0.85rem;
+}
+
+.document-confirm p {
+  margin: 0 0 8px;
+}
+
+.document-confirm-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.document-confirm-actions button {
+  padding: 4px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface-2);
+  color: inherit;
+  cursor: pointer;
+}
+
+.document-confirm-actions .danger {
+  border-color: var(--danger, #f87171);
+  color: var(--danger, #f87171);
+}
+
+.document-delete-error {
+  color: var(--danger, #f87171);
+}

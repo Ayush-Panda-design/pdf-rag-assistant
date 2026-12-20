@@ -12,6 +12,8 @@ const MESSAGES: Record<string, string> = {
   EMBEDDING_MISMATCH:
     "This document was processed with a different AI model. Upload it again to use it.",
   LLM_BUSY: "The AI service is busy right now. Please try again shortly.",
+  LLM_QUOTA_EXHAUSTED:
+    "The AI service's usage limit has been reached (a free plan's daily cap, for example). Trying again soon won't help; wait for the limit to reset or use a different model or key.",
   LLM_TIMEOUT: "The AI service took too long to respond. Please try again.",
   PROVIDER_ERROR: "The AI service returned an error. Please try again.",
   PROVIDER_NOT_CONFIGURED: "The AI service isn't set up on the server yet.",

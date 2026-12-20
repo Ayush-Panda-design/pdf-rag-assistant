@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 from app.core.errors import (
     AppError,
     NoExtractableText,
+    NotFoundError,
     ProviderBusy,
     ProviderError,
     ProviderTimeout,
@@ -118,8 +119,11 @@ class IngestionProcessor:
     def _fail(self, job: Job, error: str) -> None:
         with self._session_factory() as session:
             PostgresJobQueue(session).mark_failed(job.job_id, error)
-            DocumentRepository(session).mark_failed(
-                owner_id=job.owner_id, document_id=uuid.UUID(job.document_id), error=error
-            )
+            try:
+                DocumentRepository(session).mark_failed(
+                    owner_id=job.owner_id, document_id=uuid.UUID(job.document_id), error=error
+                )
+            except NotFoundError:
+                pass  # the user deleted the document while it was being processed
             session.commit()
         logger.error("ingestion_failed", extra={"ctx": {"job_id": job.job_id, "error": error}})

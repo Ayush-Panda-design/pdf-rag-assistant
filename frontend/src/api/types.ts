@@ -32,7 +32,13 @@ export interface LetterSegment {
   citations: Citation[];
 }
 
-export type ChatKind = "answer" | "insufficient_context" | "letter_needs_info" | "letter_ready";
+export type ChatKind =
+  | "answer"
+  | "insufficient_context"
+  | "letter_needs_info"
+  | "letter_ready"
+  | "letter_rejected"
+  | "clarification";
 
 export interface ChatRequest {
   document_id: string;
@@ -47,6 +53,12 @@ export interface ChatResponse {
   citations: Citation[];
   questions: string[];
   letter: LetterSegment[] | null;
+  /** Choices offered by a clarifying question. */
+  options: string[];
+  /** Problems with a finished letter the user should read before sending it. */
+  issues: string[];
+  /** How the question was understood, when it was rephrased before searching. */
+  interpreted_as: string | null;
   conversation_id: string;
   message_id: string;
 }

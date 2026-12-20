@@ -15,5 +15,23 @@ services:
       timeout: 3s
       retries: 10
 
+  # Optional: run the API in a container (`docker compose --profile api up -d --build`).
+  # Settings come from backend/.env; only the DB host and upload path differ inside Docker.
+  api:
+    profiles: ["api"]
+    build: ./backend
+    env_file: ./backend/.env
+    environment:
+      DATABASE_URL: postgresql+psycopg://rag:rag@db:5432/rag
+      UPLOAD_DIR: /data/uploads
+    ports:
+      - "8000:8000"
+    volumes:
+      - uploads:/data/uploads
+    depends_on:
+      db:
+        condition: service_healthy
+
 volumes:
   pgdata:
+  uploads:

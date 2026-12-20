@@ -13,6 +13,11 @@ export function useDocuments() {
   return useQuery({
     queryKey: documentKeys.all,
     queryFn: () => request<DocumentView[]>("/documents"),
+    // Keep the list's status badges honest while anything is still being processed.
+    refetchInterval: (query) =>
+      query.state.data?.some((document) => document.status === "processing")
+        ? config.pollIntervalMs
+        : false,
   });
 }
 
@@ -37,6 +42,17 @@ export function useUploadDocument() {
     },
     onSuccess: (document) => {
       queryClient.setQueryData(documentKeys.one(document.id), document);
+      void queryClient.invalidateQueries({ queryKey: documentKeys.all });
+    },
+  });
+}
+
+export function useDeleteDocument() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => request<void>(`/documents/${id}`, { method: "DELETE" }),
+    onSuccess: (_result, id) => {
+      queryClient.removeQueries({ queryKey: documentKeys.one(id) });
       void queryClient.invalidateQueries({ queryKey: documentKeys.all });
     },
   });

@@ -73,12 +73,20 @@ export function ChatWindow({ document, session, update }: Props) {
     void submit(message, false);
   }
 
+  function onChoose(option: string) {
+    void submit(option, true);
+  }
+
   const lastAssistant = [...session.items].reverse().find((item) => item.role === "assistant");
   const awaitingDetails =
     lastAssistant?.role === "assistant" && lastAssistant.response.kind === "letter_needs_info";
+  const awaitingChoice =
+    lastAssistant?.role === "assistant" && lastAssistant.response.kind === "clarification";
   const placeholder = awaitingDetails
     ? "Type the details asked for above…"
-    : "Ask a question or request a letter…";
+    : awaitingChoice
+      ? "Pick an option above, or type your own answer…"
+      : "Ask a question or request a letter…";
 
   return (
     <section className="chat" aria-label={`Chat about ${document.filename}`}>
@@ -112,8 +120,15 @@ export function ChatWindow({ document, session, update }: Props) {
             </div>
           </div>
         )}
-        {session.items.map((item) => (
-          <MessageView key={item.id} item={item} onRetry={onRetry} canRetry={!send.isPending} />
+        {session.items.map((item, index) => (
+          <MessageView
+            key={item.id}
+            item={item}
+            onRetry={onRetry}
+            onChoose={onChoose}
+            canRetry={!send.isPending}
+            isLatest={index === session.items.length - 1}
+          />
         ))}
         {send.isPending && (
           <div className="turn turn-assistant" role="status">
