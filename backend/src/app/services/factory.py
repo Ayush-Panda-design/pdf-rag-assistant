@@ -7,8 +7,8 @@ from typing import Protocol
 
 from sqlalchemy.orm import Session
 
+from app.services.chat import ChatService
 from app.services.documents import DocumentService
-from app.services.qa import QAService
 from app.services.search import SearchService
 from app.services.upload import UploadService
 
@@ -20,4 +20,4 @@ class ServiceFactory(Protocol):
 
     def search_service(self, session: Session) -> SearchService: ...
 
-    def qa_service(self, session: Session) -> QAService: ...
+    def chat_service(self, session: Session) -> ChatService: ...

@@ -1,9 +1,11 @@
 import uuid
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, StringConstraints
+from pydantic import BaseModel, Field, StringConstraints
 
 Message = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2000)]
+
+Kind = Literal["answer", "insufficient_context", "letter_needs_info", "letter_ready"]
 
 
 class ChatRequest(BaseModel):
@@ -21,10 +23,17 @@ class CitationView(BaseModel):
     excerpt: str
 
 
+class LetterSegmentView(BaseModel):
+    tag: Literal["DOC", "USER", "FORMAL"]
+    text: str
+    citations: list[CitationView]  # DOC segments only
+
+
 class ChatResponse(BaseModel):
-    # Letter kinds ("letter_needs_info", "letter_ready") join this list in the letters PR.
-    kind: Literal["answer", "insufficient_context"]
-    answer: str
+    kind: Kind
+    answer: str  # the answer, the full letter text, the questions to ask, or the refusal text
     citations: list[CitationView]
+    questions: list[str] = Field(default_factory=list)  # letter_needs_info
+    letter: list[LetterSegmentView] | None = None  # letter_ready
     conversation_id: uuid.UUID
     message_id: uuid.UUID

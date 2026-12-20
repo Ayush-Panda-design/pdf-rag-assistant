@@ -71,8 +71,26 @@ section and the exact excerpt used). Answers are accepted only when grounded:
 3. An answer with no valid citation is refused. Ids the model invented are dropped, and page numbers
    come from our own records, never from the model's text.
 
-Every turn is saved with the model, prompt version, token counts and latency. Each question is
-answered on its own: earlier turns in a conversation are stored but not yet sent to the model.
+### Letters
+
+The same endpoint drafts letters. Each turn starts with a small classification call (`question` or
+`letter`) that also knows whether a letter is waiting for details, so "I'm Asha, leave 3 to 7 March"
+continues the letter while a new question is answered as a question. The reply `kind` is then:
+
+- `letter_needs_info`: `questions` lists what is missing. Answer in the same `conversation_id`.
+- `letter_ready`: `answer` is the full letter and `letter` lists its segments, each tagged
+  - `DOC`: a fact from the document, with citations (page, section, excerpt)
+  - `USER`: a detail you typed
+  - `FORMAL`: salutation, closing or connecting wording
+- `insufficient_context`: the document doesn't support this letter, or the draft failed a check.
+
+The model proposes the tags, and code enforces them: every `DOC` segment must cite a source that was
+really provided, a letter needs at least one `DOC` segment, `FORMAL` text may contain no digits, and
+any number in a `USER` segment must appear in what you typed. Spelled-out numbers are not checked.
+
+Every turn is saved with the model, prompt version, token counts (intent call plus answer call) and
+latency. Question answering treats each question on its own: earlier turns are stored but not sent
+to the model, except that a letter in progress sees its own earlier messages.
 Prompts live in `backend/src/app/prompt.py`. Without a Gemini key the endpoint returns a
 `PROVIDER_NOT_CONFIGURED` or provider error instead of an answer.
 

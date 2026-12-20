@@ -35,6 +35,17 @@ class ConversationRepository:
             raise NotFoundError("Conversation not found.")
         return conversation
 
+    def list_messages(self, *, conversation_id: uuid.UUID) -> list[Message]:
+        """Oldest first. A turn's two rows share one commit time, and 'user' sorts after
+        'assistant', so descending role puts the question before its reply."""
+        return list(
+            self._session.scalars(
+                select(Message)
+                .where(Message.conversation_id == conversation_id)
+                .order_by(Message.created_at, Message.role.desc())
+            )
+        )
+
     def add_message(
         self,
         *,

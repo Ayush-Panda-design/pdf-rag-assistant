@@ -17,9 +17,13 @@ from app.rag.pdf_loader import PyMuPdfLoader
 from app.rag.ports import Embedder
 from app.repositories.jobs import PostgresJobQueue
 from app.repositories.retrieval import PgHybridRetriever
+from app.services.chat import ChatService
 from app.services.documents import DocumentService
+from app.services.grounding import ContextProvider
 from app.services.ingestion import IngestionProcessor
-from app.services.qa import QAService
+from app.services.intent import IntentClassifier
+from app.services.letters import LetterResponder
+from app.services.qa import QAResponder
 from app.services.search import SearchService
 from app.services.upload import UploadService
 from app.services.worker import IngestionWorker
@@ -116,14 +120,21 @@ class Container:
             default_top_k=self._settings.retrieval_top_k,
         )
 
-    def qa_service(self, session: Session) -> QAService:
-        return QAService(
-            session=session,
-            embedder=self.embedder,
-            retriever_factory=lambda s: PgHybridRetriever(s, self.embedder),
-            llm=self.llm,
+    def chat_service(self, session: Session) -> ChatService:
+        provider = ContextProvider(
+            retriever=PgHybridRetriever(session, self.embedder),
             top_k=self._settings.retrieval_top_k,
             min_similarity=self._settings.retrieval_min_score,
             context_max_tokens=self._settings.context_max_tokens,
-            temperature=self._settings.llm_temperature_qa,
+        )
+        return ChatService(
+            session=session,
+            embedder=self.embedder,
+            classifier=IntentClassifier(llm=self.llm),
+            qa=QAResponder(
+                provider=provider, llm=self.llm, temperature=self._settings.llm_temperature_qa
+            ),
+            letters=LetterResponder(
+                provider=provider, llm=self.llm, temperature=self._settings.llm_temperature_letter
+            ),
         )

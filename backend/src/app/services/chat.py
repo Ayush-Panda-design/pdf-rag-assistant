@@ -1,0 +1,144 @@
+"""One chat turn: route to question answering or letter drafting, then persist and respond."""
+
+import logging
+import uuid
+
+from sqlalchemy.orm import Session
+
+from app.rag.ports import Embedder
+from app.repositories.conversations import ConversationRepository
+from app.repositories.documents import DocumentRepository
+from app.schemas.chat import ChatResponse
+from app.services.intent import IntentClassifier
+from app.services.letters import LetterResponder
+from app.services.qa import QAResponder
+from app.services.search import ensure_searchable
+from app.services.transcript import HistoryItem, letter_transcript, pending_letter
+from app.services.turn import Turn
+
+logger = logging.getLogger("app.chat")
+
+
+def _sum(*values: int | None) -> int | None:
+    present = [v for v in values if v is not None]
+    return sum(present) if present else None
+
+
+class ChatService:
+    def __init__(
+        self,
+        *,
+        session: Session,
+        embedder: Embedder,
+        classifier: IntentClassifier,
+        qa: QAResponder,
+        letters: LetterResponder,
+    ) -> None:
+        self._session = session
+        self._documents = DocumentRepository(session)
+        self._conversations = ConversationRepository(session)
+        self._embedder = embedder
+        self._classifier = classifier
+        self._qa = qa
+        self._letters = letters
+
+    def handle(
+        self,
+        *,
+        owner_id: str,
+        document_id: uuid.UUID,
+        message: str,
+        conversation_id: uuid.UUID | None = None,
+    ) -> ChatResponse:
+        document = self._documents.get(owner_id=owner_id, document_id=document_id)
+        ensure_searchable(document, self._embedder)
+
+        history: list[HistoryItem] = []
+        if conversation_id is None:
+            conversation = self._conversations.create(owner_id=owner_id, document_id=document_id)
+        else:
+            conversation = self._conversations.get(
+                owner_id=owner_id, conversation_id=conversation_id, document_id=document_id
+            )
+            history = [
+                HistoryItem(role=m.role, kind=m.kind, content=m.content)
+                for m in self._conversations.list_messages(conversation_id=conversation.id)
+            ]
+
+        intent = self._classifier.classify(message, pending_letter=pending_letter(history))
+        if intent.intent == "letter":
+            turn = self._letters.draft(
+                transcript=letter_transcript(history, message),
+                owner_id=owner_id,
+                document_id=str(document_id),
+            )
+        else:
+            turn = self._qa.answer(
+                question=message, owner_id=owner_id, document_id=str(document_id)
+            )
+
+        tokens_in = _sum(intent.tokens_in, turn.tokens_in)
+        tokens_out = _sum(intent.tokens_out, turn.tokens_out)
+        reply = self._save(conversation.id, message, turn, intent.model, tokens_in, tokens_out)
+        self._session.commit()
+
+        logger.info(
+            "chat_turn",
+            extra={
+                "ctx": {
+                    "document_id": str(document_id),
+                    "conversation_id": str(conversation.id),
+                    "intent": intent.intent,
+                    "kind": turn.kind,
+                    "reason": turn.reason,
+                    "retrieved": turn.retrieved,
+                    "cited": len(turn.citations),
+                    "unknown_citations": turn.unknown_citations,
+                    "tokens_in": tokens_in,
+                    "tokens_out": tokens_out,
+                    "timings_ms": turn.timings_ms,
+                }
+            },
+        )
+        return ChatResponse(
+            kind=turn.kind,
+            answer=turn.text,
+            citations=turn.citations,
+            questions=turn.questions,
+            letter=turn.letter,
+            conversation_id=conversation.id,
+            message_id=reply,
+        )
+
+    def _save(
+        self,
+        conversation_id: uuid.UUID,
+        message: str,
+        turn: Turn,
+        intent_model: str,
+        tokens_in: int | None,
+        tokens_out: int | None,
+    ) -> uuid.UUID:
+        self._conversations.add_message(
+            conversation_id=conversation_id, role="user", content=message
+        )
+        answerable = {
+            "answer": True,
+            "letter_ready": True,
+            "insufficient_context": False,
+            "letter_needs_info": None,
+        }[turn.kind]
+        saved = self._conversations.add_message(
+            conversation_id=conversation_id,
+            role="assistant",
+            content=turn.text,
+            kind=turn.kind,
+            citations=[c.model_dump(mode="json") for c in turn.citations],
+            answerable=answerable,
+            model=turn.model or intent_model,
+            prompt_version=turn.prompt_version,
+            tokens_in=tokens_in,
+            tokens_out=tokens_out,
+            latency_ms=round(sum(turn.timings_ms.values())),
+        )
+        return saved.id
