@@ -1,0 +1,17 @@
+// Every tunable value comes from the environment (see .env.example); nothing is hardcoded here
+// except safe fallbacks that match the backend's defaults.
+
+function number(value: unknown, fallback: number): number {
+  const parsed = Number(value);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
+}
+
+const env = import.meta.env;
+
+export const config = {
+  /** Empty means "same origin", which the dev proxy or a reverse proxy then forwards. */
+  apiBaseUrl: String(env.VITE_API_BASE_URL ?? "").replace(/\/+$/, ""),
+  maxUploadMb: number(env.VITE_MAX_UPLOAD_MB, 20),
+  maxMessageChars: number(env.VITE_MAX_MESSAGE_CHARS, 2000),
+  pollIntervalMs: number(env.VITE_POLL_INTERVAL_MS, 2000),
+};

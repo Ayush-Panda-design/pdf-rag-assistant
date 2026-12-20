@@ -17,6 +17,12 @@ backend/src/app/
   services/      use cases: ingestion, Q&A, letters
   api/           routes, middleware, error envelope
   main.py        composition root (create_app)
+
+frontend/src/
+  api/           typed fetch client and TanStack Query hooks (the only code that talks to the server)
+  features/      documents (upload, list, status) and chat (messages, citations, letters)
+  lib/           error wording, file checks
+  config.ts      the only reader of VITE_* settings
 ```
 
 Dependency direction is enforced by `backend/tests/test_architecture.py`.
@@ -42,6 +48,38 @@ Apply database migrations to the dev database once (and after pulling new ones):
 cd backend
 uv run python -m alembic upgrade head
 ```
+
+## Run (frontend)
+
+```powershell
+copy frontend\.env.example frontend\.env   # set API_PROXY_TARGET=http://localhost:8000 for local dev
+cd frontend
+npm install
+npm run dev          # http://localhost:5173, /api is proxied to the backend
+npm test             # Vitest + Testing Library; the server is faked, nothing is contacted
+npm run typecheck
+npm run build
+```
+
+Nothing about the server is hardcoded. In dev, `API_PROXY_TARGET` (in `frontend/.env`) says where
+`/api` is forwarded. For a build served from a different origin, set `VITE_API_BASE_URL`. The other
+`VITE_*` values (upload size limit, message length, poll interval) are listed in
+`frontend/.env.example` and read in one place, `src/config.ts`.
+
+What the UI does:
+
+- Upload a PDF (drag and drop or pick; type and size are checked before anything is sent). The list
+  polls while a document is processing, and chat unlocks when it is ready.
+- Ask questions. Answers show the pages they came from; open a source to read the exact excerpt.
+- Ask for a letter. If details are missing the assistant asks for them, and you answer in the same
+  conversation. The finished letter marks each part as *from the document*, *your details* or
+  *standard wording*, and has a copy button.
+- "Not found in the document" is shown as its own state, never dressed up as an answer.
+- Errors use plain wording; temporary ones (busy, timeout, no connection) offer **Try again**
+  without retyping the message.
+
+Known limit: there is no endpoint to read a conversation back, so chat history lives in memory and
+a page reload starts a fresh conversation (the selected document is remembered).
 
 ## Ingestion and retrieval
 

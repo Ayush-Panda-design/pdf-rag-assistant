@@ -1,0 +1,43 @@
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+
+import { config } from "../config";
+import { request } from "./client";
+import type { DocumentView, UploadResponse } from "./types";
+
+export const documentKeys = {
+  all: ["documents"] as const,
+  one: (id: string) => ["documents", id] as const,
+};
+
+export function useDocuments() {
+  return useQuery({
+    queryKey: documentKeys.all,
+    queryFn: () => request<DocumentView[]>("/documents"),
+  });
+}
+
+/** Polls while the document is being processed, and stops once it is ready or failed. */
+export function useDocument(id: string | null) {
+  return useQuery({
+    queryKey: documentKeys.one(id ?? ""),
+    queryFn: () => request<DocumentView>(`/documents/${id}`),
+    enabled: id !== null,
+    refetchInterval: (query) =>
+      query.state.data?.status === "processing" ? config.pollIntervalMs : false,
+  });
+}
+
+export function useUploadDocument() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (file: File) => {
+      const form = new FormData();
+      form.append("file", file);
+      return request<UploadResponse>("/documents", { method: "POST", body: form });
+    },
+    onSuccess: (document) => {
+      queryClient.setQueryData(documentKeys.one(document.id), document);
+      void queryClient.invalidateQueries({ queryKey: documentKeys.all });
+    },
+  });
+}
