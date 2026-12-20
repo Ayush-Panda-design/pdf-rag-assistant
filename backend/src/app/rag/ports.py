@@ -3,7 +3,7 @@
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Protocol
+from typing import Literal, Protocol
 
 
 @dataclass(frozen=True)
@@ -30,7 +30,8 @@ class RetrievedChunk:
     page_end: int
     section: str | None
     raw_text: str
-    score: float
+    score: float  # ranking score (RRF for hybrid); only meaningful relative to other results
+    similarity: float | None = None  # cosine similarity to the query, comparable across queries
 
 
 class PdfLoader(Protocol):
@@ -53,7 +54,16 @@ class Embedder(Protocol):
     def embed_query(self, text: str) -> list[float]: ...
 
 
+RetrievalMode = Literal["hybrid", "dense", "fulltext"]
+
+
 class Retriever(Protocol):
     def retrieve(
-        self, *, query: str, document_id: str, owner_id: str, top_k: int
+        self,
+        *,
+        query: str,
+        document_id: str,
+        owner_id: str,
+        top_k: int,
+        mode: RetrievalMode = "hybrid",
     ) -> list[RetrievedChunk]: ...

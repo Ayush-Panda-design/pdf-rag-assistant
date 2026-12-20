@@ -65,6 +65,12 @@ class EmbeddingMismatch(AppError):
     message = "The document was embedded with a different model or dimension."
 
 
+class DocumentNotReady(AppError):
+    status_code = 409
+    code = "DOCUMENT_NOT_READY"
+    message = "The document is still being processed or failed to process."
+
+
 class ProviderBusy(AppError):
     status_code = 503
     code = "LLM_BUSY"

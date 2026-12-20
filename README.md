@@ -35,3 +35,39 @@ uv run uvicorn app.main:create_app --factory --reload
 ```
 
 Health: `GET /api/v1/health/live` and `GET /api/v1/health/ready`.
+
+Apply database migrations to the dev database once (and after pulling new ones):
+
+```powershell
+cd backend
+uv run python -m alembic upgrade head
+```
+
+## Ingestion and retrieval
+
+1. `POST /api/v1/documents` (multipart `file`) uploads a PDF. Poll `GET /api/v1/documents/{id}`
+   until `status` is `ready`.
+2. `POST /api/v1/documents/{id}/search` with `{"query": "...", "top_k": 6, "mode": "hybrid"}`
+   returns the best chunks with page numbers, a rank `score` and a cosine `similarity`.
+
+Retrieval runs a pgvector cosine search and a Postgres full-text search in one query and fuses the
+two rankings with Reciprocal Rank Fusion (`1 / (60 + rank)` summed over each list). A chunk found
+by both searches beats one found by only one, with no need to compare scores on different scales.
+Full-text terms are OR-ed so a natural-language question still matches. Every query is filtered by
+`document_id` and `owner_id`. A document embedded with a different model or dimension than the one
+configured is refused with `409 EMBEDDING_MISMATCH`.
+
+## Evaluating retrieval
+
+```powershell
+cd backend
+uv run python -m eval.ablation --synthetic --fake-embedder      # plumbing check only
+uv run python -m eval.ablation --pdf path\to\policy.pdf --questions eval\questions.jsonl
+```
+
+The second form uses your Gemini settings and prints Recall@3, Recall@6, page hit rate, MRR and
+latency for dense only, full-text only, hybrid, and hybrid without the context prefix. It also
+suggests a `RETRIEVAL_MIN_SCORE` from the gap between answerable and unanswerable questions.
+Questions are JSON lines: `{"id", "type": "answerable" | "no_answer", "question", "evidence":
+[text snippets that must appear in a retrieved chunk], "pages": [expected pages]}`.
+The `--fake-embedder` numbers say nothing about real retrieval quality.
