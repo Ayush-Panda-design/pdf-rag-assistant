@@ -140,6 +140,7 @@ export default function App() {
               draft={draft}
               setDraft={setDraft}
               onUploaded={(uploaded) => openChat(uploaded.id)}
+              onOpen={openChat}
               inputRef={inputRef}
             />
           ) : document.data && opened ? (

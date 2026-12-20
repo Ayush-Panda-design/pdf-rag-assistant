@@ -1,5 +1,6 @@
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
+import { authKeys } from "./auth";
 import { postJson, request } from "./client";
 import type { ChatHistory, ChatRequest, ChatResponse } from "./types";
 
@@ -15,7 +16,10 @@ export function useChatHistory(documentId: string | null, enabled: boolean) {
 }
 
 export function useSendMessage() {
+  const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (body: ChatRequest) => postJson<ChatResponse>("/chat", body),
+    // Keep the "messages left today" line in the sidebar honest.
+    onSettled: () => void queryClient.invalidateQueries({ queryKey: authKeys.usage }),
   });
 }

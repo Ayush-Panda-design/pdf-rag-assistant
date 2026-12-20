@@ -12,9 +12,13 @@ interface Props {
   onUploaded: (document: UploadResponse) => void;
   /** When set, uploading is not allowed yet (a visitor): this runs instead. */
   onBlocked?: () => void;
+  /** Offer a small bundled PDF, so a visitor can try the app without a file of their own. */
+  withSample?: boolean;
 }
 
-export function UploadPanel({ onUploaded, onBlocked }: Props) {
+const SAMPLE_URL = "/sample-member-guide.pdf";
+
+export function UploadPanel({ onUploaded, onBlocked, withSample = false }: Props) {
   const inputId = useId();
   const input = useRef<HTMLInputElement>(null);
   const upload = useUploadDocument();
@@ -42,6 +46,21 @@ export function UploadPanel({ onUploaded, onBlocked }: Props) {
       },
       onError: (error) => setProblem(describeError(error).message),
     });
+  }
+
+  async function trySample() {
+    if (onBlocked) {
+      onBlocked();
+      return;
+    }
+    try {
+      const response = await fetch(SAMPLE_URL);
+      if (!response.ok) throw new Error("sample missing");
+      const blob = await response.blob();
+      submit(new File([blob], "sample-member-guide.pdf", { type: "application/pdf" }));
+    } catch {
+      setProblem("Couldn't load the sample. Please try again.");
+    }
   }
 
   function onChange(event: ChangeEvent<HTMLInputElement>) {
@@ -85,6 +104,16 @@ export function UploadPanel({ onUploaded, onBlocked }: Props) {
           <Icon name="file" />
           {upload.isPending ? "Uploading…" : "Upload a PDF"}
         </button>
+        {withSample && (
+          <button
+            type="button"
+            className="button pill"
+            onClick={() => void trySample()}
+            disabled={upload.isPending}
+          >
+            Try a sample
+          </button>
+        )}
         <p className="hint">or drop a file here (up to {config.maxUploadMb} MB)</p>
       </div>
       {problem && (

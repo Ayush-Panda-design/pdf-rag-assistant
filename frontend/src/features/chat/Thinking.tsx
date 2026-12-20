@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
 
+import { Avatar } from "../../components/Icon";
+
 /**
  * The server sends one reply at the end and no progress, so these follow the usual timing:
  * finding the passages is quick, writing takes most of the wait.
@@ -23,6 +25,7 @@ export function Thinking() {
 
   return (
     <div className="turn turn-assistant thinking" role="status">
+      <Avatar />
       <div className={`think-page ${stage === 0 ? "is-searching" : "is-writing"}`} aria-hidden="true">
         <i />
         <i />

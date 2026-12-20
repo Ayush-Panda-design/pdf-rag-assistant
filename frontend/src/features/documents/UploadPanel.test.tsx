@@ -21,6 +21,33 @@ describe("UploadPanel", () => {
     expect((calls[0]?.body as FormData).get("file")).toBeInstanceOf(File);
   });
 
+  it("uploads the bundled sample when asked", async () => {
+    const calls = installFakeApi((call) =>
+      call.path === "/documents"
+        ? { status: 202, json: { ...READY_DOC, duplicate: false } }
+        : { json: "%PDF-1.7 sample" },
+    );
+    const onUploaded = vi.fn();
+    renderWithClient(<UploadPanel withSample onUploaded={onUploaded} />);
+
+    await userEvent.setup().click(screen.getByRole("button", { name: "Try a sample" }));
+
+    await waitFor(() => expect(onUploaded).toHaveBeenCalledTimes(1));
+    const upload = calls.find((c) => c.method === "POST");
+    expect((upload?.body as FormData).get("file")).toMatchObject({ name: "sample-member-guide.pdf" });
+  });
+
+  it("asks a visitor to sign in instead of loading the sample", async () => {
+    const calls = installFakeApi(() => ({ json: {} }));
+    const onBlocked = vi.fn();
+    renderWithClient(<UploadPanel withSample onUploaded={vi.fn()} onBlocked={onBlocked} />);
+
+    await userEvent.setup().click(screen.getByRole("button", { name: "Try a sample" }));
+
+    expect(onBlocked).toHaveBeenCalled();
+    expect(calls).toHaveLength(0);
+  });
+
   it("rejects a non-PDF without contacting the server", async () => {
     const calls = installFakeApi(() => ({ json: {} }));
     renderWithClient(<UploadPanel onUploaded={vi.fn()} />);

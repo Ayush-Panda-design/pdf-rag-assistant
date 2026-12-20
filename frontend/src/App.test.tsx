@@ -9,11 +9,15 @@ import {
   apiError,
   chatResponse,
   CITATION,
-  installFakeApi,
+  fakeTopics,
+  installFakeApi as installApi,
   READY_DOC,
   renderWithClient,
 } from "./test/utils";
 import type { RecordedCall, Reply } from "./test/utils";
+
+/** The whole app also asks for usage and starter topics; the fake backend answers those. */
+const installFakeApi = (handler: (call: RecordedCall) => Reply) => installApi(handler, true);
 
 vi.mock("./config", async (importOriginal) => {
   const original = await importOriginal<typeof import("./config")>();
@@ -103,6 +107,53 @@ describe("uploading", () => {
     renderWithClient(<App />);
     expect(await screen.findByRole("alert")).toHaveTextContent("No text could be extracted.");
     expect(message()).toBeDisabled();
+  });
+});
+
+describe("the new-chat page", () => {
+  it("explains what the app does while there are no documents", async () => {
+    installFakeApi(() => ({ json: [] }));
+    renderWithClient(<App />);
+
+    expect(await screen.findByText("Ask questions")).toBeInTheDocument();
+    expect(screen.getByText("See the sources")).toBeInTheDocument();
+    expect(screen.getByText(/Answers come only from your PDF/)).toBeInTheDocument();
+    expect(screen.queryByText("Pick up where you left off")).not.toBeInTheDocument();
+  });
+
+  it("offers recent documents instead, and opens one", async () => {
+    backend(() => ({ json: chatResponse() }));
+    renderWithClient(<App />);
+    const user = userEvent.setup();
+
+    expect(await screen.findByText("Pick up where you left off")).toBeInTheDocument();
+    expect(screen.queryByText("See the sources")).not.toBeInTheDocument();
+    const recent = within(screen.getByRole("region", { name: "Recent documents" }));
+    expect(recent.getByText("3 pages")).toBeInTheDocument();
+    await user.click(recent.getByRole("button", { name: /policy\.pdf/ }));
+
+    expect(await screen.findByRole("heading", { name: "policy.pdf" })).toBeInTheDocument();
+  });
+
+  it("shows how many messages are left today", async () => {
+    installFakeApi(() => ({ json: [] }));
+    renderWithClient(<App />);
+
+    expect(await screen.findByText("96 of 100 messages left today")).toBeInTheDocument();
+  });
+});
+
+describe("starter questions", () => {
+  it("offers the document's own topics and asks about the one picked", async () => {
+    selectDocument();
+    fakeTopics.push("Annual Leave", "Sick Leave");
+    const calls = backend(() => ({ json: chatResponse() }));
+    renderWithClient(<App />);
+
+    await userEvent.setup().click(await screen.findByRole("button", { name: "Sick Leave" }));
+
+    expect(await screen.findByText("Twenty days.")).toBeInTheDocument();
+    expect(calls.find((c) => c.path === "/chat")?.body).toMatchObject({ message: "Sick Leave" });
   });
 });
 

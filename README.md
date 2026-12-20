@@ -159,6 +159,9 @@ this was added show their text and sources, and an old letter appears without it
 1b. `DELETE /api/v1/documents/{id}` removes a document with its chunks, chats and stored file
    (204). The same PDF can then be uploaded again. The web page has a Delete button with a
    confirmation on each document.
+1c. `GET /api/v1/documents/{id}/topics` returns `{"topics": [...]}`: up to three section headings from
+   the document itself, shown as starter questions on its empty chat. The home page also offers
+   "Try a sample", which uploads the small fictional PDF in `frontend/public/`.
 2. `POST /api/v1/documents/{id}/search` with `{"query": "...", "top_k": 6, "mode": "hybrid"}`
    returns the best chunks with page numbers, a rank `score` and a cosine `similarity`.
 

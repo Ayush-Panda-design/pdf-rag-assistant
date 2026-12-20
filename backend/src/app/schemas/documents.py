@@ -17,3 +17,7 @@ class DocumentView(BaseModel):
 
 class UploadResponse(DocumentView):
     duplicate: bool = False
+
+
+class TopicsView(BaseModel):
+    topics: list[str]

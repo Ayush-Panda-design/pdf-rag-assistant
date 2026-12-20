@@ -1,4 +1,5 @@
 import type { ChatResponse } from "../../api/types";
+import { Avatar } from "../../components/Icon";
 import { CitationList } from "./CitationList";
 import { CopyButton } from "./CopyButton";
 import { LetterView } from "./LetterView";
@@ -126,6 +127,7 @@ export function MessageView({ item, onRetry, onChoose, canRetry, isLatest, isNew
   if (item.role === "error") {
     return (
       <div className={`turn turn-assistant${fresh}`}>
+        <Avatar />
         <div className="bubble bubble-error" role="alert">
           <p>{item.error.message}</p>
           {item.error.requestId && <p className="hint">Reference: {item.error.requestId}</p>}
@@ -146,6 +148,7 @@ export function MessageView({ item, onRetry, onChoose, canRetry, isLatest, isNew
   const { response } = item;
   return (
     <div className={`turn turn-assistant${fresh}`}>
+      <Avatar />
       <div className={`bubble bubble-assistant bubble-${response.kind}`}>
         {response.interpreted_as && (
           <p className="hint interpreted">Understood as: {response.interpreted_as}</p>
