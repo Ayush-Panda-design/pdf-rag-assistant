@@ -126,6 +126,62 @@ def test_chunks_carry_pages_sections_and_context_prefix(tmp_path: Path) -> None:
     assert parental.page_start == 2
 
 
+def test_a_sentence_that_introduces_a_list_is_not_a_heading() -> None:
+    assert not is_heading("13.1 Every student must follow these eight rules:")
+    assert is_heading("Section 4 Appeals:")
+
+
+def test_a_table_row_that_starts_with_a_count_is_not_a_heading() -> None:
+    assert not is_heading("16 to 30 days after classes begin 50%")
+    assert not is_heading("8 Hours")
+    assert is_heading("3 Leave and medical absence")
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "Annexure A. Network hospitals",
+        "Annexure-B Fee table",
+        "Annexure B. Values for 2025-26 (expired, for reference only)",
+        "Appendix 2",
+        "Schedule III: Fees",
+    ],
+)
+def test_annexures_and_appendices_are_headings(line: str) -> None:
+    assert is_heading(line)
+
+
+@pytest.mark.parametrize(
+    "line",
+    ["Schedule of fees for the year", "Attachment to the claim form", "Annexure A lists them."],
+)
+def test_words_that_only_look_like_an_annexure_heading_are_not(line: str) -> None:
+    assert not is_heading(line)
+
+
+def test_text_in_an_annexure_is_not_cited_as_the_section_before_it() -> None:
+    """Regression: the hospital table was cited as "16. Frequently asked questions"."""
+    pages = [
+        ExtractedPage(8, "16. Frequently asked questions\n\nYou pay the difference."),
+        ExtractedPage(9, "Annexure A. Network hospitals\n\nKH-130 Iris Hospital Nagpur No"),
+    ]
+    chunks = SectionChunker(chunk_size=60, overlap=0).chunk(pages, title="d")
+    assert next(c for c in chunks if "KH-130" in c.raw_text).section == (
+        "Annexure A. Network hospitals"
+    )
+
+
+def test_a_chunk_that_spans_sections_names_all_of_them() -> None:
+    """Regression: the hostel curfew was cited as "6. Laboratories", the section before it."""
+    page = "6. Laboratories\n\nSign the register.\n\n7. Hostel\n\nResidents return by 9:30 pm."
+    [chunk] = SectionChunker(chunk_size=800, overlap=0).chunk([ExtractedPage(3, page)], title="d")
+    assert chunk.section == "6. Laboratories; 7. Hostel"
+
+    many = "\n\n".join(f"{n}. Topic {n}\n\nText." for n in range(1, 6))
+    [chunk] = SectionChunker(chunk_size=800, overlap=0).chunk([ExtractedPage(1, many)], title="d")
+    assert chunk.section == "1. Topic 1; 2. Topic 2; 3. Topic 3; ..."
+
+
 def test_chunks_respect_size_and_overlap_text() -> None:
     sentence = "The committee reviews every application carefully. "
     pages = [ExtractedPage(1, "1. Review\n\n" + sentence * 40)]

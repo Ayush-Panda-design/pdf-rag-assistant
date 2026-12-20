@@ -14,6 +14,7 @@ class Turn:
     citations: list[CitationView] = field(default_factory=list)
     questions: list[str] = field(default_factory=list)
     options: list[str] = field(default_factory=list)
+    issues: list[str] = field(default_factory=list)
     letter: list[LetterSegmentView] | None = None
     model: str | None = None
     tokens_in: int | None = None
@@ -21,4 +22,10 @@ class Turn:
     retrieved: int = 0
     unknown_citations: int = 0
     expanded: int = 0
+    drafts: int = 0  # letters only: 2 means the first draft failed its checks
     timings_ms: dict[str, float] = field(default_factory=dict)
+
+
+def add_tokens(*values: int | None) -> int | None:
+    present = [v for v in values if v is not None]
+    return sum(present) if present else None

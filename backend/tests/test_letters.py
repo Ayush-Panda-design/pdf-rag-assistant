@@ -11,9 +11,11 @@ from sqlalchemy import Engine, text
 from app.core.errors import ProviderBusy
 from app.llm.base import LLMMessage
 from app.prompt import (
+    LETTER_CORRECTIONS,
     LETTER_NEEDS_INFO_INTRO,
     LETTER_PROMPT_VERSION,
     LETTER_REFUSAL_TEXT,
+    LETTER_REJECTED_TEXT,
     LetterModelOutput,
     LetterSegmentOutput,
     QAModelOutput,
@@ -43,8 +45,15 @@ def seg(tag: str, body: str, *citations: str) -> LetterSegmentOutput:
     return LetterSegmentOutput(tag=tag, text=body, citations=list(citations))  # type: ignore[arg-type]
 
 
-def letter(status: str, questions: Sequence[str] = (), segments: Sequence[object] = ()):  # type: ignore[no-untyped-def]
+def letter(  # type: ignore[no-untyped-def]
+    status: str,
+    questions: Sequence[str] = (),
+    segments: Sequence[object] = (),
+    issues: Sequence[str] = (),
+):
     return LetterModelOutput(
+        working="",
+        issues=list(issues),
         status=status,  # type: ignore[arg-type]
         questions=list(questions),
         segments=list(segments),  # type: ignore[arg-type]
@@ -128,6 +137,69 @@ def test_the_second_turn_is_told_a_letter_is_pending_and_sees_the_whole_exchange
     assert prompt.index(ASK) < prompt.index(DETAILS)
 
 
+def test_problems_with_the_request_are_shown_with_the_letter_and_nothing_else_changes(
+    engine: Engine, tmp_path: Path
+) -> None:
+    """Regression: a probationer's advance request was written as if nothing were wrong."""
+    warned = letter(
+        "ready",
+        segments=READY.segments,
+        issues=["Only confirmed employees may ask, and you said you are on probation."],
+    )
+    llm = fake_llm(letter=sequence(warned, READY), intent="letter")
+    app = build_app(tmp_path, llm=llm)
+    client = TestClient(app)
+    document_id = ready_document(app, tmp_path)
+
+    first = chat(client, document_id, f"{ASK}. {DETAILS}").json()
+    assert first["kind"] == "letter_ready" and first["answer"] == EXPECTED_TEXT
+    assert first["issues"] == [
+        "Only confirmed employees may ask, and you said you are on probation."
+    ]
+    second = chat(client, document_id, f"{ASK}. {DETAILS}").json()
+    assert second["issues"] == []
+
+
+def test_a_draft_with_a_placeholder_is_rewritten_with_the_reason_given_to_the_model(
+    engine: Engine, tmp_path: Path
+) -> None:
+    leaked = letter(
+        "ready",
+        segments=[seg("DOC", "A rule.", "S1"), seg("USER", "Today is 3 March. I am Asha.")],
+    )
+    llm = fake_llm(letter=sequence(leaked, READY), intent="letter")
+    app = build_app(tmp_path, llm=llm)
+    body = chat(TestClient(app), ready_document(app, tmp_path), f"{ASK}. {DETAILS}").json()
+    assert body["kind"] == "letter_ready" and body["answer"] == EXPECTED_TEXT
+    assert LETTER_CORRECTIONS["placeholder_text"] in user_prompt(letter_calls(llm)[1])
+
+
+def test_a_finished_letter_can_be_edited_twice_without_losing_the_details(
+    engine: Engine, tmp_path: Path
+) -> None:
+    """Regression: "Make it shorter" forgot the letter and asked for every detail again."""
+    choices = iter(["letter", "letter_edit", "letter_edit", "letter"])
+    llm = fake_llm(
+        letter=sequence(READY, READY, READY, NEEDS), intent=lambda _messages: next(choices)
+    )
+    app = build_app(tmp_path, llm=llm)
+    client = TestClient(app)
+    document_id = ready_document(app, tmp_path)
+    request = f"{ASK}. {DETAILS}"
+    conversation = chat(client, document_id, request).json()["conversation_id"]
+
+    for number, edit in enumerate(["Make it shorter", "More polite"], start=1):
+        body = chat(client, document_id, edit, conversation_id=conversation).json()
+        # READY repeats the user's dates, which pass the checks only if the request was included.
+        assert body["kind"] == "letter_ready"
+        assert "finished_letter: true" in user_prompt(intent_calls(llm)[number])
+        prompt = user_prompt(letter_calls(llm)[number])
+        assert request in prompt and EXPECTED_TEXT in prompt and edit in prompt
+
+    chat(client, document_id, "Write a complaint letter", conversation_id=conversation)
+    assert DETAILS not in user_prompt(letter_calls(llm)[3])
+
+
 def test_a_new_question_while_a_letter_is_pending_is_answered_as_a_question(
     engine: Engine, tmp_path: Path
 ) -> None:
@@ -135,6 +207,8 @@ def test_a_new_question_while_a_letter_is_pending_is_answered_as_a_question(
     llm = fake_llm(
         qa=always(
             QAModelOutput(
+                parts=[],
+                working="",
                 answerable=True,
                 answer="Twenty days.",
                 citations=["S1"],
@@ -165,7 +239,6 @@ def test_a_new_question_while_a_letter_is_pending_is_answered_as_a_question(
 @pytest.mark.parametrize(
     "output",
     [
-        letter("not_in_document"),
         letter("ready", segments=[seg("DOC", "Leave is unlimited.")]),  # no citation
         letter("ready", segments=[seg("DOC", "Leave is unlimited.", "S99")]),  # invented source
         letter("ready", segments=[seg("FORMAL", "Dear Sir,"), seg("USER", "I am Asha.")]),
@@ -176,7 +249,6 @@ def test_a_new_question_while_a_letter_is_pending_is_answered_as_a_question(
         letter("needs_info", questions=[" "]),
     ],
     ids=[
-        "not-in-document",
         "doc-without-citation",
         "doc-with-invented-citation",
         "no-document-basis",
@@ -184,12 +256,51 @@ def test_a_new_question_while_a_letter_is_pending_is_answered_as_a_question(
         "needs-info-without-questions",
     ],
 )
-def test_ungrounded_letters_are_refused(engine: Engine, tmp_path: Path, output: BaseModel) -> None:
-    app = build_app(tmp_path, llm=fake_llm(letter=always(output), intent="letter"))
+def test_ungrounded_letters_are_never_shown(
+    engine: Engine, tmp_path: Path, output: BaseModel
+) -> None:
+    llm = fake_llm(letter=always(output), intent="letter")
+    app = build_app(tmp_path, llm=llm)
     body = chat(TestClient(app), ready_document(app, tmp_path), f"{ASK}. {DETAILS}").json()
-    assert body["kind"] == "insufficient_context"
-    assert body["answer"] == LETTER_REFUSAL_TEXT
+    assert body["kind"] == "letter_rejected"
+    assert body["answer"] == LETTER_REJECTED_TEXT  # it must not claim the document lacks it
     assert body["citations"] == [] and body["letter"] is None
+    assert len(letter_calls(llm)) == 2  # one corrected attempt, then stop
+
+
+def test_a_letter_the_document_does_not_support_is_refused_without_a_retry(
+    engine: Engine, tmp_path: Path
+) -> None:
+    llm = fake_llm(letter=always(letter("not_in_document")), intent="letter")
+    app = build_app(tmp_path, llm=llm)
+    body = chat(TestClient(app), ready_document(app, tmp_path), ASK).json()
+    assert body["kind"] == "insufficient_context" and body["answer"] == LETTER_REFUSAL_TEXT
+    assert len(letter_calls(llm)) == 1
+
+
+def test_a_rejected_draft_is_corrected_with_the_reason(engine: Engine, tmp_path: Path) -> None:
+    no_rule = letter("ready", segments=[seg("FORMAL", "Dear Sir,"), seg("USER", "I am Asha.")])
+    llm = fake_llm(letter=sequence(no_rule, READY), intent="letter")
+    app = build_app(tmp_path, llm=llm)
+    body = chat(TestClient(app), ready_document(app, tmp_path), f"{ASK}. {DETAILS}").json()
+
+    assert body["kind"] == "letter_ready" and body["answer"] == EXPECTED_TEXT
+    first, second = (user_prompt(call) for call in letter_calls(llm))
+    assert "rejected" not in first
+    assert LETTER_CORRECTIONS["no_document_basis"] in second
+
+
+def test_trying_again_after_a_rejection_keeps_the_details(engine: Engine, tmp_path: Path) -> None:
+    bad = letter("ready", segments=[seg("DOC", "Leave is unlimited.")])
+    llm = fake_llm(letter=sequence(bad, bad, READY), intent="letter")
+    app = build_app(tmp_path, llm=llm)
+    client, document_id = TestClient(app), ready_document(app, tmp_path)
+    first = chat(client, document_id, f"{ASK}. {DETAILS}").json()
+    second = chat(client, document_id, "try again", conversation_id=first["conversation_id"]).json()
+
+    assert (first["kind"], second["kind"]) == ("letter_rejected", "letter_ready")
+    assert DETAILS in user_prompt(letter_calls(llm)[2])
+    assert "pending_letter: true" in user_prompt(intent_calls(llm)[1])
 
 
 def test_below_the_similarity_floor_no_letter_is_attempted(engine: Engine, tmp_path: Path) -> None:

@@ -7,17 +7,19 @@ from app.llm.base import LLMClient, LLMMessage
 from app.prompt import (
     LETTER_PROMPT_VERSION,
     LETTER_REFUSAL_TEXT,
+    LETTER_REJECTED_TEXT,
     LetterModelOutput,
     TranscriptTurn,
     build_letter_messages,
     render_questions,
 )
-from app.rag.letters import check_letter, render_letter
+from app.rag.letters import LetterCheck, check_letter, render_letter
 from app.schemas.chat import CitationView, LetterSegmentView
-from app.services.grounding import ContextProvider, citation_view
-from app.services.turn import Turn
+from app.services.grounding import ContextProvider, GroundingContext, citation_view
+from app.services.turn import Turn, add_tokens
 
 _QUERY_CHARS = 1000
+_MAX_DRAFTS = 2  # a rejected draft gets one corrected attempt
 
 
 class LetterResponder:
@@ -45,31 +47,21 @@ class LetterResponder:
         if context.skip is not None:
             return turn
 
-        messages = [
-            LLMMessage(role="system" if m.role == "system" else "user", content=m.content)
-            for m in build_letter_messages(transcript, context.blocks())
-        ]
-        timer = StageTimer()
-        with timer.stage("llm"):
-            response = self._llm.generate_structured(
-                messages=messages, schema=LetterModelOutput, temperature=self._temperature
-            )
-        turn.timings_ms.update(timer.timings_ms)
-        turn.model = response.model
-        turn.tokens_in = response.tokens_in
-        turn.tokens_out = response.tokens_out
-
-        checked = check_letter(response.parsed, context.items, user_text)
+        checked = self._write(turn, transcript, context, user_text)
         turn.reason = checked.reason
         turn.unknown_citations = len(checked.unknown_ids)
 
-        if checked.status == "needs_info":
+        if checked.status == "refused" and checked.reason != "not_in_document":
+            turn.kind = "letter_rejected"
+            turn.text = LETTER_REJECTED_TEXT
+        elif checked.status == "needs_info":
             turn.kind = "letter_needs_info"
             turn.questions = checked.questions
             turn.text = render_questions(checked.questions)
         elif checked.status == "ready":
             turn.kind = "letter_ready"
             turn.text = render_letter(checked.segments)
+            turn.issues = checked.issues
             turn.letter = [
                 LetterSegmentView(
                     tag=s.tag, text=s.text, citations=[citation_view(i) for i in s.sources]
@@ -82,3 +74,40 @@ class LetterResponder:
                     seen.setdefault(citation.source_id, citation)
             turn.citations = list(seen.values())
         return turn
+
+    def _write(
+        self,
+        turn: Turn,
+        transcript: Sequence[TranscriptTurn],
+        context: GroundingContext,
+        user_text: str,
+    ) -> LetterCheck:
+        """Draft, check, and redraft once with the reason if the checks reject it.
+
+        The second draft faces exactly the same checks as the first.
+        """
+        rejected: str | None = None
+        while True:
+            messages = [
+                LLMMessage(role="system" if m.role == "system" else "user", content=m.content)
+                for m in build_letter_messages(transcript, context.blocks(), rejected=rejected)
+            ]
+            timer = StageTimer()
+            with timer.stage("llm"):
+                response = self._llm.generate_structured(
+                    messages=messages, schema=LetterModelOutput, temperature=self._temperature
+                )
+            turn.drafts += 1
+            turn.timings_ms["llm"] = turn.timings_ms.get("llm", 0.0) + timer.timings_ms["llm"]
+            turn.model = response.model
+            turn.tokens_in = add_tokens(turn.tokens_in, response.tokens_in)
+            turn.tokens_out = add_tokens(turn.tokens_out, response.tokens_out)
+
+            checked = check_letter(response.parsed, context.items, user_text)
+            if (
+                checked.status != "refused"
+                or checked.reason == "not_in_document"
+                or turn.drafts >= _MAX_DRAFTS
+            ):
+                return checked
+            rejected = checked.reason

@@ -6,7 +6,12 @@ from pydantic import BaseModel, Field, StringConstraints
 Message = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2000)]
 
 Kind = Literal[
-    "answer", "insufficient_context", "letter_needs_info", "letter_ready", "clarification"
+    "answer",
+    "insufficient_context",
+    "letter_needs_info",
+    "letter_ready",
+    "letter_rejected",
+    "clarification",
 ]
 
 
@@ -38,6 +43,7 @@ class ChatResponse(BaseModel):
     questions: list[str] = Field(default_factory=list)  # letter_needs_info
     letter: list[LetterSegmentView] | None = None  # letter_ready
     options: list[str] = Field(default_factory=list)  # clarification: the choices offered
+    issues: list[str] = Field(default_factory=list)  # letter_ready: problems to read before sending
     interpreted_as: str | None = None  # how the question was understood, when it was rephrased
     conversation_id: uuid.UUID
     message_id: uuid.UUID

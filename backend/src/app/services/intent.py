@@ -13,7 +13,7 @@ _MAX_STANDALONE_CHARS = 400
 
 @dataclass(frozen=True)
 class IntentResult:
-    intent: Literal["question", "letter"]
+    intent: Literal["question", "letter", "letter_edit"]
     standalone_question: str
     model: str
     tokens_in: int | None
@@ -29,11 +29,17 @@ class IntentClassifier:
         message: str,
         *,
         pending_letter: bool,
+        finished_letter: bool = False,
         recent: Sequence[TranscriptTurn] = (),
     ) -> IntentResult:
         messages = [
             LLMMessage(role="system" if m.role == "system" else "user", content=m.content)
-            for m in build_intent_messages(message, pending_letter=pending_letter, recent=recent)
+            for m in build_intent_messages(
+                message,
+                pending_letter=pending_letter,
+                finished_letter=finished_letter,
+                recent=recent,
+            )
         ]
         # Temperature 0: classification should not vary between identical messages.
         response = self._llm.generate_structured(
@@ -43,8 +49,11 @@ class IntentClassifier:
         # Never trust the rewrite blindly: empty or runaway output falls back to the user's words.
         if not rewritten or len(rewritten) > _MAX_STANDALONE_CHARS:
             rewritten = message
+        intent = response.parsed.intent
+        if intent == "letter_edit" and not finished_letter:
+            intent = "letter"  # there is nothing to edit yet
         return IntentResult(
-            intent=response.parsed.intent,
+            intent=intent,
             standalone_question=rewritten,
             model=response.model,
             tokens_in=response.tokens_in,

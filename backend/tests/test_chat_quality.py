@@ -38,6 +38,8 @@ def _empty_tables(engine: Engine) -> None:
 
 def reply(**fields: object) -> QAModelOutput:
     base: dict[str, object] = {
+        "parts": [],
+        "working": "",
         "answerable": True,
         "answer": "x",
         "citations": ["S1"],
@@ -187,6 +189,21 @@ def test_a_model_that_keeps_asking_is_cut_off_after_one_question(
     second = chat(client, document_id, "Machine Learning", conversation_id=first["conversation_id"])
     assert first["kind"] == "clarification"
     assert second.json()["kind"] == "insufficient_context"
+
+
+def test_the_users_own_wording_reaches_the_model_when_it_was_rewritten(
+    engine: Engine, tmp_path: Path
+) -> None:
+    """Regression: "lab timings" was rewritten to one lab, and the other two were never considered."""
+    llm = fake_llm(answers(reply()), standalone=lambda _m: "When is the Programming Lab open?")
+    app = build_app(tmp_path, llm=llm)
+    chat(TestClient(app), ready_document(app, tmp_path), "lab timings")
+    assert "The user typed: lab timings" in qa_calls(llm)[0][-1].content
+
+    unchanged = fake_llm(answers(reply()))
+    app = build_app(tmp_path / "b", llm=unchanged)
+    chat(TestClient(app), ready_document(app, tmp_path), "How many days of leave?")
+    assert "The user typed" not in qa_calls(unchanged)[0][-1].content
 
 
 def test_an_unchanged_question_is_not_reported_as_rephrased(engine: Engine, tmp_path: Path) -> None:

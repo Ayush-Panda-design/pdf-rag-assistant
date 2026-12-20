@@ -112,7 +112,7 @@ class Container:
         )
 
     def document_service(self, session: Session) -> DocumentService:
-        return DocumentService(session)
+        return DocumentService(session, self.storage)
 
     def search_service(self, session: Session) -> SearchService:
         return SearchService(

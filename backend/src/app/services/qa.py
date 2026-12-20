@@ -19,6 +19,7 @@ class QAResponder:
         self,
         *,
         question: str,
+        typed: str | None = None,
         owner_id: str,
         document_id: str,
         allow_clarification: bool = True,
@@ -39,7 +40,10 @@ class QAResponder:
         messages = [
             LLMMessage(role="system" if m.role == "system" else "user", content=m.content)
             for m in build_qa_messages(
-                question, context.blocks(), allow_clarification=allow_clarification
+                question,
+                context.blocks(),
+                typed=typed if typed is not None and typed != question else None,
+                allow_clarification=allow_clarification,
             )
         ]
         timer = StageTimer()

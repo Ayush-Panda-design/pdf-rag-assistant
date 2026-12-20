@@ -15,7 +15,7 @@ from app.api.deps import get_current_owner
 from app.core.errors import ProviderBusy, ProviderError, ProviderTimeout
 from app.llm.base import LLMMessage
 from app.llm.fake import FakeLLM
-from app.prompt import REFUSAL_TEXT, QAModelOutput
+from app.prompt import PROMPT_VERSION, REFUSAL_TEXT, QAModelOutput
 from tests.helpers import API, build_app, chat, count, fake_llm, qa_calls, ready_document, upload
 from tests.pdf_fixtures import LEAVE_POLICY, make_pdf
 
@@ -28,12 +28,26 @@ def extractive(messages: Sequence[LLMMessage]) -> BaseModel:
     sources = SOURCE.findall(user)
     source_id, body = sources[0]
     return QAModelOutput(
-        answerable=True, answer=body[:200], citations=[source_id], clarification="", options=[]
+        parts=[],
+        working="",
+        answerable=True,
+        answer=body[:200],
+        citations=[source_id],
+        clarification="",
+        options=[],
     )
 
 
 def reply(**fields: Any) -> Callable[[Sequence[LLMMessage]], BaseModel]:
-    base = {"answerable": True, "answer": "x", "citations": [], "clarification": "", "options": []}
+    base = {
+        "parts": [],
+        "working": "",
+        "answerable": True,
+        "answer": "x",
+        "citations": [],
+        "clarification": "",
+        "options": [],
+    }
     output = QAModelOutput(**{**base, **fields})
     return lambda _messages: output
 
@@ -153,7 +167,7 @@ def test_messages_are_saved_with_audit_fields(engine: Engine, tmp_path: Path) ->
     assert [r.role for r in rows] == ["user", "assistant"]
     assistant = rows[1]
     assert (assistant.kind, assistant.answerable, assistant.model) == ("answer", True, "fake-llm")
-    assert assistant.prompt_version == "qa-v2"
+    assert assistant.prompt_version == PROMPT_VERSION
     # The fake reports 10 in / 5 out per call; a turn is one intent call plus one answer call.
     assert (assistant.tokens_in, assistant.tokens_out) == (20, 10)
     assert first["message_id"]
@@ -273,3 +287,26 @@ def test_provider_failures_map_to_stable_errors_and_save_nothing(
     response = chat(TestClient(app), ready_document(app, tmp_path))
     assert response.status_code == status and response.json()["error"]["code"] == code
     assert count(engine, "messages") == 0 and count(engine, "conversations") == 0
+
+
+def test_the_private_working_is_never_shown_or_saved(engine: Engine, tmp_path: Path) -> None:
+    """Regression: a claim answer opened with a wrong total, then corrected itself in public."""
+    notes = "160000 - 5000 = 150000? No, 155000."
+    llm = fake_llm(
+        lambda _messages: QAModelOutput(
+            parts=[],
+            working=notes,
+            answerable=True,
+            answer="The policy pays Rs 1,55,000.",
+            citations=["S1"],
+            clarification="",
+            options=[],
+        )
+    )
+    app = build_app(tmp_path, llm=llm)
+    response = chat(TestClient(app), ready_document(app, tmp_path))
+    assert response.json()["answer"] == "The policy pays Rs 1,55,000."
+    assert "150000" not in response.text
+    with engine.connect() as conn:
+        saved = conn.execute(text("SELECT content FROM messages")).scalars().all()
+    assert not any(notes in content for content in saved)

@@ -1,16 +1,22 @@
-"""Read-side document use cases. Everything is scoped to the calling owner."""
+"""Document use cases: reading and deleting. Everything is scoped to the calling owner."""
 
+import logging
 import uuid
 
 from sqlalchemy.orm import Session
 
 from app.repositories.documents import DocumentRepository
 from app.schemas.documents import DocumentView
+from app.storage.ports import FileStorage
+
+logger = logging.getLogger(__name__)
 
 
 class DocumentService:
-    def __init__(self, session: Session) -> None:
+    def __init__(self, session: Session, storage: FileStorage) -> None:
+        self._session = session
         self._documents = DocumentRepository(session)
+        self._storage = storage
 
     def get(self, *, owner_id: str, document_id: uuid.UUID) -> DocumentView:
         return DocumentView.model_validate(
@@ -22,3 +28,14 @@ class DocumentService:
             DocumentView.model_validate(d)
             for d in self._documents.list_for_owner(owner_id=owner_id)
         ]
+
+    def delete(self, *, owner_id: str, document_id: uuid.UUID) -> None:
+        """Delete a document with its chunks, chats and file, so the PDF can be uploaded again."""
+        storage_key = self._documents.delete(owner_id=owner_id, document_id=document_id)
+        self._session.commit()
+        if storage_key is not None:
+            try:
+                self._storage.delete(storage_key)
+            except OSError:
+                # The records are already gone; a leftover file is harmless, so don't fail.
+                logger.warning("document_file_not_removed", extra={"ctx": {"key": storage_key}})

@@ -10,13 +10,26 @@ _NUMBERED_HEADING = re.compile(
     r"^(?:\d+(?:\.\d+)*\.?|[IVXLC]+\.|(?:section|article|clause|chapter|part)\s+\w+[.:]?)\s+\S",
     re.IGNORECASE,
 )
+# "Annexure A. Network hospitals", "Appendix 2", "Schedule III: Fees". The label must be a capital
+# letter, number or Roman numeral, so "schedule of fees" in running text does not match.
+_ATTACHMENT_HEADING = re.compile(
+    r"^(?:annexure|annex|appendix|schedule|exhibit|attachment)[\s-]+"
+    r"(?-i:[A-Z]|[IVXLC]+|\d+)(?:[.:)]|\s|$)",
+    re.IGNORECASE,
+)
+# "16 to 30 days ..." and "8 Hours" are amounts in a table or sentence, not numbered headings.
+_COUNT = re.compile(r"^\d+\s+(?:[a-z]|(?:Hours?|Hrs?|Days?|Marks?|Credits?)\b)")
 _SENTENCE_END = re.compile(r"(?<=[.!?;])\s+")
 
 
 def is_heading(block: str) -> bool:
     if "\n" in block or len(block) > 90 or block.endswith((".", ",")):
         return False
-    if _NUMBERED_HEADING.match(block):
+    if block.endswith(":") and len(block.split()) > 5:
+        return False  # a sentence that introduces a list, not a heading
+    if _COUNT.match(block):
+        return False
+    if _NUMBERED_HEADING.match(block) or _ATTACHMENT_HEADING.match(block):
         return True
     letters = [c for c in block if c.isalpha()]
     return len(letters) >= 3 and sum(c.isupper() for c in letters) / len(letters) >= 0.8
@@ -45,6 +58,18 @@ def _split_long(text: str, size: int) -> list[str]:
     if current:
         pieces.append(current)
     return [p for p in pieces if p]
+
+
+_MAX_LABEL_SECTIONS = 3
+
+
+def _section_label(sections: Sequence[str]) -> str | None:
+    """Name every section a chunk covers, so a citation never points only at the wrong one."""
+    names = list(dict.fromkeys(sections))
+    if not names:
+        return None
+    label = "; ".join(names[:_MAX_LABEL_SECTIONS])
+    return f"{label}; ..." if len(names) > _MAX_LABEL_SECTIONS else label
 
 
 @dataclass
@@ -120,7 +145,7 @@ class SectionChunker:
         if not raw:
             return
         page_start, page_end = own[0].page, own[-1].page
-        section = next((s.section for s in own if s.section), None)
+        section = _section_label([s.section for s in own if s.section])
         prefix = " > ".join(part for part in (title, section, f"p{page_start}") if part)
         chunks.append(
             Chunk(

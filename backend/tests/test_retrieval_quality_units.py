@@ -184,6 +184,8 @@ def test_a_malformed_clarification_is_ignored(
 
 def out(**fields: Any) -> QAModelOutput:
     base: dict[str, Any] = {
+        "parts": [],
+        "working": "",
         "answerable": False,
         "answer": "",
         "citations": [],

@@ -85,7 +85,7 @@ def gemini(outcomes: list[object], retries: int = 2) -> GeminiLLMClient:
 
 
 GOOD = (
-    '{"answerable": true, "answer": "Twenty days.", "citations": ["S1"],'
+    '{"parts": [], "working": "", "answerable": true, "answer": "Twenty days.", "citations": ["S1"],'
     ' "clarification": "", "options": []}'
 )
 MESSAGES = [LLMMessage("system", "rules"), LLMMessage("user", "q")]
@@ -105,6 +105,8 @@ def test_gemini_client_parses_structured_reply_and_reports_usage() -> None:
     client = gemini([gemini_reply(GOOD)])
     result = call(client)
     assert result.parsed == QAModelOutput(
+        parts=[],
+        working="",
         answerable=True,
         answer="Twenty days.",
         citations=["S1"],
