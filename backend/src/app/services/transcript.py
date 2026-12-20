@@ -21,6 +21,19 @@ _OPEN_LETTER = ("letter_needs_info", "letter_rejected")
 LETTER_EDIT = "letter_edit"
 
 
+def without_small_talk(history: Sequence[HistoryItem]) -> list[HistoryItem]:
+    """The history without small talk and the messages that led to it, so saying "thanks" in the
+    middle of a letter does not lose the letter."""
+    kept: list[HistoryItem] = []
+    for item in history:
+        if item.role == "assistant" and item.kind == "chat":
+            if kept and kept[-1].role == "user":
+                kept.pop()
+            continue
+        kept.append(item)
+    return kept
+
+
 def pending_letter(history: Sequence[HistoryItem]) -> bool:
     """True when the last reply asked for letter details or rejected its own draft."""
     return bool(history) and history[-1].role == "assistant" and history[-1].kind in _OPEN_LETTER

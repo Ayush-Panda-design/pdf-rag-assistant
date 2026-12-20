@@ -1,23 +1,22 @@
-"""Decides whether a chat message is a question or part of a letter request, and rewrites it
+"""Decides what a chat message is (a question, a letter request, small talk...) and rewrites it
 into a standalone question so it can be searched without the surrounding conversation."""
 
 from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Literal
 
 from app.llm.base import LLMClient, LLMMessage
-from app.prompt import IntentOutput, TranscriptTurn, build_intent_messages
+from app.prompt import Intent, IntentOutput, TranscriptTurn, build_intent_messages
 
 _MAX_STANDALONE_CHARS = 400
 
 
 @dataclass(frozen=True)
 class IntentResult:
-    intent: Literal["question", "letter", "letter_edit"]
+    intent: Intent
     standalone_question: str
-    model: str
-    tokens_in: int | None
-    tokens_out: int | None
+    model: str | None = None  # None when no model was needed
+    tokens_in: int | None = None
+    tokens_out: int | None = None
 
 
 class IntentClassifier:

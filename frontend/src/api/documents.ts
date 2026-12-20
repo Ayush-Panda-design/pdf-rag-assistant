@@ -9,8 +9,9 @@ export const documentKeys = {
   one: (id: string) => ["documents", id] as const,
 };
 
-export function useDocuments() {
+export function useDocuments(enabled = true) {
   return useQuery({
+    enabled,
     queryKey: documentKeys.all,
     queryFn: () => request<DocumentView[]>("/documents"),
     // Keep the list's status badges honest while anything is still being processed.

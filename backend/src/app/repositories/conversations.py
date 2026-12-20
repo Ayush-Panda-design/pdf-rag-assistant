@@ -35,6 +35,15 @@ class ConversationRepository:
             raise NotFoundError("Conversation not found.")
         return conversation
 
+    def latest_for_document(self, *, owner_id: str, document_id: uuid.UUID) -> Conversation | None:
+        """The newest conversation this owner has about the document, if any."""
+        return self._session.scalar(
+            select(Conversation)
+            .where(Conversation.owner_id == owner_id, Conversation.document_id == document_id)
+            .order_by(Conversation.created_at.desc())
+            .limit(1)
+        )
+
     def list_messages(self, *, conversation_id: uuid.UUID) -> list[Message]:
         """Oldest first. A turn's two rows share one commit time, and 'user' sorts after
         'assistant', so descending role puts the question before its reply."""
@@ -54,6 +63,7 @@ class ConversationRepository:
         content: str,
         kind: str | None = None,
         citations: list[dict[str, Any]] | None = None,
+        payload: dict[str, Any] | None = None,
         answerable: bool | None = None,
         model: str | None = None,
         prompt_version: str | None = None,
@@ -67,6 +77,7 @@ class ConversationRepository:
             content=content,
             kind=kind,
             citations=citations,
+            payload=payload,
             answerable=answerable,
             model=model,
             prompt_version=prompt_version,

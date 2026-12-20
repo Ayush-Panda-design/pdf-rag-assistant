@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { ApiError } from "../api/client";
-import { describeError } from "./errors";
+import { describeError, formatWait } from "./errors";
 import { validatePdf } from "./files";
 
 function file(name: string, size: number, type = "application/pdf"): File {
@@ -50,5 +50,31 @@ describe("describeError", () => {
 
   it("handles non-API errors", () => {
     expect(describeError(new Error("boom"))).toMatchObject({ code: "UNKNOWN", retryable: true });
+  });
+});
+
+describe("waiting times and limit messages", () => {
+  it("formats waits in plain words", () => {
+    expect(formatWait(1)).toBe("1 second");
+    expect(formatWait(45)).toBe("45 seconds");
+    expect(formatWait(61)).toBe("2 minutes");
+    expect(formatWait(3600)).toBe("1 hour");
+    expect(formatWait(3601)).toBe("2 hours");
+  });
+
+  it("names the limit that was reached and when to retry", () => {
+    const error = new ApiError(429, "RATE_LIMITED", "x", "req", {
+      retryAfterSeconds: 40,
+      limit: "messages per minute",
+    });
+    const info = describeError(error);
+    expect(info.message).toBe("You've reached the limit for messages per minute. Try again in 40 seconds.");
+    expect(info.retryable).toBe(true);
+  });
+
+  it("keeps the server's own words for an allowance that waiting will not restore", () => {
+    const error = new ApiError(403, "LIMIT_REACHED", "You can keep up to 25 documents. Delete one to add another.");
+    expect(describeError(error).message).toContain("up to 25 documents");
+    expect(describeError(error).retryable).toBe(false);
   });
 });

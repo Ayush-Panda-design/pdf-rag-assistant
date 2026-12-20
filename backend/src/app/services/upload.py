@@ -2,6 +2,7 @@
 
 import hashlib
 import re
+from collections.abc import Callable
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import BinaryIO
@@ -43,7 +44,15 @@ class UploadService:
         self._queue = queue
         self._max_bytes = max_upload_bytes
 
-    def upload(self, *, owner_id: str, filename: str | None, stream: BinaryIO) -> UploadResponse:
+    def upload(
+        self,
+        *,
+        owner_id: str,
+        filename: str | None,
+        stream: BinaryIO,
+        admit: Callable[[], None] | None = None,
+    ) -> UploadResponse:
+        """Store a PDF. `admit` runs only when a new document would be made, never for a repeat."""
         with TemporaryDirectory() as tmp:
             path = Path(tmp) / "upload.pdf"
             sha256 = self._receive(stream, path)
@@ -56,6 +65,8 @@ class UploadService:
                     update={"duplicate": True}
                 )
 
+            if admit is not None:
+                admit()
             try:
                 if existing is not None:  # a previous attempt failed: reuse the row and retry
                     document_id = existing.id

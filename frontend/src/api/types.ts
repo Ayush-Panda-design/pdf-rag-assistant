@@ -38,7 +38,9 @@ export type ChatKind =
   | "letter_needs_info"
   | "letter_ready"
   | "letter_rejected"
-  | "clarification";
+  | "clarification"
+  /** Small talk, help with the app, or a message that is not about the PDF. */
+  | "chat";
 
 export interface ChatRequest {
   document_id: string;
@@ -53,7 +55,7 @@ export interface ChatResponse {
   citations: Citation[];
   questions: string[];
   letter: LetterSegment[] | null;
-  /** Choices offered by a clarifying question. */
+  /** Choices offered by a clarifying question, or topics offered with a chat reply. */
   options: string[];
   /** Problems with a finished letter the user should read before sending it. */
   issues: string[];
@@ -61,4 +63,46 @@ export interface ChatResponse {
   interpreted_as: string | null;
   conversation_id: string;
   message_id: string;
+}
+
+export interface AuthUser {
+  id: string;
+  email: string;
+  name: string;
+  picture_url: string | null;
+  has_password: boolean;
+  has_google: boolean;
+}
+
+export interface AuthConfig {
+  /** "session" means people sign in; "demo" means one shared account with no sign-in. */
+  mode: "session" | "demo";
+  google_client_id: string | null;
+  password_min_length: number;
+}
+
+export interface UsageItem {
+  used: number;
+  limit: number;
+  resets_in_seconds: number;
+}
+
+export interface Usage {
+  chat_per_minute: UsageItem;
+  chat_per_day: UsageItem;
+  uploads_per_day: UsageItem;
+  documents: UsageItem;
+}
+
+export interface ChatHistoryItem {
+  role: "user" | "assistant";
+  text: string;
+  /** The reply as it was first shown; set for assistant messages. */
+  response: ChatResponse | null;
+}
+
+/** The latest saved chat about a document. `conversation_id` is null before the first message. */
+export interface ChatHistory {
+  conversation_id: string | null;
+  items: ChatHistoryItem[];
 }

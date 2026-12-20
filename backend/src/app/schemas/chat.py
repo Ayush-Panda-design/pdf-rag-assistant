@@ -12,6 +12,7 @@ Kind = Literal[
     "letter_ready",
     "letter_rejected",
     "clarification",
+    "chat",  # small talk, help with the app, or a message that is not about the PDF
 ]
 
 
@@ -42,8 +43,19 @@ class ChatResponse(BaseModel):
     citations: list[CitationView]
     questions: list[str] = Field(default_factory=list)  # letter_needs_info
     letter: list[LetterSegmentView] | None = None  # letter_ready
-    options: list[str] = Field(default_factory=list)  # clarification: the choices offered
+    options: list[str] = Field(default_factory=list)  # clarification, chat: the choices offered
     issues: list[str] = Field(default_factory=list)  # letter_ready: problems to read before sending
     interpreted_as: str | None = None  # how the question was understood, when it was rephrased
     conversation_id: uuid.UUID
     message_id: uuid.UUID
+
+
+class ChatHistoryItem(BaseModel):
+    role: Literal["user", "assistant"]
+    text: str  # what the person typed (user messages)
+    response: ChatResponse | None = None  # the reply, exactly as it was first shown (assistant)
+
+
+class ChatHistory(BaseModel):
+    conversation_id: uuid.UUID | None  # None when there is no chat about this document yet
+    items: list[ChatHistoryItem]

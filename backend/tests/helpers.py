@@ -19,6 +19,7 @@ from app.prompt import (
     IntentOutput,
 )
 from app.rag.fake_embedder import FakeEmbedder
+from app.services.auth import GoogleVerifier
 from tests.conftest import DIM, TEST_DB_URL, make_settings
 from tests.pdf_fixtures import LEAVE_POLICY, make_pdf
 
@@ -31,6 +32,7 @@ def build_app(
     *,
     embedder: FakeEmbedder | None = None,
     llm: LLMClient | None = None,
+    google: GoogleVerifier | None = None,
     **overrides: object,
 ) -> FastAPI:
     settings = make_settings(
@@ -39,7 +41,9 @@ def build_app(
         upload_dir=str(tmp_path / "uploads"),
         **overrides,
     )
-    return create_app(settings, embedder=embedder or FakeEmbedder(dimension=DIM), llm=llm)
+    return create_app(
+        settings, embedder=embedder or FakeEmbedder(dimension=DIM), llm=llm, google=google
+    )
 
 
 def upload(client: TestClient, content: bytes, name: str = "policy.pdf") -> dict[str, Any]:

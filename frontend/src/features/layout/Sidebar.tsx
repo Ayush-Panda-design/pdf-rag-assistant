@@ -1,0 +1,115 @@
+import { useDocuments } from "../../api/documents";
+import { BrandMark, Icon } from "../../components/Icon";
+import { useAuth } from "../auth/AuthContext";
+import { UserMenu } from "../auth/UserMenu";
+
+export type View = "chat" | "documents";
+
+interface Props {
+  view: View;
+  selectedId: string | null;
+  onNewChat: () => void;
+  onShowDocuments: () => void;
+  onWriteLetter: () => void;
+  onSelect: (id: string) => void;
+  onClose: () => void;
+  onShowTour: () => void;
+}
+
+/** Each document has its own chat, so the list of documents is also the list of chats. */
+function DocumentLinks({ view, selectedId, onSelect }: Pick<Props, "view" | "selectedId" | "onSelect">) {
+  const { isGuest } = useAuth();
+  const { data, isError } = useDocuments(!isGuest);
+
+  if (isGuest) return <p className="side-hint">Log in to upload PDFs and find them here.</p>;
+  if (isError) return <p className="side-hint">Couldn't load your documents.</p>;
+  if (!data) return <p className="side-hint">Loading documents…</p>;
+  if (data.length === 0) return <p className="side-hint">No documents yet.</p>;
+  return (
+    <ul className="side-list">
+      {data.map((document) => {
+        const active = view === "chat" && document.id === selectedId;
+        return (
+          <li key={document.id}>
+            <button
+              type="button"
+              className={`side-link${active ? " side-active" : ""}`}
+              aria-current={active ? "page" : undefined}
+              title={document.filename}
+              onClick={() => onSelect(document.id)}
+            >
+              <span className="side-link-text">{document.filename}</span>
+              {document.status !== "ready" && (
+                <span className="side-status">
+                  {document.status === "processing" ? "Reading…" : "Failed"}
+                </span>
+              )}
+            </button>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+export function Sidebar(props: Props) {
+  const { isGuest, openSignIn } = useAuth();
+  const count = useDocuments(!isGuest).data?.length ?? 0;
+
+  return (
+    <aside className="sidebar" aria-label="Sidebar">
+      <div className="brand">
+        <BrandMark />
+        <span className="brand-name">PDF Assistant</span>
+        <button
+          type="button"
+          className="icon-button"
+          aria-label="Close sidebar"
+          onClick={props.onClose}
+        >
+          <Icon name="panel" />
+        </button>
+      </div>
+
+      <button type="button" className="new-chat" onClick={props.onNewChat}>
+        <Icon name="plus" />
+        New chat
+      </button>
+
+      <nav className="side-nav" aria-label="Main">
+        <button
+          type="button"
+          className={`side-item${props.view === "documents" ? " side-active" : ""}`}
+          aria-current={props.view === "documents" ? "page" : undefined}
+          onClick={props.onShowDocuments}
+        >
+          <Icon name="folder" />
+          Documents
+          {count > 0 && <span className="side-count">{count}</span>}
+        </button>
+        <button type="button" className="side-item" onClick={props.onWriteLetter}>
+          <Icon name="pen" />
+          Write a letter
+        </button>
+      </nav>
+
+      <nav className="side-section" aria-labelledby="documents-title">
+        <h2 id="documents-title" className="side-title">
+          Your documents
+        </h2>
+        <DocumentLinks {...props} />
+      </nav>
+
+      {isGuest ? (
+        <div className="guest-card">
+          <p>Your PDFs and chats stay private to your account.</p>
+          <button type="button" className="guest-login" onClick={() => openSignIn("login")}>
+            Log in
+          </button>
+        </div>
+      ) : (
+        <UserMenu onShowTour={props.onShowTour} />
+      )}
+    </aside>
+  );
+}

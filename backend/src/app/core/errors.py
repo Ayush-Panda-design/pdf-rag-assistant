@@ -101,3 +101,68 @@ class ProviderNotConfigured(AppError):
     status_code = 503
     code = "PROVIDER_NOT_CONFIGURED"
     message = "The selected provider is not configured."
+
+
+class AuthenticationRequired(AppError):
+    status_code = 401
+    code = "UNAUTHENTICATED"
+    message = "Please sign in to continue."
+
+
+class InvalidCredentials(AppError):
+    status_code = 401
+    code = "INVALID_CREDENTIALS"
+    message = "Incorrect email or password."
+
+
+class GoogleAuthFailed(AppError):
+    status_code = 401
+    code = "GOOGLE_AUTH_FAILED"
+    message = "Google sign-in failed. Please try again."
+
+
+class GoogleNotConfigured(AppError):
+    status_code = 503
+    code = "GOOGLE_NOT_CONFIGURED"
+    message = "Sign-in with Google is not set up."
+
+
+class EmailTaken(AppError):
+    status_code = 409
+    code = "EMAIL_TAKEN"
+    message = "An account with this email already exists."
+
+
+class WeakPassword(AppError):
+    status_code = 422
+    code = "WEAK_PASSWORD"
+    message = "Choose a stronger password."
+
+
+class Forbidden(AppError):
+    status_code = 403
+    code = "FORBIDDEN"
+    message = "This request is not allowed."
+
+
+class RateLimited(AppError):
+    """The user did something too often. `retry_after_seconds` says when to try again."""
+
+    status_code = 429
+    code = "RATE_LIMITED"
+    message = "You are doing that too often. Please try again later."
+
+    def __init__(
+        self, message: str | None = None, *, retry_after_seconds: int = 60, limit: str = ""
+    ) -> None:
+        super().__init__(message)
+        self.retry_after_seconds = max(1, retry_after_seconds)
+        self.limit = limit
+
+
+class LimitReached(AppError):
+    """A fixed allowance is used up (for example the number of documents). Waiting won't help."""
+
+    status_code = 403
+    code = "LIMIT_REACHED"
+    message = "You have reached the limit for your account."

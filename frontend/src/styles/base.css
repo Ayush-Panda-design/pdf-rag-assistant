@@ -1,0 +1,200 @@
+/* Design tokens, element defaults and controls used everywhere. */
+
+:root {
+  color-scheme: light;
+  --bg: #f9f8f6;
+  --surface: #ffffff;
+  --surface-2: #f0eeeb;
+  --text: #2a2927;
+  --muted: #6c6964;
+  --border: #e4e1dc;
+  --accent: #b8432a;
+  --ink: #2f2e2c;
+  --ink-hover: #474542;
+  --off: #cfcac3;
+  --error-bg: #fbe9e6;
+  --error-text: #8f2415;
+  --info-bg: #f3ece4;
+  --info-text: #5f4630;
+  --doc-bg: #fbe3db;
+  --user-bg: #fdf2cc;
+  --side-bg: linear-gradient(170deg, #565b5f 0%, #5d5a5a 45%, #6f5f5c 100%);
+  --side-text: #f7f5f2;
+  --side-muted: #dcd8d4;
+  --side-hover: rgb(255 255 255 / 0.1);
+  --side-active: rgb(255 255 255 / 0.16);
+  --radius: 16px;
+  --column: 760px;
+  --serif: "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif;
+  font-family: Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  line-height: 1.5;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+}
+
+h1,
+h2,
+p {
+  margin: 0;
+}
+
+h1,
+h2 {
+  font-family: var(--serif);
+  font-weight: 400;
+}
+
+button,
+input,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+button:disabled {
+  cursor: not-allowed;
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+.icon {
+  flex: none;
+  width: 20px;
+  height: 20px;
+}
+
+.brand-mark {
+  flex: none;
+  width: 24px;
+  height: 24px;
+}
+
+.hint {
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
+.icon-button {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+}
+
+.icon-button:hover {
+  background: var(--surface-2);
+}
+
+.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 8px 16px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 0.92rem;
+  white-space: nowrap;
+}
+
+.button .icon {
+  width: 17px;
+  height: 17px;
+}
+
+.button:hover:not(:disabled) {
+  background: var(--surface-2);
+}
+
+.button:disabled {
+  opacity: 0.5;
+}
+
+.pill {
+  border-radius: 999px;
+}
+
+.button-primary {
+  border-color: var(--ink);
+  background: var(--ink);
+  color: #fff;
+}
+
+.button-primary:hover:not(:disabled) {
+  background: var(--ink-hover);
+}
+
+.message {
+  margin-top: 12px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  font-size: 0.9rem;
+}
+
+.message-error,
+.banner-error,
+.bubble-error {
+  background: var(--error-bg);
+  color: var(--error-text);
+}
+
+.message-info,
+.banner-info {
+  background: var(--info-bg);
+  color: var(--info-text);
+}
+
+.spinner {
+  display: inline-block;
+  width: 14px;
+  height: 14px;
+  margin-right: 8px;
+  vertical-align: -2px;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .spinner {
+    animation: none;
+  }
+}

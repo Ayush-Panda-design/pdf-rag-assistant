@@ -1,0 +1,219 @@
+/* The sign-in dialog and the short loading screen before the app. */
+
+.splash {
+  display: grid;
+  place-items: center;
+  min-height: 100vh;
+  padding: 24px;
+}
+
+.splash-body {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  color: var(--muted);
+  text-align: center;
+}
+
+.auth-overlay {
+  position: fixed;
+  z-index: 20;
+  inset: 0;
+  display: flex;
+  padding: 16px;
+  overflow-y: auto;
+  background: rgb(42 41 39 / 0.5);
+}
+
+.auth-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-width: 420px;
+  margin: auto;
+  padding: 32px 28px 24px;
+  border-radius: 24px;
+  background: var(--bg);
+}
+
+.auth-close {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+}
+
+.auth-logo {
+  align-self: center;
+  margin-bottom: 8px;
+}
+
+.auth-logo .brand-mark {
+  width: 34px;
+  height: 34px;
+}
+
+/* The mark's pale petals are made for the dark sidebar; deepen them on the light card. */
+.auth-logo .brand-mark path + path {
+  fill: var(--ink);
+}
+
+.auth-title {
+  font-size: 1.9rem;
+  line-height: 1.2;
+  text-align: center;
+}
+
+.auth-subtitle {
+  margin: 6px 0 22px;
+  color: var(--muted);
+  text-align: center;
+}
+
+.auth-form,
+.auth-field {
+  display: flex;
+  flex-direction: column;
+}
+
+.auth-form {
+  gap: 14px;
+}
+
+.auth-field {
+  gap: 6px;
+}
+
+.auth-field label {
+  font-size: 0.86rem;
+  font-weight: 600;
+}
+
+.auth-field input {
+  width: 100%;
+  height: 48px;
+  padding: 0 16px;
+  border: 1px solid #cbc6be;
+  border-radius: 14px;
+  background: var(--surface);
+  font-size: 1rem;
+}
+
+.auth-password {
+  position: relative;
+}
+
+.auth-password input {
+  padding-right: 72px;
+}
+
+.auth-toggle {
+  position: absolute;
+  top: 50%;
+  right: 8px;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 0.85rem;
+  transform: translateY(-50%);
+}
+
+.auth-toggle:hover {
+  background: var(--surface-2);
+}
+
+.auth-hint,
+.auth-note {
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.auth-error {
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: var(--error-bg);
+  color: var(--error-text);
+  font-size: 0.9rem;
+}
+
+.auth-submit {
+  height: 48px;
+  margin-top: 4px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--ink);
+  color: #fff;
+  font-weight: 600;
+}
+
+.auth-submit:hover:not(:disabled) {
+  background: var(--ink-hover);
+}
+
+.auth-submit:disabled {
+  background: var(--off);
+  color: #55524d;
+}
+
+.auth-switch {
+  margin-top: 16px;
+  font-size: 0.94rem;
+  text-align: center;
+}
+
+.auth-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.auth-link:hover {
+  text-decoration: underline;
+}
+
+.auth-stay {
+  align-self: center;
+  margin-top: 18px;
+  color: var(--muted);
+  font-size: 0.9rem;
+  font-weight: 400;
+}
+
+.auth-divider {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin: 18px 0;
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+
+.auth-divider::before,
+.auth-divider::after {
+  flex: 1;
+  height: 1px;
+  background: var(--border);
+  content: "";
+}
+
+.google-slot {
+  display: flex;
+  justify-content: center;
+  min-height: 44px;
+}
+
+.google-slot.is-disabled {
+  opacity: 0.6;
+  pointer-events: none;
+}
+
+@media (max-width: 760px) {
+  .auth-card {
+    padding: 28px 20px 20px;
+  }
+}

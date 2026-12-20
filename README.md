@@ -20,7 +20,10 @@ backend/src/app/
 
 frontend/src/
   api/           typed fetch client and TanStack Query hooks (the only code that talks to the server)
-  features/      documents (upload, list, status) and chat (messages, citations, letters)
+  features/      auth (sign-in dialog, account menu), layout (sidebar), documents (upload, list,
+                 status) and chat (messages, sources, letters)
+  components/    icons shared by the features
+  styles/        one stylesheet per area; colours, fonts and shared controls are in base.css
   lib/           error wording, file checks
   config.ts      the only reader of VITE_* settings
 ```
@@ -63,13 +66,55 @@ uses two. `LLM_QUOTA_EXHAUSTED` means the daily limit is spent: wait, or set ano
 Embedding limits are per minute, so ingestion waits and retries (`EMBEDDING_RETRY_*`). The embedding
 model must return one vector per text; `gemini-embedding-2` merges a batch into one and will not work.
 
+## Accounts, sign-in and limits
+
+Visitors land in the chat and are asked to sign in when they send a message or upload a PDF; what
+they typed is kept. Documents and chats belong to one account and no query can reach another's.
+
+- **Email and password** (`POST /auth/signup`, `/auth/login`) and **Google** (`POST /auth/google`).
+  `GET /auth/me`, `GET /auth/usage`, `POST /auth/logout`, `POST /auth/logout-all` and
+  `GET /auth/config` (what the sign-in dialog needs) complete the set.
+- Passwords are hashed with scrypt (random salt, cost stored in the hash). The browser gets a random
+  token in an **HttpOnly, SameSite** cookie; the database keeps only its SHA-256, so a leaked
+  database cannot be used to sign in. Sessions last `SESSION_TTL_DAYS` and can be ended everywhere.
+- A wrong password and an unknown email give the same answer and take the same time. Failed
+  sign-ins are limited per account and per network address. State-changing requests that carry a
+  foreign `Origin` are refused (CSRF); list your site in `CORS_ORIGINS` when it is on another origin.
+- **Limits per person** (all in `.env`, see `.env.example`): messages per minute and per day,
+  uploads per day, and the number of documents kept. Going over returns `429 RATE_LIMITED` with a
+  `Retry-After` header and the seconds to wait (a document cap returns `403 LIMIT_REACHED`).
+  Nothing is sent to the AI when a request is refused, and a repeat upload costs nothing. Counts
+  live in Postgres, so several API processes share them. The sidebar's account menu shows the usage.
+- `ENVIRONMENT=production` refuses to start with `AUTH_MODE=demo` or without `COOKIE_SECURE=true`.
+  `AUTH_MODE=demo` (one shared owner, no sign-in) exists for quick local trials only.
+- Behind a reverse proxy set `TRUST_PROXY_HEADERS=true` so limits see each visitor's real address.
+
+**Sign in with Google.** In Google Cloud Console create an *OAuth client ID* of type *Web
+application*, add your site (for example `http://localhost:5173`) under *Authorized JavaScript
+origins*, and put the client id in `GOOGLE_CLIENT_ID` (it is public, not a secret). The button
+appears on its own once the id is set; the server verifies Google's signed token (signature, expiry
+and that it was issued for your client id) and requires a verified email. A Google sign-in with the
+same email as an existing account joins that account.
+
+**Documents from before accounts existed** belong to the owner `demo-owner`. To give them to an
+account, find its id with `SELECT id, email FROM users;` and run (replace the id):
+
+```sql
+UPDATE documents SET owner_id = '<user id>' WHERE owner_id = 'demo-owner';
+UPDATE chunks SET owner_id = '<user id>' WHERE owner_id = 'demo-owner';
+UPDATE conversations SET owner_id = '<user id>' WHERE owner_id = 'demo-owner';
+```
+
+Not built yet: email verification and password reset (they need an email service), two-factor
+sign-in, and account deletion.
+
 ## Run (frontend)
 
 ```powershell
 copy frontend\.env.example frontend\.env   # set API_PROXY_TARGET=http://localhost:8000 for local dev
 cd frontend
 npm install
-npm run dev          # http://localhost:5173, /api is proxied to the backend
+npm run dev          # http://localhost:5173, /api is proxied to the backend (restart it after editing .env)
 npm test             # Vitest + Testing Library; the server is faked, nothing is contacted
 npm run typecheck
 npm run build
@@ -82,9 +127,16 @@ Nothing about the server is hardcoded. In dev, `API_PROXY_TARGET` (in `frontend/
 
 What the UI does:
 
+- Opens on a new chat. The sidebar has **New chat**, **Documents** (all PDFs as cards, with
+  delete), **Write a letter** and one chat per document; it can be closed, and slides over the page
+  on a phone.
+- After signing in, three welcome cards show how it works: once per account in each browser, and
+  again from **How it works** in the account menu.
 - Upload a PDF (drag and drop or pick; type and size are checked before anything is sent). The list
   polls while a document is processing, and chat unlocks when it is ready.
-- Ask questions. Answers show the pages they came from; open a source to read the exact excerpt.
+- Ask questions. While you wait, a page is shown being searched and
+  then written on (timed, as the server sends no progress). Answers show the pages they came from; open a source card to read the exact excerpt.
+  **Start over** begins a fresh conversation about the same document.
 - Ask for a letter. If details are missing the assistant asks for them, and you answer in the same
   conversation. The finished letter marks each part as *from the document*, *your details* or
   *standard wording*, and has a copy button.
@@ -92,8 +144,11 @@ What the UI does:
 - Errors use plain wording; temporary ones (busy, timeout, no connection) offer **Try again**
   without retyping the message.
 
-Known limit: there is no endpoint to read a conversation back, so chat history lives in memory and
-a page reload starts a fresh conversation (the selected document is remembered).
+Chats are saved on the server and come back after a reload, a logout or on another device:
+opening a document loads its latest chat (`GET /api/v1/chat/history?document_id=...`) and carries
+on from it. **Start over** begins a new chat; the old one stays in the database but is no longer
+shown. One chat per document is shown; there is no list of older chats yet. Replies saved before
+this was added show their text and sources, and an old letter appears without its colours.
 
 ## Ingestion and retrieval
 
@@ -137,6 +192,17 @@ section and the exact excerpt used). Answers are accepted only when grounded:
 - **Clarifying questions.** If the sources support several meanings, `kind` is `clarification` with
   2 to 6 `options`. Send the choice as the next message in the same conversation. The assistant never
   asks twice in a row.
+- **Messages that are not about the PDF.** The same intent call also spots greetings, thanks, "what
+  can you do?", questions about your files or limits, how-to-use-the-app questions, vague requests,
+  complaints, off-topic requests and attempts to change the rules. These get `kind` `chat`: a fixed
+  reply written in `prompt.py` (`CHAT_REPLIES`), filled in from the app's own records (file names,
+  page counts, your remaining messages) and sometimes with `options`: topics taken from the
+  document's own headings. A model never writes these replies, so they cannot contain an invented
+  fact. Obvious ones ("hi", "thanks", "can you read my documents") are recognised without any model
+  call (`services/shortcuts.py`). When unsure, the router says `question`, so a real question is
+  searched, never brushed off. "Off topic" is only a guess too: the document is searched anyway, and
+  the friendly "I only help with this document" reply is used only when it has nothing. Check the
+  router with `PYTHONPATH=src uv run python -m eval.routing` (makes about 40 short AI calls).
 - **Multi-part questions.** The model lists each fact asked for and the source that states it before
   deciding whether to refuse. Parts the PDF states are answered; the rest are reported as not stated.
 

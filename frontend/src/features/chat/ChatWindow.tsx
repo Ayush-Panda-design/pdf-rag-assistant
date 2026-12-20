@@ -1,12 +1,15 @@
 import { useEffect, useRef, useState } from "react";
+import type { RefObject } from "react";
 
 import { useSendMessage } from "../../api/chat";
 import type { DocumentView } from "../../api/types";
+import { Icon } from "../../components/Icon";
 import { config } from "../../config";
 import { describeError } from "../../lib/errors";
 import { DocumentBanner } from "../documents/DocumentBanner";
 import { Composer } from "./Composer";
 import { MessageView } from "./MessageView";
+import { Thinking } from "./Thinking";
 import { nextItemId } from "./useChatSessions";
 import type { ChatSession, UpdateSession } from "./useChatSessions";
 
@@ -19,18 +22,25 @@ interface Props {
   document: DocumentView;
   session: ChatSession;
   update: UpdateSession;
+  draft: string;
+  setDraft: (text: string) => void;
+  inputRef: RefObject<HTMLTextAreaElement | null>;
 }
 
-export function ChatWindow({ document, session, update }: Props) {
+export function ChatWindow({ document, session, update, draft, setDraft, inputRef }: Props) {
   const send = useSendMessage();
-  const [draft, setDraft] = useState("");
   const endRef = useRef<HTMLDivElement>(null);
-  const inputRef = useRef<HTMLTextAreaElement>(null);
+  // Messages already here when the chat is opened again appear at once; only later ones animate.
+  const [earlier] = useState(() => new Set(session.items.map((item) => item.id)));
   const documentId = document.id;
   const ready = document.status === "ready";
 
   useEffect(() => {
-    endRef.current?.scrollIntoView({ block: "end" });
+    const end = endRef.current;
+    // A new reply is read from its start, so a long letter must not open at its last line.
+    const reply = send.isPending ? null : end?.previousElementSibling;
+    if (reply) reply.scrollIntoView({ block: "start" });
+    else end?.scrollIntoView({ block: "end" });
   }, [session.items.length, send.isPending]);
 
   async function submit(message: string, echo: boolean) {
@@ -93,6 +103,17 @@ export function ChatWindow({ document, session, update }: Props) {
       <header className="chat-header">
         <h1>{document.filename}</h1>
         {document.page_count !== null && <span className="hint">{document.page_count} pages</span>}
+        {session.items.length > 0 && (
+          <button
+            type="button"
+            className="button pill chat-restart"
+            disabled={send.isPending}
+            onClick={() => update(documentId, () => ({ conversationId: null, items: [] }))}
+          >
+            <Icon name="restart" />
+            Start over
+          </button>
+        )}
       </header>
       <DocumentBanner document={document} />
 
@@ -127,14 +148,11 @@ export function ChatWindow({ document, session, update }: Props) {
             onRetry={onRetry}
             onChoose={onChoose}
             canRetry={!send.isPending}
+            isNew={!earlier.has(item.id)}
             isLatest={index === session.items.length - 1}
           />
         ))}
-        {send.isPending && (
-          <div className="turn turn-assistant" role="status">
-            <p className="bubble bubble-assistant typing">Working on it…</p>
-          </div>
-        )}
+        {send.isPending && <Thinking />}
         <div ref={endRef} />
       </div>
 
@@ -144,6 +162,7 @@ export function ChatWindow({ document, session, update }: Props) {
         onSubmit={onSubmit}
         disabled={!ready || send.isPending}
         disabledReason={ready ? undefined : "Available once the document is ready"}
+        busy={send.isPending}
         placeholder={placeholder}
         maxChars={config.maxMessageChars}
         inputRef={inputRef}

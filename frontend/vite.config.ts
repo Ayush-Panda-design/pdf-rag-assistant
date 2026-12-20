@@ -9,7 +9,8 @@ export default defineConfig(({ mode }) => {
   const target = env.API_PROXY_TARGET;
   return {
     plugins: [react()],
-    server: target ? { proxy: { "/api": { target, changeOrigin: true } } } : {},
+    // changeOrigin stays off so the backend still sees the browser's own Host (its same-origin check).
+    server: target ? { proxy: { "/api": { target } } } : {},
     test: {
       environment: "jsdom",
       globals: true,

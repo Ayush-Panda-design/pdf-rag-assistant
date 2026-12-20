@@ -3,7 +3,7 @@
 import uuid
 from collections.abc import Sequence
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.core.errors import NotFoundError
@@ -81,6 +81,14 @@ class DocumentRepository:
         self._session.delete(document)
         self._session.flush()
         return storage_key
+
+    def count_for_owner(self, *, owner_id: str) -> int:
+        return int(
+            self._session.scalar(
+                select(func.count(Document.id)).where(Document.owner_id == owner_id)
+            )
+            or 0
+        )
 
     def list_for_owner(self, *, owner_id: str) -> Sequence[Document]:
         return self._session.scalars(

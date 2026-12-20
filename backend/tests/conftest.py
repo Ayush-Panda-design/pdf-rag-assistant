@@ -40,6 +40,15 @@ def make_settings(**overrides: object) -> Settings:
         "embedding_dim": 8,
         "upload_dir": tempfile.mkdtemp(prefix="rag-uploads-"),
         "worker_enabled": False,
+        # Most tests act as one fixed person; the auth and limit tests switch these back.
+        "auth_mode": "demo",
+        "limit_chat_per_minute": 100_000,
+        "limit_chat_per_day": 100_000,
+        "limit_uploads_per_day": 100_000,
+        "limit_max_documents": 100_000,
+        "limit_login_failures_per_email": 100_000,
+        "limit_login_failures_per_ip": 100_000,
+        "limit_signups_per_ip_per_hour": 100_000,
     }
     values.update(overrides)
     return Settings(_env_file=None, **values)  # type: ignore[arg-type]
