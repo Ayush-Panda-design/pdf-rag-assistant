@@ -1,13 +1,38 @@
 import type { ChatResponse } from "../../api/types";
 import { CitationList } from "./CitationList";
+import { CopyButton } from "./CopyButton";
 import { LetterView } from "./LetterView";
 import type { ChatItem } from "./useChatSessions";
 
 interface ContentProps {
   response: ChatResponse;
-  /** Only the newest clarifying question can still be answered by picking an option. */
+  /** Only the newest reply's options can still be picked. */
   canChoose: boolean;
   onChoose: (option: string) => void;
+}
+
+interface OptionsProps extends Pick<ContentProps, "canChoose" | "onChoose"> {
+  label: string;
+  options: string[];
+}
+
+function Options({ label, options, canChoose, onChoose }: OptionsProps) {
+  return (
+    <ul className="options" aria-label={label}>
+      {options.map((option) => (
+        <li key={option}>
+          <button
+            type="button"
+            className="chip"
+            disabled={!canChoose}
+            onClick={() => onChoose(option)}
+          >
+            {option}
+          </button>
+        </li>
+      ))}
+    </ul>
+  );
 }
 
 function AssistantContent({ response, canChoose, onChoose }: ContentProps) {
@@ -17,6 +42,7 @@ function AssistantContent({ response, canChoose, onChoose }: ContentProps) {
         <>
           <p className="prose">{response.answer}</p>
           <CitationList citations={response.citations} />
+          <CopyButton text={response.answer} label="Copy" />
         </>
       );
     case "insufficient_context":
@@ -38,20 +64,26 @@ function AssistantContent({ response, canChoose, onChoose }: ContentProps) {
         <>
           <p className="bubble-label">Which one do you mean?</p>
           <p className="prose">{response.answer}</p>
-          <ul className="options" aria-label="Choose one">
-            {response.options.map((option) => (
-              <li key={option}>
-                <button
-                  type="button"
-                  className="chip"
-                  disabled={!canChoose}
-                  onClick={() => onChoose(option)}
-                >
-                  {option}
-                </button>
-              </li>
-            ))}
-          </ul>
+          <Options
+            label="Choose one"
+            options={response.options}
+            canChoose={canChoose}
+            onChoose={onChoose}
+          />
+        </>
+      );
+    case "chat":
+      return (
+        <>
+          <p className="prose">{response.answer}</p>
+          {response.options.length > 0 && (
+            <Options
+              label="You could ask about"
+              options={response.options}
+              canChoose={canChoose}
+              onChoose={onChoose}
+            />
+          )}
         </>
       );
     case "letter_needs_info": {
@@ -78,19 +110,22 @@ interface Props {
   onChoose: (option: string) => void;
   canRetry: boolean;
   isLatest: boolean;
+  /** Arrived while the chat was open, so it is animated in. */
+  isNew: boolean;
 }
 
-export function MessageView({ item, onRetry, onChoose, canRetry, isLatest }: Props) {
+export function MessageView({ item, onRetry, onChoose, canRetry, isLatest, isNew }: Props) {
+  const fresh = isNew ? " turn-new" : "";
   if (item.role === "user") {
     return (
-      <div className="turn turn-user">
+      <div className={`turn turn-user${fresh}`}>
         <p className="bubble bubble-user prose">{item.text}</p>
       </div>
     );
   }
   if (item.role === "error") {
     return (
-      <div className="turn turn-assistant">
+      <div className={`turn turn-assistant${fresh}`}>
         <div className="bubble bubble-error" role="alert">
           <p>{item.error.message}</p>
           {item.error.requestId && <p className="hint">Reference: {item.error.requestId}</p>}
@@ -110,7 +145,7 @@ export function MessageView({ item, onRetry, onChoose, canRetry, isLatest }: Pro
   }
   const { response } = item;
   return (
-    <div className="turn turn-assistant">
+    <div className={`turn turn-assistant${fresh}`}>
       <div className={`bubble bubble-assistant bubble-${response.kind}`}>
         {response.interpreted_as && (
           <p className="hint interpreted">Understood as: {response.interpreted_as}</p>

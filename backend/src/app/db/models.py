@@ -105,6 +105,8 @@ class Message(Base):
     kind: Mapped[str | None] = mapped_column(Text)
     content: Mapped[str] = mapped_column(Text)
     citations: Mapped[list[Any] | None] = mapped_column(JSONB)
+    # What the page needs beyond text and citations (letter parts, questions, choices).
+    payload: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
     answerable: Mapped[bool | None] = mapped_column(Boolean)
     model: Mapped[str | None] = mapped_column(Text)
     prompt_version: Mapped[str | None] = mapped_column(Text)

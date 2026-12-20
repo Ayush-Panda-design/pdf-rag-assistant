@@ -1,0 +1,394 @@
+/* The shell: a dark sidebar with the page as a rounded sheet beside it. */
+
+.app {
+  display: grid;
+  grid-template-columns: 264px minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  height: 100vh;
+  height: 100dvh;
+  background: var(--side-bg);
+}
+
+.app-wide {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.main {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  border-radius: 20px 0 0 20px;
+  background: var(--bg);
+}
+
+.app-wide .main {
+  border-radius: 0;
+}
+
+.page {
+  flex: 1;
+  min-height: 0;
+}
+
+.page-note {
+  display: grid;
+  place-items: center;
+  height: 100%;
+  padding: 24px;
+  color: var(--muted);
+}
+
+.topbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 60px;
+  padding: 10px 20px;
+}
+
+.topbar-auth {
+  display: flex;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.scrim {
+  display: none;
+}
+
+/* Sidebar */
+
+.sidebar {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  padding: 20px 14px 14px;
+  color: var(--side-text);
+}
+
+.sidebar :focus-visible {
+  outline-color: #fff;
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 4px 0 10px;
+}
+
+.brand-name {
+  flex: 1;
+  font-family: var(--serif);
+  font-size: 1.3rem;
+  white-space: nowrap;
+}
+
+.sidebar .icon-button:hover {
+  background: var(--side-hover);
+}
+
+.new-chat,
+.side-item,
+.side-link {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  font-size: 0.92rem;
+  text-align: left;
+}
+
+.new-chat {
+  flex: none;
+  margin: 28px 0 14px;
+  padding: 12px 14px;
+  background: var(--side-active);
+}
+
+.new-chat:hover {
+  background: rgb(255 255 255 / 0.22);
+}
+
+.side-nav {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.side-item {
+  padding: 9px 14px;
+}
+
+.side-item:hover,
+.side-link:hover {
+  background: var(--side-hover);
+}
+
+.side-item.side-active,
+.side-link.side-active {
+  background: var(--side-active);
+}
+
+.side-count {
+  min-width: 26px;
+  margin-left: auto;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: #fff;
+  color: var(--ink);
+  font-size: 0.76rem;
+  text-align: center;
+}
+
+.side-section {
+  flex: 1;
+  min-height: 60px;
+  margin-top: 26px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: rgb(255 255 255 / 0.3) transparent;
+}
+
+.side-title {
+  margin-bottom: 8px;
+  padding: 0 14px;
+  font-family: inherit;
+  font-size: 0.88rem;
+  color: var(--side-muted);
+}
+
+.side-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.side-link {
+  padding: 8px 14px;
+  outline-offset: -2px;
+}
+
+.side-link-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.side-status {
+  font-size: 0.76rem;
+  color: var(--side-muted);
+}
+
+.side-hint {
+  padding: 0 14px;
+  font-size: 0.88rem;
+  color: var(--side-muted);
+}
+
+.guest-card {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 16px;
+  padding: 14px;
+  border-radius: var(--radius);
+  background: var(--side-hover);
+  font-size: 0.88rem;
+}
+
+.guest-login {
+  padding: 9px;
+  border: 0;
+  border-radius: 999px;
+  background: #fff;
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.guest-login:hover {
+  background: var(--surface-2);
+}
+
+/* Account menu */
+
+.user-menu {
+  position: relative;
+  flex: none;
+  margin-top: 14px;
+}
+
+.user-button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  text-align: left;
+}
+
+.user-button:hover,
+.user-button[aria-expanded="true"] {
+  background: var(--side-active);
+}
+
+.avatar {
+  flex: none;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  object-fit: cover;
+}
+
+.avatar-initials {
+  display: grid;
+  place-items: center;
+  background: #fff;
+  color: var(--ink);
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+
+.user-name {
+  min-width: 0;
+  overflow: hidden;
+  font-size: 0.92rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.user-popover {
+  position: absolute;
+  z-index: 5;
+  right: 0;
+  bottom: calc(100% + 8px);
+  left: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px;
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: 0 12px 32px rgb(0 0 0 / 0.25);
+  color: var(--text);
+}
+
+.user-popover :focus-visible {
+  outline-color: var(--accent);
+}
+
+.user-popover-head {
+  display: flex;
+  flex-direction: column;
+  padding: 8px 10px;
+  overflow-wrap: anywhere;
+}
+
+.usage {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-bottom: 4px;
+  padding: 12px;
+  border-radius: 12px;
+  background: var(--surface-2);
+}
+
+.meter {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 0.82rem;
+}
+
+.meter-row {
+  display: flex;
+  justify-content: space-between;
+}
+
+.meter-full {
+  color: var(--error-text);
+  font-weight: 600;
+}
+
+.meter-bar {
+  height: 5px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: #d9d5cf;
+}
+
+.meter-fill {
+  height: 100%;
+  border-radius: inherit;
+  background: var(--ink);
+}
+
+.meter-fill.is-full {
+  background: var(--error-text);
+}
+
+.user-item {
+  padding: 9px 10px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  font-size: 0.92rem;
+  text-align: left;
+}
+
+.user-item:hover:not(:disabled) {
+  background: var(--surface-2);
+}
+
+.user-item:disabled {
+  opacity: 0.5;
+}
+
+/* Small screens: the sidebar slides over the page. Keep 760px in step with App.tsx. */
+
+@media (max-width: 760px) {
+  .app {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .main {
+    border-radius: 0;
+  }
+
+  .sidebar {
+    position: fixed;
+    z-index: 10;
+    inset: 0 auto 0 0;
+    width: min(300px, 86vw);
+    background: var(--side-bg);
+  }
+
+  .scrim {
+    position: fixed;
+    z-index: 9;
+    display: block;
+    inset: 0;
+    background: rgb(42 41 39 / 0.45);
+  }
+
+  .topbar {
+    min-height: 56px;
+    padding: 8px 12px;
+  }
+}

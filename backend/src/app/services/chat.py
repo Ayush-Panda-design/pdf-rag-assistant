@@ -1,18 +1,24 @@
-"""One chat turn: route to question answering or letter drafting, then persist and respond."""
+"""One chat turn: route to question answering, letter drafting or a fixed reply, then persist."""
 
 import logging
 import uuid
+from collections.abc import Sequence
 
 from sqlalchemy.orm import Session
 
+from app.prompt import LETTER_NEEDS_INFO_INTRO, SUGGESTED_TOPIC_QUESTION, TranscriptTurn
 from app.rag.ports import Embedder
+from app.repositories.chunks import ChunkRepository
 from app.repositories.conversations import ConversationRepository
 from app.repositories.documents import DocumentRepository
-from app.schemas.chat import ChatResponse
-from app.services.intent import IntentClassifier
+from app.schemas.chat import ChatHistory, ChatHistoryItem, ChatResponse, CitationView, Kind
+from app.services.intent import IntentClassifier, IntentResult
 from app.services.letters import LetterResponder
 from app.services.qa import QAResponder
 from app.services.search import ensure_searchable
+from app.services.shortcuts import match_shortcut
+from app.services.smalltalk import SmallTalkResponder
+from app.services.suggestions import suggest_topics
 from app.services.transcript import (
     LETTER_EDIT,
     HistoryItem,
@@ -21,6 +27,7 @@ from app.services.transcript import (
     letter_transcript,
     pending_letter,
     recent_turns,
+    without_small_talk,
 )
 from app.services.turn import Turn, add_tokens
 
@@ -41,14 +48,57 @@ class ChatService:
         classifier: IntentClassifier,
         qa: QAResponder,
         letters: LetterResponder,
+        small_talk: SmallTalkResponder,
     ) -> None:
         self._session = session
         self._documents = DocumentRepository(session)
+        self._chunks = ChunkRepository(session)
         self._conversations = ConversationRepository(session)
         self._embedder = embedder
         self._classifier = classifier
         self._qa = qa
         self._letters = letters
+        self._small_talk = small_talk
+
+    def history(self, *, owner_id: str, document_id: uuid.UUID) -> ChatHistory:
+        """The latest saved chat about a document, so it can be shown again after a reload,
+        a logout or on another device. Asking for someone else's document is 'not found'."""
+        self._documents.get(owner_id=owner_id, document_id=document_id)
+        conversation = self._conversations.latest_for_document(
+            owner_id=owner_id, document_id=document_id
+        )
+        if conversation is None:
+            return ChatHistory(conversation_id=None, items=[])
+        items: list[ChatHistoryItem] = []
+        for message in self._conversations.list_messages(conversation_id=conversation.id):
+            if message.role == "user":
+                items.append(ChatHistoryItem(role="user", text=message.content))
+                continue
+            saved = message.payload or {}
+            kind: Kind = message.kind or "answer"  # type: ignore[assignment]
+            questions = saved.get("questions")
+            if questions is None and kind == "letter_needs_info":  # saved before payloads existed
+                lines = message.content.removeprefix(LETTER_NEEDS_INFO_INTRO).splitlines()
+                questions = [line.removeprefix("- ") for line in lines if line.startswith("- ")]
+            items.append(
+                ChatHistoryItem(
+                    role="assistant",
+                    text=message.content,
+                    response=ChatResponse(
+                        kind=kind,
+                        answer=message.content,
+                        citations=[CitationView(**c) for c in message.citations or []],
+                        questions=questions or [],
+                        letter=saved.get("letter"),
+                        options=saved.get("options", []),
+                        issues=saved.get("issues", []),
+                        interpreted_as=saved.get("interpreted_as"),
+                        conversation_id=conversation.id,
+                        message_id=message.id,
+                    ),
+                )
+            )
+        return ChatHistory(conversation_id=conversation.id, items=items)
 
     def handle(
         self,
@@ -73,30 +123,49 @@ class ChatService:
                 for m in self._conversations.list_messages(conversation_id=conversation.id)
             ]
 
-        intent = self._classifier.classify(
-            message,
-            pending_letter=pending_letter(history),
-            finished_letter=finished_letter(history),
-            recent=recent_turns(history),
+        topics = suggest_topics(
+            self._chunks.section_labels(owner_id=owner_id, document_id=document_id)
         )
+        recent = recent_turns(history)
+        history = without_small_talk(history)
+        picked_topic = message in topics and not pending_letter(history)
+        intent = self._route(message, history, recent, picked_topic=picked_topic)
         interpreted_as: str | None = None
         editing = intent.intent == "letter_edit"
-        if editing or intent.intent == "letter":
+        if intent.intent == "letter" or intent.intent == "letter_edit":
             turn = self._letters.draft(
                 transcript=letter_transcript(history, message, editing=editing),
                 owner_id=owner_id,
                 document_id=str(document_id),
             )
-        else:
+        elif intent.intent == "question" or intent.intent == "off_topic":
+            # The router can't see the document, so "off topic" is only a guess: search anyway,
+            # and use the friendlier reply only when the document really has nothing.
+            off_topic = intent.intent == "off_topic"
             turn = self._qa.answer(
                 question=intent.standalone_question,
-                typed=message,
+                typed=None if picked_topic else message,
                 owner_id=owner_id,
                 document_id=str(document_id),
-                allow_clarification=not last_was_clarification(history),
+                allow_clarification=not (
+                    off_topic or picked_topic or last_was_clarification(history)
+                ),
             )
-            if _normalise(intent.standalone_question) != _normalise(message):
+            if off_topic and turn.kind == "insufficient_context":
+                refusal = turn
+                turn = self._small_talk.reply(
+                    "off_topic", owner_id=owner_id, document=document, topics=topics
+                )
+                turn.model = refusal.model
+                turn.tokens_in, turn.tokens_out = refusal.tokens_in, refusal.tokens_out
+                turn.retrieved, turn.expanded = refusal.retrieved, refusal.expanded
+                turn.timings_ms = refusal.timings_ms
+            elif not picked_topic and _normalise(intent.standalone_question) != _normalise(message):
                 interpreted_as = intent.standalone_question
+        else:
+            turn = self._small_talk.reply(
+                intent.intent, owner_id=owner_id, document=document, topics=topics
+            )
 
         tokens_in = add_tokens(intent.tokens_in, turn.tokens_in)
         tokens_out = add_tokens(intent.tokens_out, turn.tokens_out)
@@ -108,6 +177,7 @@ class ChatService:
             tokens_in,
             tokens_out,
             message_kind=LETTER_EDIT if editing else None,
+            interpreted_as=interpreted_as,
         )
         self._session.commit()
 
@@ -145,16 +215,44 @@ class ChatService:
             message_id=reply,
         )
 
+    def _route(
+        self,
+        message: str,
+        history: Sequence[HistoryItem],
+        recent: Sequence[TranscriptTurn],
+        *,
+        picked_topic: bool,
+    ) -> IntentResult:
+        """Clear cases are settled here for free; everything else asks the model."""
+        if picked_topic:  # one of our own suggestion buttons
+            return IntentResult(
+                intent="question",
+                standalone_question=SUGGESTED_TOPIC_QUESTION.format(topic=message),
+            )
+        letter_open = pending_letter(history)
+        shortcut = match_shortcut(
+            message, awaiting_reply=letter_open or last_was_clarification(history)
+        )
+        if shortcut is not None:
+            return IntentResult(intent=shortcut, standalone_question=message)
+        return self._classifier.classify(
+            message,
+            pending_letter=letter_open,
+            finished_letter=finished_letter(history),
+            recent=recent,
+        )
+
     def _save(
         self,
         conversation_id: uuid.UUID,
         message: str,
         turn: Turn,
-        intent_model: str,
+        intent_model: str | None,
         tokens_in: int | None,
         tokens_out: int | None,
         *,
         message_kind: str | None = None,
+        interpreted_as: str | None = None,
     ) -> uuid.UUID:
         self._conversations.add_message(
             conversation_id=conversation_id, role="user", content=message, kind=message_kind
@@ -166,6 +264,7 @@ class ChatService:
             "letter_needs_info": None,
             "letter_rejected": None,
             "clarification": None,
+            "chat": None,
         }[turn.kind]
         saved = self._conversations.add_message(
             conversation_id=conversation_id,
@@ -173,6 +272,13 @@ class ChatService:
             content=turn.text,
             kind=turn.kind,
             citations=[c.model_dump(mode="json") for c in turn.citations],
+            payload={
+                "questions": turn.questions,
+                "letter": [s.model_dump(mode="json") for s in turn.letter] if turn.letter else None,
+                "options": turn.options,
+                "issues": turn.issues,
+                "interpreted_as": interpreted_as,
+            },
             answerable=answerable,
             model=turn.model or intent_model,
             prompt_version=turn.prompt_version,

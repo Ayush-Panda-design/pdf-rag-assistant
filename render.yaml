@@ -1,0 +1,27 @@
+# Render blueprint: the backend as a free web service built from backend/Dockerfile.
+# Secrets (marked sync: false) are typed into Render's dashboard, never stored here.
+services:
+  - type: web
+    name: pdf-rag-api
+    runtime: docker
+    plan: free
+    dockerContext: ./backend
+    dockerfilePath: ./backend/Dockerfile
+    healthCheckPath: /api/v1/health/live
+    envVars:
+      - { key: PORT, value: "8000" }
+      - { key: ENVIRONMENT, value: production }
+      - { key: AUTH_MODE, value: session }
+      - { key: COOKIE_SECURE, value: "true" }
+      - { key: COOKIE_SAMESITE, value: lax }
+      - { key: TRUST_PROXY_HEADERS, value: "true" }
+      - { key: LLM_PROVIDER, value: gemini }
+      - { key: EMBEDDING_PROVIDER, value: gemini }
+      - { key: GEMINI_MODEL, value: gemini-3.5-flash-lite }
+      - { key: GEMINI_EMBEDDING_MODEL, value: gemini-embedding-001 }
+      - { key: EMBEDDING_DIM, value: "768" }
+      - { key: UPLOAD_DIR, value: /tmp/uploads }
+      - { key: DATABASE_URL, sync: false }     # Neon, starting postgresql+psycopg://
+      - { key: GEMINI_API_KEY, sync: false }   # your own key
+      - { key: CORS_ORIGINS, sync: false }     # https://<your-project>.vercel.app
+      - { key: GOOGLE_CLIENT_ID, sync: false } # optional; empty = no Google button

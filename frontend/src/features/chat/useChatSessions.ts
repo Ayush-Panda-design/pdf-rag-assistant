@@ -1,6 +1,6 @@
 import { useCallback, useState } from "react";
 
-import type { ChatResponse } from "../../api/types";
+import type { ChatHistory, ChatResponse } from "../../api/types";
 import type { ErrorInfo } from "../../lib/errors";
 
 export type ChatItem =
@@ -23,10 +23,22 @@ export function nextItemId(): string {
   return `item-${counter}`;
 }
 
+/** A saved chat from the server, ready to show and to carry on from. */
+export function sessionFromHistory(history: ChatHistory): ChatSession {
+  return {
+    conversationId: history.conversation_id,
+    items: history.items.map((item): ChatItem =>
+      item.role === "assistant" && item.response
+        ? { id: nextItemId(), role: "assistant", response: item.response }
+        : { id: nextItemId(), role: "user", text: item.text },
+    ),
+  };
+}
+
 /**
  * One conversation per document, kept in memory above the chat window so switching documents
- * and back keeps the messages. The server has no endpoint for reading history back yet, so a
- * page reload starts fresh.
+ * and back keeps the messages. The server keeps every chat; a document's saved chat is loaded
+ * into here the first time it is opened (after a reload, or signing in again).
  */
 export function useChatSessions() {
   const [sessions, setSessions] = useState<Record<string, ChatSession>>({});
@@ -40,5 +52,12 @@ export function useChatSessions() {
     }));
   }, []);
 
-  return { get, update };
+  const has = useCallback((documentId: string) => documentId in sessions, [sessions]);
+
+  /** Shows a saved chat, unless something has already been said here in the meantime. */
+  const hydrate = useCallback((documentId: string, session: ChatSession) => {
+    setSessions((previous) => (documentId in previous ? previous : { ...previous, [documentId]: session }));
+  }, []);
+
+  return { get, has, hydrate, update };
 }

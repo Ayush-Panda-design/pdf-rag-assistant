@@ -3,17 +3,21 @@ import type { FormEvent } from "react";
 
 import { useGoogleLogin, useLogin, useSignup } from "../../api/auth";
 import type { AuthConfig } from "../../api/types";
+import { BrandMark, Icon } from "../../components/Icon";
 import { describeError } from "../../lib/errors";
+import { useDialog } from "../../lib/useDialog";
+import type { SignInMode } from "./AuthContext";
 import { GoogleButton } from "./GoogleButton";
-
-type Mode = "login" | "signup";
 
 interface Props {
   config: AuthConfig;
+  initialMode: SignInMode;
+  onClose: () => void;
 }
 
-export function SignInPage({ config }: Props) {
-  const [mode, setMode] = useState<Mode>("login");
+export function SignInDialog({ config, initialMode, onClose }: Props) {
+  useDialog(onClose);
+  const [mode, setMode] = useState<SignInMode>(initialMode);
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -43,12 +47,22 @@ export function SignInPage({ config }: Props) {
   }
 
   return (
-    <main className="auth-page">
-      <div className="auth-card">
-        <div className="auth-logo" aria-hidden="true">
-          PDF
+    <div
+      className="auth-overlay"
+      onMouseDown={(event) => {
+        if (event.target === event.currentTarget) onClose();
+      }}
+    >
+      <div className="auth-card" role="dialog" aria-modal="true" aria-labelledby="auth-title">
+        <button type="button" className="icon-button auth-close" aria-label="Close" onClick={onClose}>
+          <Icon name="close" />
+        </button>
+        <div className="auth-logo">
+          <BrandMark />
         </div>
-        <h1 className="auth-title">{signingUp ? "Create your account" : "Welcome back"}</h1>
+        <h2 id="auth-title" className="auth-title">
+          {signingUp ? "Create your account" : "Welcome back"}
+        </h2>
         <p className="auth-subtitle">
           {signingUp
             ? "Chat with your PDFs and draft letters from them."
@@ -145,10 +159,10 @@ export function SignInPage({ config }: Props) {
             />
           </>
         )}
+        <button type="button" className="auth-link auth-stay" onClick={onClose}>
+          Stay logged out
+        </button>
       </div>
-      <p className="auth-footer">
-        Answers come only from the PDF you upload. Your documents are private to your account.
-      </p>
-    </main>
+    </div>
   );
 }

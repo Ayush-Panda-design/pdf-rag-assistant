@@ -1,7 +1,8 @@
-import { Fragment, useEffect, useRef, useState } from "react";
+import { Fragment } from "react";
 
 import type { ChatResponse, LetterSegment, LetterTag } from "../../api/types";
 import { CitationList, pageLabel } from "./CitationList";
+import { CopyButton } from "./CopyButton";
 
 const TAG_LABEL: Record<LetterTag, string> = {
   DOC: "From the document",
@@ -30,21 +31,6 @@ function titleFor(segment: LetterSegment): string {
 
 export function LetterView({ response }: { response: ChatResponse }) {
   const segments = response.letter ?? [];
-  const [copy, setCopy] = useState<"idle" | "copied" | "failed">("idle");
-  const timer = useRef<number | undefined>(undefined);
-
-  useEffect(() => () => window.clearTimeout(timer.current), []);
-
-  async function copyLetter() {
-    try {
-      await navigator.clipboard.writeText(response.answer);
-      setCopy("copied");
-    } catch {
-      setCopy("failed");
-    }
-    window.clearTimeout(timer.current);
-    timer.current = window.setTimeout(() => setCopy("idle"), 2000);
-  }
 
   return (
     <div className="letter">
@@ -58,6 +44,7 @@ export function LetterView({ response }: { response: ChatResponse }) {
           </ul>
         </aside>
       )}
+      {segments.length > 0 && (
       <ul className="legend" aria-label="What the colours mean">
         {(Object.keys(TAG_LABEL) as LetterTag[]).map((tag) => (
           <li key={tag} className={`legend-item seg-${tag.toLowerCase()}`}>
@@ -65,7 +52,10 @@ export function LetterView({ response }: { response: ChatResponse }) {
           </li>
         ))}
       </ul>
+      )}
       <div className="letter-body" data-testid="letter-body">
+        {/* A letter saved before its parts were kept: the text is shown without colours. */}
+        {segments.length === 0 && response.answer}
         {segments.map((segment, index) => (
           <Fragment key={index}>
             {index > 0 && separator(segments[index - 1]?.text ?? "", segment.text)}
@@ -75,15 +65,7 @@ export function LetterView({ response }: { response: ChatResponse }) {
           </Fragment>
         ))}
       </div>
-      <div className="letter-actions">
-        <button type="button" className="button" onClick={() => void copyLetter()}>
-          Copy letter
-        </button>
-        <span role="status" className="hint">
-          {copy === "copied" && "Copied to clipboard"}
-          {copy === "failed" && "Couldn't copy. Select the text and copy it instead."}
-        </span>
-      </div>
+      <CopyButton text={response.answer} label="Copy letter" />
       <CitationList citations={response.citations} />
     </div>
   );

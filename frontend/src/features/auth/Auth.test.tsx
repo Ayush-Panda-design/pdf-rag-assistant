@@ -1,10 +1,11 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { AuthConfig, AuthUser, Usage } from "../../api/types";
 import { apiError, installFakeApi, renderWithClient } from "../../test/utils";
-import { AuthContext } from "./AuthContext";
+import { AuthContext, useAuth } from "./AuthContext";
 import { AuthGate } from "./AuthGate";
 import { UserMenu } from "./UserMenu";
 
@@ -20,12 +21,32 @@ const JANE: AuthUser = {
   has_google: false,
 };
 
+/** Stands in for the app: shows who is here and keeps some state, like a half-typed message. */
+function Probe() {
+  const { user, isGuest, openSignIn } = useAuth();
+  const [text, setText] = useState("");
+  return (
+    <div>
+      <p>{isGuest ? "guest" : user ? `signed in as ${user.name}` : "demo"}</p>
+      <input aria-label="message" value={text} onChange={(event) => setText(event.target.value)} />
+      <button type="button" onClick={() => openSignIn()}>
+        open
+      </button>
+      <UserMenu />
+    </div>
+  );
+}
+
 function renderGate() {
   return renderWithClient(
     <AuthGate>
-      <p>the app</p>
+      <Probe />
     </AuthGate>,
   );
+}
+
+async function openDialog(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(await screen.findByRole("button", { name: "open" }));
 }
 
 describe("AuthGate", () => {
@@ -38,19 +59,28 @@ describe("AuthGate", () => {
     });
     renderGate();
 
-    expect(await screen.findByText("the app")).toBeInTheDocument();
+    expect(await screen.findByText("demo")).toBeInTheDocument();
     expect(calls.map((c) => c.path)).toEqual(["/auth/config"]);
   });
 
-  it("shows the sign-in screen when nobody is signed in", async () => {
+  it("lands visitors in the app and opens sign-in only when asked", async () => {
     installFakeApi((call) =>
       call.path === "/auth/config" ? { json: SESSION } : apiError(401, "UNAUTHENTICATED"),
     );
     renderGate();
 
-    expect(await screen.findByRole("heading", { name: "Welcome back" })).toBeInTheDocument();
-    expect(screen.queryByText("the app")).not.toBeInTheDocument();
+    const user = userEvent.setup();
+
+    expect(await screen.findByText("guest")).toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+
+    await openDialog(user);
+    expect(screen.getByRole("dialog", { name: "Welcome back" })).toBeInTheDocument();
     expect(screen.queryByLabelText("Continue with Google")).not.toBeInTheDocument();
+
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(screen.getByText("guest")).toBeInTheDocument();
   });
 
   it("signs in and then shows the app", async () => {
@@ -65,12 +95,14 @@ describe("AuthGate", () => {
     });
     renderGate();
     const user = userEvent.setup();
+    await openDialog(user);
 
     await user.type(await screen.findByLabelText("Email address"), "jane@example.com");
     await user.type(screen.getByLabelText("Password"), "blue-lantern-42");
     await user.click(screen.getByRole("button", { name: "Continue" }));
 
-    expect(await screen.findByText("the app")).toBeInTheDocument();
+    expect(await screen.findByText("signed in as Jane Doe")).toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     const login = calls.find((c) => c.path === "/auth/login");
     expect(login?.body).toEqual({ email: "jane@example.com", password: "blue-lantern-42" });
   });
@@ -83,13 +115,14 @@ describe("AuthGate", () => {
     });
     renderGate();
     const user = userEvent.setup();
+    await openDialog(user);
 
     await user.type(await screen.findByLabelText("Email address"), "jane@example.com");
     await user.type(screen.getByLabelText("Password"), "wrong-password");
     await user.click(screen.getByRole("button", { name: "Continue" }));
 
     expect(await screen.findByRole("alert")).toHaveTextContent("don't match");
-    expect(screen.queryByText("the app")).not.toBeInTheDocument();
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
   });
 
   it("tells you how long to wait when too many attempts were made", async () => {
@@ -113,6 +146,7 @@ describe("AuthGate", () => {
     });
     renderGate();
     const user = userEvent.setup();
+    await openDialog(user);
 
     await user.type(await screen.findByLabelText("Email address"), "jane@example.com");
     await user.type(screen.getByLabelText("Password"), "whatever-1");
@@ -133,6 +167,7 @@ describe("AuthGate", () => {
     });
     renderGate();
     const user = userEvent.setup();
+    await openDialog(user);
 
     await user.click(await screen.findByRole("button", { name: "Sign up" }));
     expect(screen.getByText("At least 8 characters.")).toBeInTheDocument();
@@ -141,7 +176,8 @@ describe("AuthGate", () => {
     await user.type(screen.getByLabelText("Password"), "blue-lantern-42");
     await user.click(screen.getByRole("button", { name: "Create account" }));
 
-    expect(await screen.findByText("the app")).toBeInTheDocument();
+    expect(await screen.findByText("signed in as Jane Doe")).toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(calls.find((c) => c.path === "/auth/signup")?.body).toEqual({
       email: "jane@example.com",
       password: "blue-lantern-42",
@@ -156,8 +192,38 @@ describe("AuthGate", () => {
         : apiError(401, "UNAUTHENTICATED"),
     );
     renderGate();
+    await openDialog(userEvent.setup());
 
     expect(await screen.findByLabelText("Continue with Google")).toBeInTheDocument();
+  });
+
+  it("keeps what a visitor typed through sign-in, and clears it when they log out", async () => {
+    let signedIn = false;
+    installFakeApi((call) => {
+      if (call.path === "/auth/config") return { json: SESSION };
+      if (call.path === "/auth/login") signedIn = true;
+      if (call.path === "/auth/usage") return apiError(503, "DB_UNAVAILABLE");
+      if (call.path === "/auth/logout") {
+        signedIn = false;
+        return { status: 204, json: null };
+      }
+      return signedIn ? { json: JANE } : apiError(401, "UNAUTHENTICATED");
+    });
+    renderGate();
+    const user = userEvent.setup();
+
+    await user.type(await screen.findByLabelText("message"), "my question");
+    await openDialog(user);
+    await user.type(screen.getByLabelText("Email address"), "jane@example.com");
+    await user.type(screen.getByLabelText("Password"), "blue-lantern-42");
+    await user.click(screen.getByRole("button", { name: "Continue" }));
+    await screen.findByText("signed in as Jane Doe");
+    expect(screen.getByLabelText("message")).toHaveValue("my question");
+
+    await user.click(screen.getByRole("button", { name: /Jane Doe/ }));
+    await user.click(screen.getByRole("menuitem", { name: "Log out" }));
+    await screen.findByText("guest");
+    expect(screen.getByLabelText("message")).toHaveValue("");
   });
 
   it("lets the password be shown and hidden", async () => {
@@ -166,6 +232,7 @@ describe("AuthGate", () => {
     );
     renderGate();
     const user = userEvent.setup();
+    await openDialog(user);
     const password = await screen.findByLabelText("Password");
     expect(password).toHaveAttribute("type", "password");
 
@@ -185,7 +252,7 @@ describe("UserMenu", () => {
 
   function renderMenu() {
     return renderWithClient(
-      <AuthContext.Provider value={JANE}>
+      <AuthContext.Provider value={{ user: JANE, isGuest: false, openSignIn: vi.fn() }}>
         <UserMenu />
       </AuthContext.Provider>,
     );

@@ -1,10 +1,11 @@
+import uuid
 from typing import Annotated
 
 from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_owner, get_services, get_session
-from app.schemas.chat import ChatRequest, ChatResponse
+from app.schemas.chat import ChatHistory, ChatRequest, ChatResponse
 from app.services.factory import ServiceFactory
 
 router = APIRouter(prefix="/chat", tags=["chat"])
@@ -12,6 +13,14 @@ router = APIRouter(prefix="/chat", tags=["chat"])
 Owner = Annotated[str, Depends(get_current_owner)]
 Services = Annotated[ServiceFactory, Depends(get_services)]
 DbSession = Annotated[Session, Depends(get_session)]
+
+
+@router.get("/history")
+def history(
+    document_id: uuid.UUID, owner_id: Owner, services: Services, session: DbSession
+) -> ChatHistory:
+    """The latest saved chat about a document, so it comes back after logging out and in."""
+    return services.chat_service(session).history(owner_id=owner_id, document_id=document_id)
 
 
 @router.post("")

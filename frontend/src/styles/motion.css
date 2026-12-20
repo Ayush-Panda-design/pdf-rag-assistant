@@ -1,0 +1,262 @@
+/* Waiting for a reply, and how replies arrive. Only new messages animate (.turn-new). */
+
+.thinking {
+  align-items: center;
+  gap: 18px;
+}
+
+.think-page {
+  position: relative;
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 7px;
+  width: 58px;
+  height: 74px;
+  padding: 13px 11px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+}
+
+.think-page i {
+  height: 4px;
+  border-radius: 999px;
+  background: var(--off);
+  transform-origin: left;
+}
+
+.think-page i:nth-child(3) {
+  width: 80%;
+}
+
+.think-page i:nth-child(5) {
+  width: 55%;
+}
+
+.think-page.is-writing i {
+  background: var(--accent);
+}
+
+.think-text {
+  color: var(--muted);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .thinking {
+    animation: rise 0.35s ease-out backwards;
+  }
+
+  /* Searching: a light passes down the page and each line lights up under it. */
+  .think-page.is-searching::after {
+    position: absolute;
+    top: 0;
+    right: 0;
+    left: 0;
+    height: 26px;
+    border-bottom: 2px solid #ef6a4e;
+    background: linear-gradient(transparent, rgb(239 106 78 / 0.28));
+    content: "";
+    animation: scan 1.5s ease-in-out infinite alternate;
+  }
+
+  .think-page.is-searching i {
+    animation: lit 1.5s ease-in-out infinite alternate;
+  }
+
+  .think-page.is-searching i:nth-child(2) {
+    animation-delay: 0.12s;
+  }
+
+  .think-page.is-searching i:nth-child(3) {
+    animation-delay: 0.24s;
+  }
+
+  .think-page.is-searching i:nth-child(4) {
+    animation-delay: 0.36s;
+  }
+
+  .think-page.is-searching i:nth-child(5) {
+    animation-delay: 0.48s;
+  }
+
+  /* Writing: the lines are written one after another. */
+  .think-page.is-writing i {
+    animation: write 2.6s ease-in-out infinite backwards;
+  }
+
+  .think-page.is-writing i:nth-child(2) {
+    animation-delay: 0.25s;
+  }
+
+  .think-page.is-writing i:nth-child(3) {
+    animation-delay: 0.5s;
+  }
+
+  .think-page.is-writing i:nth-child(4) {
+    animation-delay: 0.75s;
+  }
+
+  .think-page.is-writing i:nth-child(5) {
+    animation-delay: 1s;
+  }
+
+  .think-text {
+    background: linear-gradient(90deg, var(--muted) 35%, #ef6a4e 50%, var(--muted) 65%) 100% 0 /
+      300% 100%;
+    background-clip: text;
+    color: transparent;
+    animation: shimmer 2.4s linear infinite;
+  }
+
+  /* The message box has a light running round its edge while a reply is on its way. */
+  .composer-busy {
+    /* 1px more border and 1px less padding, so nothing moves when it starts. */
+    padding: 13px 13px 9px 17px;
+    border: 2px solid transparent;
+    background:
+      linear-gradient(var(--surface-2), var(--surface-2)) padding-box,
+      conic-gradient(
+          from var(--turn),
+          var(--border) 0 60%,
+          #f3b9a8 78%,
+          #ef6a4e 92%,
+          var(--border) 100%
+        )
+        border-box;
+    animation: orbit 2.8s linear infinite;
+  }
+
+  /* Arriving messages */
+  .turn-new .bubble-user {
+    transform-origin: bottom right;
+    animation: pop 0.28s ease-out backwards;
+  }
+
+  .turn-new .bubble-error {
+    animation: rise 0.3s ease-out backwards;
+  }
+
+  .turn-new .bubble-assistant .prose,
+  .turn-new .letter-body {
+    mask: linear-gradient(#000 45%, transparent 62%) 0 0 / 100% 300% no-repeat;
+    animation: reveal 1s ease-out backwards;
+  }
+
+  .turn-new .letter-body {
+    animation-duration: 1.6s;
+  }
+
+  /* The colours are marked on the letter once its text is there. */
+  .turn-new .letter-body .seg {
+    animation: mark 0.7s ease-out 1.2s backwards;
+  }
+
+  .turn-new :is(.bubble-label, .copy-row, .legend, .letter-issues, .interpreted) {
+    animation: rise 0.4s ease-out 0.35s backwards;
+  }
+
+  .turn-new :is(.source, .options li, .questions li) {
+    animation: rise 0.45s ease-out 0.5s backwards;
+  }
+
+  .turn-new :is(.source, .options li, .questions li):nth-child(2) {
+    animation-delay: 0.62s;
+  }
+
+  .turn-new :is(.source, .options li, .questions li):nth-child(3) {
+    animation-delay: 0.74s;
+  }
+
+  .turn-new :is(.source, .options li, .questions li):nth-child(n + 4) {
+    animation-delay: 0.86s;
+  }
+}
+
+@property --turn {
+  inherits: false;
+  initial-value: 0deg;
+  syntax: "<angle>";
+}
+
+@keyframes orbit {
+  to {
+    --turn: 360deg;
+  }
+}
+
+@keyframes scan {
+  from {
+    transform: translateY(-20px);
+  }
+
+  to {
+    transform: translateY(62px);
+  }
+}
+
+@keyframes lit {
+  0%,
+  30% {
+    background: var(--off);
+  }
+
+  55% {
+    background: #ef6a4e;
+  }
+
+  100% {
+    background: var(--off);
+  }
+}
+
+@keyframes write {
+  0% {
+    transform: scaleX(0);
+  }
+
+  25%,
+  85% {
+    opacity: 1;
+    transform: scaleX(1);
+  }
+
+  100% {
+    opacity: 0;
+    transform: scaleX(1);
+  }
+}
+
+@keyframes shimmer {
+  to {
+    background-position: 0 0;
+  }
+}
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+}
+
+@keyframes pop {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.94);
+  }
+}
+
+@keyframes reveal {
+  from {
+    mask-position: 0 100%;
+  }
+}
+
+@keyframes mark {
+  from {
+    border-color: transparent;
+    background-color: transparent;
+  }
+}

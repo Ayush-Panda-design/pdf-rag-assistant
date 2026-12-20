@@ -3,7 +3,8 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
 import App from "./App";
-import type { DocumentView } from "./api/types";
+import type { ChatHistory, DocumentView } from "./api/types";
+import { AuthContext } from "./features/auth/AuthContext";
 import {
   apiError,
   chatResponse,
@@ -24,9 +25,14 @@ function selectDocument(id = READY_DOC.id) {
 }
 
 /** A fake backend with one document, answering chat with whatever `chat` returns. */
-function backend(chat: (call: RecordedCall) => Reply, document: DocumentView = READY_DOC) {
+function backend(
+  chat: (call: RecordedCall) => Reply,
+  document: DocumentView = READY_DOC,
+  saved: ChatHistory = { conversation_id: null, items: [] },
+) {
   return installFakeApi((call) => {
     if (call.method === "GET" && call.path === "/documents") return { json: [document] };
+    if (call.method === "GET" && call.path.startsWith("/chat/history")) return { json: saved };
     if (call.method === "GET" && call.path === `/documents/${document.id}`) return { json: document };
     if (call.method === "POST" && call.path === "/chat") return chat(call);
     throw new Error(`unexpected request: ${call.method} ${call.path}`);
@@ -66,6 +72,7 @@ describe("uploading", () => {
         return { status: 202, json: { ...processing, duplicate: false } };
       }
       if (call.path === "/documents") return { json: [] };
+      if (call.path.startsWith("/chat/history")) return { json: { conversation_id: null, items: [] } };
       polls += 1;
       return { json: polls < 3 ? processing : READY_DOC };
     });
@@ -255,6 +262,7 @@ describe("when something goes wrong", () => {
     installFakeApi((call) => {
       if (call.path === "/documents") return { json: [READY_DOC] };
       if (call.path === "/documents/doc-1") return { json: READY_DOC };
+      if (call.path.startsWith("/chat/history")) return { json: { conversation_id: null, items: [] } };
       chatCalls += 1;
       throw new TypeError("Failed to fetch");
     });
@@ -312,5 +320,277 @@ describe("clarifying questions", () => {
     await ask(userEvent.setup(), "How many days?");
     await screen.findByText("Twenty days.");
     expect(screen.queryByText(/Understood as/)).not.toBeInTheDocument();
+  });
+});
+
+describe("small talk", () => {
+  it("shows a plain reply whose topics can be clicked", async () => {
+    selectDocument();
+    const replies = [
+      chatResponse({
+        kind: "chat",
+        answer: "Hello! Ask me anything.",
+        options: ["Parking"],
+        citations: [],
+      }),
+      chatResponse(),
+    ];
+    const calls = backend(() => ({ json: replies.shift() }));
+    renderWithClient(<App />);
+    const user = userEvent.setup();
+
+    await ask(user, "hi");
+    expect(await screen.findByText("Hello! Ask me anything.")).toBeInTheDocument();
+    expect(screen.queryByText("Which one do you mean?")).not.toBeInTheDocument();
+    expect(screen.queryByText("Not found in the document")).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Parking" }));
+    expect(await screen.findByText("Twenty days.")).toBeInTheDocument();
+    expect(calls.filter((c) => c.path === "/chat")[1]?.body).toMatchObject({ message: "Parking" });
+  });
+});
+
+describe("a visitor who has not signed in", () => {
+  function renderAsGuest() {
+    const openSignIn = vi.fn();
+    const calls = installFakeApi(() => apiError(401, "UNAUTHENTICATED"));
+    renderWithClient(
+      <AuthContext.Provider value={{ user: null, isGuest: true, openSignIn }}>
+        <App />
+      </AuthContext.Provider>,
+    );
+    return { openSignIn, calls };
+  }
+
+  it("lands in the chat without any request for documents", () => {
+    selectDocument();
+    const { openSignIn, calls } = renderAsGuest();
+    expect(screen.getByRole("heading", { name: "Chat with your PDF" })).toBeInTheDocument();
+    expect(message()).toBeEnabled();
+    expect(openSignIn).not.toHaveBeenCalled();
+    expect(calls).toHaveLength(0);
+  });
+
+  it("is asked to sign in on sending, and keeps the message", async () => {
+    const { openSignIn, calls } = renderAsGuest();
+    await ask(userEvent.setup(), "What is the notice period?");
+    expect(openSignIn).toHaveBeenCalledTimes(1);
+    expect(message()).toHaveValue("What is the notice period?");
+    expect(calls).toHaveLength(0);
+  });
+
+  it("is asked to sign in before uploading", async () => {
+    const { openSignIn, calls } = renderAsGuest();
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "Upload a PDF" }));
+    expect(openSignIn).toHaveBeenCalledTimes(1);
+    await user.upload(
+      screen.getByLabelText("Choose a PDF file"),
+      new File(["%PDF-1.7"], "policy.pdf", { type: "application/pdf" }),
+    );
+    expect(openSignIn).toHaveBeenCalledTimes(2);
+    expect(calls).toHaveLength(0);
+  });
+});
+
+describe("the sidebar", () => {
+  it("opens a document's chat with the message typed before choosing it", async () => {
+    backend(() => ({ json: chatResponse() }));
+    renderWithClient(<App />);
+    const user = userEvent.setup();
+
+    await ask(user, "How many days?");
+    expect(screen.getByText(/Your message is kept/)).toBeInTheDocument();
+    await user.click(await screen.findByRole("button", { name: "policy.pdf" }));
+
+    expect(await screen.findByRole("heading", { name: "policy.pdf" })).toBeInTheDocument();
+    expect(message()).toHaveValue("How many days?");
+  });
+
+  it("shows the documents page and returns to a new chat", async () => {
+    selectDocument();
+    backend(() => ({ json: chatResponse() }));
+    renderWithClient(<App />);
+    const user = userEvent.setup();
+
+    await user.click(await screen.findByRole("button", { name: /^Documents/ }));
+    expect(screen.getByRole("heading", { name: "Documents" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Delete policy.pdf" })).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "New chat" }));
+    expect(screen.getByRole("heading", { name: "Chat with your PDF" })).toBeInTheDocument();
+  });
+
+  it("starts a letter in the message box", async () => {
+    selectDocument();
+    backend(() => ({ json: chatResponse() }));
+    renderWithClient(<App />);
+    await screen.findByRole("heading", { name: "policy.pdf" });
+    await userEvent.setup().click(screen.getByRole("button", { name: "Write a letter" }));
+    expect(message()).toHaveValue("Write a letter ");
+  });
+
+  it("can be closed and opened again", async () => {
+    installFakeApi(() => ({ json: [] }));
+    renderWithClient(<App />);
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "Close sidebar" }));
+    expect(screen.queryByRole("button", { name: "New chat" })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Open sidebar" }));
+    expect(screen.getByRole("button", { name: "New chat" })).toBeInTheDocument();
+  });
+
+  it("starts a conversation over with no link to the old one", async () => {
+    selectDocument();
+    const calls = backend(() => ({ json: chatResponse() }));
+    renderWithClient(<App />);
+    const user = userEvent.setup();
+    await ask(user, "First question");
+    await screen.findByText("Twenty days.");
+
+    await user.click(screen.getByRole("button", { name: "Start over" }));
+    expect(screen.queryByText("Twenty days.")).not.toBeInTheDocument();
+    await ask(user, "Second question");
+    await screen.findByText("Twenty days.");
+
+    expect(calls.filter((c) => c.path === "/chat")[1]?.body).toMatchObject({
+      conversation_id: null,
+    });
+  });
+});
+
+describe("motion", () => {
+  it("shows that it is searching, and animates only messages that arrive while watching", async () => {
+    selectDocument();
+    let answer: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => (answer = resolve));
+    const calls = backend(() => ({ json: chatResponse() }));
+    const reply = globalThis.fetch;
+    vi.stubGlobal("fetch", async (...args: Parameters<typeof fetch>) => {
+      if (String(args[0]).endsWith("/chat")) await held;
+      return reply(...args);
+    });
+    renderWithClient(<App />);
+    const user = userEvent.setup();
+
+    await ask(user, "How many days?");
+    expect(await screen.findByText("Searching your document…")).toBeInTheDocument();
+    answer();
+    const text = await screen.findByText("Twenty days.");
+    expect(text.closest(".turn")).toHaveClass("turn-new");
+    const scrolled = vi.mocked(Element.prototype.scrollIntoView);
+    expect(scrolled.mock.lastCall).toEqual([{ block: "start" }]);
+    expect(scrolled.mock.instances.at(-1)).toBe(text.closest(".turn"));
+    expect(screen.queryByText("Searching your document…")).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "New chat" }));
+    await user.click(await screen.findByRole("button", { name: "policy.pdf" }));
+    expect((await screen.findByText("Twenty days.")).closest(".turn")).not.toHaveClass("turn-new");
+    expect(calls.filter((call) => call.path === "/chat")).toHaveLength(1);
+  });
+});
+
+describe("saved chats", () => {
+  const saved: ChatHistory = {
+    conversation_id: "conv-9",
+    items: [
+      { role: "user", text: "How many days?", response: null },
+      {
+        role: "assistant",
+        text: "Twenty days.",
+        response: chatResponse({ conversation_id: "conv-9", message_id: "msg-9" }),
+      },
+      { role: "user", text: "Write a letter", response: null },
+      {
+        role: "assistant",
+        text: "Dear Sir",
+        response: chatResponse({
+          kind: "letter_ready",
+          answer: "Dear Sir, thank you.",
+          citations: [],
+          letter: [
+            { tag: "FORMAL", text: "Dear Sir,", citations: [] },
+            { tag: "USER", text: "thank you.", citations: [] },
+          ],
+          conversation_id: "conv-9",
+          message_id: "msg-10",
+        }),
+      },
+    ],
+  };
+
+  it("come back when the document is opened again, and are carried on from", async () => {
+    selectDocument();
+    const calls = backend(() => ({ json: chatResponse({ conversation_id: "conv-9" }) }), READY_DOC, saved);
+    renderWithClient(<App />);
+    const user = userEvent.setup();
+
+    expect(await screen.findByText("How many days?")).toBeInTheDocument();
+    expect(screen.getByText("Twenty days.")).toBeInTheDocument();
+    expect(screen.getByTestId("letter-body")).toHaveTextContent("Dear Sir, thank you.");
+    expect(screen.queryByText("Ask about this document")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Start over" })).toBeInTheDocument();
+
+    await ask(user, "And the notice period?");
+    await screen.findAllByText("Twenty days.");
+    expect(calls.find((c) => c.path === "/chat")?.body).toMatchObject({ conversation_id: "conv-9" });
+    expect(calls.filter((c) => c.path.startsWith("/chat/history"))).toHaveLength(1);
+  });
+
+  it("are not animated again and are loaded once per document", async () => {
+    selectDocument();
+    const calls = backend(() => ({ json: chatResponse() }), READY_DOC, saved);
+    renderWithClient(<App />);
+    const user = userEvent.setup();
+
+    expect((await screen.findByText("Twenty days.")).closest(".turn")).not.toHaveClass("turn-new");
+    await user.click(screen.getByRole("button", { name: "New chat" }));
+    await user.click(await screen.findByRole("button", { name: "policy.pdf" }));
+    expect(await screen.findByText("Twenty days.")).toBeInTheDocument();
+    expect(calls.filter((c) => c.path.startsWith("/chat/history"))).toHaveLength(1);
+  });
+
+  it("start empty when nothing was saved", async () => {
+    selectDocument();
+    backend(() => ({ json: chatResponse() }));
+    renderWithClient(<App />);
+    expect(await screen.findByText("Ask about this document")).toBeInTheDocument();
+  });
+
+  it("show a letter saved without its colours as plain text", async () => {
+    selectDocument();
+    const old: ChatHistory = {
+      conversation_id: "conv-1",
+      items: [
+        {
+          role: "assistant",
+          text: "Dear Sir",
+          response: chatResponse({ kind: "letter_ready", answer: "Dear Sir, old letter.", citations: [], letter: null }),
+        },
+      ],
+    };
+    backend(() => ({ json: chatResponse() }), READY_DOC, old);
+    renderWithClient(<App />);
+    expect(await screen.findByTestId("letter-body")).toHaveTextContent("Dear Sir, old letter.");
+    expect(screen.queryByRole("list", { name: "What the colours mean" })).not.toBeInTheDocument();
+  });
+
+  it("can be asked for again when they could not be loaded", async () => {
+    selectDocument();
+    let failing = true;
+    installFakeApi((call) => {
+      if (call.path === "/documents") return { json: [READY_DOC] };
+      if (call.path === `/documents/${READY_DOC.id}`) return { json: READY_DOC };
+      if (call.path.startsWith("/chat/history")) {
+        return failing ? apiError(503, "DB_UNAVAILABLE") : { json: saved };
+      }
+      throw new Error(call.path);
+    });
+    renderWithClient(<App />);
+    const retry = await screen.findByRole("button", { name: "Try again" });
+    expect(screen.queryByRole("textbox", { name: "Your message" })).not.toBeInTheDocument();
+    failing = false;
+    await userEvent.setup().click(retry);
+    expect(await screen.findByText("How many days?")).toBeInTheDocument();
   });
 });

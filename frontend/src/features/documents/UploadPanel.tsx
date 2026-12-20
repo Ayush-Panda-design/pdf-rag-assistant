@@ -3,15 +3,18 @@ import type { ChangeEvent, DragEvent } from "react";
 
 import { useUploadDocument } from "../../api/documents";
 import type { UploadResponse } from "../../api/types";
+import { Icon } from "../../components/Icon";
 import { config } from "../../config";
 import { describeError } from "../../lib/errors";
 import { validatePdf } from "../../lib/files";
 
 interface Props {
   onUploaded: (document: UploadResponse) => void;
+  /** When set, uploading is not allowed yet (a visitor): this runs instead. */
+  onBlocked?: () => void;
 }
 
-export function UploadPanel({ onUploaded }: Props) {
+export function UploadPanel({ onUploaded, onBlocked }: Props) {
   const inputId = useId();
   const input = useRef<HTMLInputElement>(null);
   const upload = useUploadDocument();
@@ -21,6 +24,10 @@ export function UploadPanel({ onUploaded }: Props) {
 
   function submit(file: File | undefined) {
     if (!file) return;
+    if (onBlocked) {
+      onBlocked();
+      return;
+    }
     setNotice(null);
     const invalid = validatePdf(file, config.maxUploadMb);
     if (invalid) {
@@ -49,10 +56,7 @@ export function UploadPanel({ onUploaded }: Props) {
   }
 
   return (
-    <section aria-labelledby={`${inputId}-title`}>
-      <h2 id={`${inputId}-title`} className="section-title">
-        Document
-      </h2>
+    <section className="upload" aria-label="Upload a document">
       <div
         className={`dropzone${dragging ? " dropzone-active" : ""}`}
         onDragOver={(event) => {
@@ -75,9 +79,10 @@ export function UploadPanel({ onUploaded }: Props) {
         <button
           type="button"
           className="button button-primary"
-          onClick={() => input.current?.click()}
+          onClick={() => (onBlocked ? onBlocked() : input.current?.click())}
           disabled={upload.isPending}
         >
+          <Icon name="file" />
           {upload.isPending ? "Uploading…" : "Upload a PDF"}
         </button>
         <p className="hint">or drop a file here (up to {config.maxUploadMb} MB)</p>

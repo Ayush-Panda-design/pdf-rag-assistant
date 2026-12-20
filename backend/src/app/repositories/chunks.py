@@ -46,6 +46,14 @@ class ChunkRepository:
         self._session.flush()
         return len(chunks)
 
+    def section_labels(self, *, owner_id: str, document_id: uuid.UUID) -> Sequence[str | None]:
+        """The section label of every chunk, in document order."""
+        return self._session.scalars(
+            select(ChunkRow.section)
+            .where(ChunkRow.document_id == document_id, ChunkRow.owner_id == owner_id)
+            .order_by(ChunkRow.chunk_index)
+        ).all()
+
     def count(self, *, owner_id: str, document_id: uuid.UUID) -> int:
         return (
             self._session.scalar(

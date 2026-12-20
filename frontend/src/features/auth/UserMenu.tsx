@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { useLogout, useUsage } from "../../api/auth";
 import type { UsageItem } from "../../api/types";
 import { formatWait } from "../../lib/errors";
-import { useCurrentUser } from "./AuthContext";
+import { useAuth } from "./AuthContext";
 
 function initials(name: string, email: string): string {
   const words = (name || email).trim().split(/\s+/).filter(Boolean);
@@ -41,8 +41,8 @@ function Meter({ label, item }: { label: string; item: UsageItem }) {
 }
 
 /** The person's avatar at the bottom of the sidebar, with usage and sign-out like ChatGPT. */
-export function UserMenu() {
-  const user = useCurrentUser();
+export function UserMenu({ onShowTour }: { onShowTour?: () => void }) {
+  const { user } = useAuth();
   const [open, setOpen] = useState(false);
   const holder = useRef<HTMLDivElement>(null);
   const usage = useUsage(open);
@@ -86,6 +86,19 @@ export function UserMenu() {
               <span className="hint">{usage.isError ? "Usage is unavailable." : "Loading usage…"}</span>
             )}
           </div>
+          {onShowTour && (
+            <button
+              type="button"
+              role="menuitem"
+              className="user-item"
+              onClick={() => {
+                setOpen(false);
+                onShowTour();
+              }}
+            >
+              How it works
+            </button>
+          )}
           <button
             type="button"
             role="menuitem"

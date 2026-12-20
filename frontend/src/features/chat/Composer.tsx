@@ -1,12 +1,16 @@
 import { useId } from "react";
 import type { FormEvent, KeyboardEvent, Ref } from "react";
 
+import { Icon } from "../../components/Icon";
+
 interface Props {
   value: string;
   onChange: (value: string) => void;
   onSubmit: () => void;
   disabled: boolean;
   disabledReason?: string;
+  /** A reply is on its way: the box shows it. */
+  busy?: boolean;
   placeholder: string;
   maxChars: number;
   inputRef?: Ref<HTMLTextAreaElement>;
@@ -18,6 +22,7 @@ export function Composer({
   onSubmit,
   disabled,
   disabledReason,
+  busy = false,
   placeholder,
   maxChars,
   inputRef,
@@ -39,7 +44,7 @@ export function Composer({
   }
 
   return (
-    <form className="composer" onSubmit={submit}>
+    <form className={`composer${busy ? " composer-busy" : ""}`} onSubmit={submit}>
       <label htmlFor={id} className="visually-hidden">
         Your message
       </label>
@@ -58,8 +63,8 @@ export function Composer({
         <span className="hint" aria-live="off">
           {value.length > maxChars * 0.8 ? `${value.length}/${maxChars}` : "Enter to send, Shift+Enter for a new line"}
         </span>
-        <button type="submit" className="button button-primary" disabled={!canSend}>
-          Send
+        <button type="submit" className="send" aria-label="Send" disabled={!canSend}>
+          <Icon name="send" />
         </button>
       </div>
     </form>

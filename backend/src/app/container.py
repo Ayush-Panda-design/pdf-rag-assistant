@@ -16,6 +16,7 @@ from app.rag.chunker import SectionChunker
 from app.rag.gemini_embedder import GeminiEmbedder
 from app.rag.pdf_loader import PyMuPdfLoader
 from app.rag.ports import Embedder
+from app.repositories.documents import DocumentRepository
 from app.repositories.jobs import PostgresJobQueue
 from app.repositories.retrieval import PgChunkReader, PgHybridRetriever
 from app.services.auth import AuthPolicy, AuthService, GoogleVerifier
@@ -27,6 +28,7 @@ from app.services.intent import IntentClassifier
 from app.services.letters import LetterResponder
 from app.services.qa import QAResponder
 from app.services.search import SearchService
+from app.services.smalltalk import SmallTalkResponder
 from app.services.upload import UploadService
 from app.services.usage import UsageLimits, UsageService
 from app.services.worker import IngestionWorker
@@ -174,5 +176,8 @@ class Container:
             ),
             letters=LetterResponder(
                 provider=provider, llm=self.llm, temperature=self._settings.llm_temperature_letter
+            ),
+            small_talk=SmallTalkResponder(
+                documents=DocumentRepository(session), usage=self.usage_service(session)
             ),
         )
