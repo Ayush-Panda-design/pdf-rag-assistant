@@ -49,6 +49,20 @@ cd backend
 uv run python -m alembic upgrade head
 ```
 
+### Run the API in Docker instead
+
+Useful when the host cannot run the backend natively. Migrations run on start, and settings still come
+from `backend/.env`:
+
+```powershell
+docker compose --profile api up -d --build
+```
+
+Gemini's free tier has low daily limits per model (20 requests a day on some), and each chat message
+uses two. `LLM_QUOTA_EXHAUSTED` means the daily limit is spent: wait, or set another `GEMINI_MODEL`.
+Embedding limits are per minute, so ingestion waits and retries (`EMBEDDING_RETRY_*`). The embedding
+model must return one vector per text; `gemini-embedding-2` merges a batch into one and will not work.
+
 ## Run (frontend)
 
 ```powershell
@@ -108,6 +122,18 @@ section and the exact excerpt used). Answers are accepted only when grounded:
    ids. Document text is escaped so it cannot close a block or add a fake one.
 3. An answer with no valid citation is refused. Ids the model invented are dropped, and page numbers
    come from our own records, never from the model's text.
+
+### Short, vague and follow-up questions
+
+- **Rewriting.** The intent call also rewrites the message as one standalone question, using the last
+  few turns: `os syllabus` is searched as "syllabus of Operating Systems (OS)". When the wording
+  changed, the reply carries `interpreted_as` and the UI shows it. This adds no extra model call.
+- **Neighbouring chunks.** The chunks next to the best hits are added to the context, in document
+  order, so a syllabus split over several chunks comes back whole. Tune with `RETRIEVAL_EXPAND_TOP`
+  (0 turns it off) and `RETRIEVAL_NEIGHBOUR_WINDOW`.
+- **Clarifying questions.** If the sources support several meanings, `kind` is `clarification` with
+  2 to 6 `options`. Send the choice as the next message in the same conversation. The assistant never
+  asks twice in a row.
 
 ### Letters
 

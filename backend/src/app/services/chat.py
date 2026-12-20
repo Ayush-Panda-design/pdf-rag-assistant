@@ -13,10 +13,21 @@ from app.services.intent import IntentClassifier
 from app.services.letters import LetterResponder
 from app.services.qa import QAResponder
 from app.services.search import ensure_searchable
-from app.services.transcript import HistoryItem, letter_transcript, pending_letter
+from app.services.transcript import (
+    HistoryItem,
+    last_was_clarification,
+    letter_transcript,
+    pending_letter,
+    recent_turns,
+)
 from app.services.turn import Turn
 
 logger = logging.getLogger("app.chat")
+
+
+def _normalise(text: str) -> str:
+    """Case, spacing and trailing punctuation do not make a rewrite worth showing."""
+    return " ".join(text.casefold().split()).rstrip("?.! ")
 
 
 def _sum(*values: int | None) -> int | None:
@@ -65,7 +76,10 @@ class ChatService:
                 for m in self._conversations.list_messages(conversation_id=conversation.id)
             ]
 
-        intent = self._classifier.classify(message, pending_letter=pending_letter(history))
+        intent = self._classifier.classify(
+            message, pending_letter=pending_letter(history), recent=recent_turns(history)
+        )
+        interpreted_as: str | None = None
         if intent.intent == "letter":
             turn = self._letters.draft(
                 transcript=letter_transcript(history, message),
@@ -74,8 +88,13 @@ class ChatService:
             )
         else:
             turn = self._qa.answer(
-                question=message, owner_id=owner_id, document_id=str(document_id)
+                question=intent.standalone_question,
+                owner_id=owner_id,
+                document_id=str(document_id),
+                allow_clarification=not last_was_clarification(history),
             )
+            if _normalise(intent.standalone_question) != _normalise(message):
+                interpreted_as = intent.standalone_question
 
         tokens_in = _sum(intent.tokens_in, turn.tokens_in)
         tokens_out = _sum(intent.tokens_out, turn.tokens_out)
@@ -92,6 +111,8 @@ class ChatService:
                     "kind": turn.kind,
                     "reason": turn.reason,
                     "retrieved": turn.retrieved,
+                    "expanded": turn.expanded,
+                    "rewritten": interpreted_as is not None,
                     "cited": len(turn.citations),
                     "unknown_citations": turn.unknown_citations,
                     "tokens_in": tokens_in,
@@ -106,6 +127,8 @@ class ChatService:
             citations=turn.citations,
             questions=turn.questions,
             letter=turn.letter,
+            options=turn.options,
+            interpreted_as=interpreted_as,
             conversation_id=conversation.id,
             message_id=reply,
         )
@@ -127,6 +150,7 @@ class ChatService:
             "letter_ready": True,
             "insufficient_context": False,
             "letter_needs_info": None,
+            "clarification": None,
         }[turn.kind]
         saved = self._conversations.add_message(
             conversation_id=conversation_id,

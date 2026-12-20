@@ -77,6 +77,14 @@ class ProviderBusy(AppError):
     message = "The AI provider is busy. Please retry shortly."
 
 
+class ProviderQuotaExhausted(AppError):
+    """A usage cap that retrying will not fix (for example a free tier's daily request limit)."""
+
+    status_code = 503
+    code = "LLM_QUOTA_EXHAUSTED"
+    message = "The AI provider's usage limit has been reached. Try again later."
+
+
 class ProviderTimeout(AppError):
     status_code = 504
     code = "LLM_TIMEOUT"

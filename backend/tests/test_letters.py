@@ -133,7 +133,15 @@ def test_a_new_question_while_a_letter_is_pending_is_answered_as_a_question(
 ) -> None:
     choices = iter(["letter", "question"])
     llm = fake_llm(
-        qa=always(QAModelOutput(answerable=True, answer="Twenty days.", citations=["S1"])),
+        qa=always(
+            QAModelOutput(
+                answerable=True,
+                answer="Twenty days.",
+                citations=["S1"],
+                clarification="",
+                options=[],
+            )
+        ),
         letter=sequence(NEEDS),
         intent=lambda _messages: next(choices),
     )

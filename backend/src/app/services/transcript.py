@@ -40,3 +40,16 @@ def letter_transcript(history: Sequence[HistoryItem], message: str) -> list[Tran
     ]
     turns.append(TranscriptTurn(role="user", content=message))
     return turns
+
+
+def recent_turns(history: Sequence[HistoryItem], *, limit: int = 6) -> list[TranscriptTurn]:
+    """The last few messages, used to resolve follow-ups like "what about the second one?"."""
+    return [
+        TranscriptTurn(role="user" if i.role == "user" else "assistant", content=i.content)
+        for i in history[-limit:]
+    ]
+
+
+def last_was_clarification(history: Sequence[HistoryItem]) -> bool:
+    """True when the previous assistant reply was a clarifying question, so asking again is off."""
+    return bool(history) and history[-1].role == "assistant" and history[-1].kind == "clarification"

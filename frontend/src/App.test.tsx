@@ -254,3 +254,52 @@ describe("when something goes wrong", () => {
     expect(chatCalls).toBe(1);
   });
 });
+
+describe("clarifying questions", () => {
+  const ask_ = chatResponse({
+    kind: "clarification",
+    answer: "Which subject do you mean?",
+    options: ["Operating Systems", "Machine Learning"],
+    citations: [],
+  });
+  const answered = chatResponse({
+    answer: "Five modules.",
+    interpreted_as: "What is the syllabus of Operating Systems (OS)?",
+  });
+
+  it("offers the options as buttons and sends the chosen one as the next message", async () => {
+    selectDocument();
+    const replies = [ask_, answered];
+    const calls = backend(() => ({ json: replies.shift() }));
+    renderWithClient(<App />);
+    const user = userEvent.setup();
+
+    await ask(user, "os");
+    expect(await screen.findByText("Which subject do you mean?")).toBeInTheDocument();
+    expect(message()).toHaveAttribute(
+      "placeholder",
+      "Pick an option above, or type your own answer…",
+    );
+
+    await user.click(screen.getByRole("button", { name: "Operating Systems" }));
+
+    expect(await screen.findByText("Five modules.")).toBeInTheDocument();
+    const chatCalls = calls.filter((c) => c.path === "/chat");
+    expect(chatCalls[1]?.body).toMatchObject({
+      message: "Operating Systems",
+      conversation_id: "conv-1",
+    });
+    expect(screen.getByText(/Understood as: What is the syllabus of Operating Systems/)).toBeVisible();
+    // The question has been answered, so its options can no longer be picked.
+    expect(screen.getByRole("button", { name: "Machine Learning" })).toBeDisabled();
+  });
+
+  it("does not show an 'understood as' line when the question was not rephrased", async () => {
+    selectDocument();
+    backend(() => ({ json: chatResponse() }));
+    renderWithClient(<App />);
+    await ask(userEvent.setup(), "How many days?");
+    await screen.findByText("Twenty days.");
+    expect(screen.queryByText(/Understood as/)).not.toBeInTheDocument();
+  });
+});

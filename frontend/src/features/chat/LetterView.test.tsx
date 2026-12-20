@@ -22,6 +22,13 @@ describe("separator", () => {
     expect(separator("Dear Sir,\n", "Text")).toBe("");
     expect(separator("Text", "\nRegards")).toBe("");
   });
+
+  it("adds no space before closing punctuation or after an opening bracket", () => {
+    expect(separator("the 5th semester", ".")).toBe("");
+    expect(separator("parsing", ", and")).toBe("");
+    expect(separator("(", "note")).toBe("");
+    expect(separator("Text", "(note)")).toBe(" ");
+  });
 });
 
 describe("LetterView", () => {

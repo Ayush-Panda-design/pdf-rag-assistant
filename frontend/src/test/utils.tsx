@@ -77,6 +77,8 @@ export function chatResponse(overrides: Partial<ChatResponse> = {}): ChatRespons
     citations: [CITATION],
     questions: [],
     letter: null,
+    options: [],
+    interpreted_as: null,
     conversation_id: "conv-1",
     message_id: "msg-1",
     ...overrides,

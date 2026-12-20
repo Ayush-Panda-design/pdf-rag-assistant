@@ -20,12 +20,16 @@ class GeminiEmbedder:
         batch_size: int,
         timeout_seconds: float,
         max_retries: int,
+        retry_base_delay: float = 0.5,
+        retry_max_delay: float = 8.0,
         base_url: str | None = None,
     ) -> None:
         self._model = model
         self._dimension = dimension
         self._batch_size = batch_size
         self._max_retries = max_retries
+        self._retry_base_delay = retry_base_delay
+        self._retry_max_delay = retry_max_delay
         options = types.HttpOptions(timeout=int(timeout_seconds * 1000), base_url=base_url)
         self._client = genai.Client(api_key=api_key, http_options=options)
 
@@ -64,4 +68,10 @@ class GeminiEmbedder:
                 raise ProviderError("The provider returned embeddings of an unexpected shape.")
             return vectors
 
-        return retry_call(call, retries=self._max_retries, is_retryable=is_retryable)
+        return retry_call(
+            call,
+            retries=self._max_retries,
+            is_retryable=is_retryable,
+            base_delay=self._retry_base_delay,
+            max_delay=self._retry_max_delay,
+        )

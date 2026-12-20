@@ -16,7 +16,7 @@ from app.rag.gemini_embedder import GeminiEmbedder
 from app.rag.pdf_loader import PyMuPdfLoader
 from app.rag.ports import Embedder
 from app.repositories.jobs import PostgresJobQueue
-from app.repositories.retrieval import PgHybridRetriever
+from app.repositories.retrieval import PgChunkReader, PgHybridRetriever
 from app.services.chat import ChatService
 from app.services.documents import DocumentService
 from app.services.grounding import ContextProvider
@@ -44,7 +44,9 @@ def build_embedder(settings: Settings) -> Embedder:
             dimension=settings.embedding_dim,
             batch_size=settings.embedding_batch_size,
             timeout_seconds=settings.llm_timeout_seconds,
-            max_retries=settings.llm_max_retries,
+            max_retries=settings.embedding_max_retries,
+            retry_base_delay=settings.embedding_retry_base_seconds,
+            retry_max_delay=settings.embedding_retry_max_seconds,
             base_url=settings.gemini_api_base_url,
         )
     raise ProviderNotConfigured("The local embedding provider is not implemented yet.")
@@ -126,6 +128,9 @@ class Container:
             top_k=self._settings.retrieval_top_k,
             min_similarity=self._settings.retrieval_min_score,
             context_max_tokens=self._settings.context_max_tokens,
+            neighbours=PgChunkReader(session),
+            expand_top=self._settings.retrieval_expand_top,
+            neighbour_window=self._settings.retrieval_neighbour_window,
         )
         return ChatService(
             session=session,

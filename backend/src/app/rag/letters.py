@@ -118,11 +118,24 @@ def check_letter(output: LetterLike, context: Sequence[ContextItem], user_text: 
     return LetterCheck(status="ready", reason="ok", segments=segments, unknown_ids=unknown)
 
 
+_NO_SPACE_BEFORE = ".,;:!?)%\u201d\u2019"
+_NO_SPACE_AFTER = "(\u201c\u2018"
+
+
+def needs_space(previous: str, following: str) -> bool:
+    """Segments join with a space, except at a line break or before closing punctuation."""
+    if not previous or not following:
+        return False
+    if previous.endswith(("\n", " ")) or following.startswith(("\n", " ")):
+        return False
+    return following[0] not in _NO_SPACE_BEFORE and previous[-1] not in _NO_SPACE_AFTER
+
+
 def render_letter(segments: Sequence[GroundedSegment]) -> str:
     """Join segments into plain text. Segments carry their own line breaks; otherwise a space."""
     parts: list[str] = []
     for segment in segments:
-        if parts and not parts[-1].endswith("\n") and not segment.text.startswith("\n"):
+        if parts and needs_space(parts[-1], segment.text):
             parts.append(" ")
         parts.append(segment.text)
     return "".join(parts)

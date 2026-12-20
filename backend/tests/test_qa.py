@@ -27,11 +27,14 @@ def extractive(messages: Sequence[LLMMessage]) -> BaseModel:
     user = next(m.content for m in messages if m.role == "user")
     sources = SOURCE.findall(user)
     source_id, body = sources[0]
-    return QAModelOutput(answerable=True, answer=body[:200], citations=[source_id])
+    return QAModelOutput(
+        answerable=True, answer=body[:200], citations=[source_id], clarification="", options=[]
+    )
 
 
 def reply(**fields: Any) -> Callable[[Sequence[LLMMessage]], BaseModel]:
-    output = QAModelOutput(**{"answerable": True, "answer": "x", "citations": [], **fields})
+    base = {"answerable": True, "answer": "x", "citations": [], "clarification": "", "options": []}
+    output = QAModelOutput(**{**base, **fields})
     return lambda _messages: output
 
 
@@ -150,7 +153,7 @@ def test_messages_are_saved_with_audit_fields(engine: Engine, tmp_path: Path) ->
     assert [r.role for r in rows] == ["user", "assistant"]
     assistant = rows[1]
     assert (assistant.kind, assistant.answerable, assistant.model) == ("answer", True, "fake-llm")
-    assert assistant.prompt_version == "qa-v1"
+    assert assistant.prompt_version == "qa-v2"
     # The fake reports 10 in / 5 out per call; a turn is one intent call plus one answer call.
     assert (assistant.tokens_in, assistant.tokens_out) == (20, 10)
     assert first["message_id"]

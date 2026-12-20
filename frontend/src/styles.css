@@ -553,3 +553,23 @@ textarea {
   justify-content: space-between;
   align-items: center;
 }
+
+/* Clarifying questions and rephrased questions */
+
+.options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.chip:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.interpreted {
+  font-style: italic;
+}

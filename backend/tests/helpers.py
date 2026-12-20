@@ -61,13 +61,18 @@ def fake_llm(
     *,
     letter: Handler | None = None,
     intent: str | Callable[[Sequence[LLMMessage]], str] = "question",
+    standalone: Callable[[str], str] | None = None,
 ) -> FakeLLM:
     """A fake model that answers each kind of call (intent, QA, letter) with its own handler."""
 
     def handler(messages: Sequence[LLMMessage]) -> BaseModel:
         system = system_of(messages)
         if system == INTENT_SYSTEM_PROMPT:
-            return IntentOutput(intent=intent(messages) if callable(intent) else intent)  # type: ignore[arg-type]
+            latest = _latest_message(messages)
+            return IntentOutput(
+                intent=intent(messages) if callable(intent) else intent,  # type: ignore[arg-type]
+                standalone_question=standalone(latest) if standalone else latest,
+            )
         if system == LETTER_SYSTEM_PROMPT:
             if letter is None:
                 raise AssertionError("unexpected letter call")
@@ -80,7 +85,7 @@ def fake_llm(
 
 
 def _calls(llm: FakeLLM, system: str) -> list[Sequence[LLMMessage]]:
-    return [c for c in llm.calls if system_of(c) == system]
+    return [c for c in llm.calls if system_of(c).startswith(system)]
 
 
 def qa_calls(llm: FakeLLM) -> list[Sequence[LLMMessage]]:
@@ -119,3 +124,8 @@ def chat(
 def count(engine: Engine, table: str) -> int:
     with engine.connect() as conn:
         return int(conn.scalar(text(f"SELECT count(*) FROM {table}")) or 0)  # noqa: S608
+
+
+def _latest_message(messages: Sequence[LLMMessage]) -> str:
+    user = next(m.content for m in messages if m.role == "user")
+    return user.split("Latest message: ", 1)[-1]

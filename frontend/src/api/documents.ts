@@ -13,6 +13,11 @@ export function useDocuments() {
   return useQuery({
     queryKey: documentKeys.all,
     queryFn: () => request<DocumentView[]>("/documents"),
+    // Keep the list's status badges honest while anything is still being processed.
+    refetchInterval: (query) =>
+      query.state.data?.some((document) => document.status === "processing")
+        ? config.pollIntervalMs
+        : false,
   });
 }
 

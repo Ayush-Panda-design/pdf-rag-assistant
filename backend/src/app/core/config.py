@@ -42,6 +42,10 @@ class Settings(BaseSettings):
     gemini_embedding_model: str | None = None
     embedding_dim: int | None = Field(default=None, gt=0)
     embedding_batch_size: int = Field(default=32, gt=0)
+    # Embedding quotas are per minute, so waits must be long enough to span a reset.
+    embedding_max_retries: int = Field(default=6, ge=0)
+    embedding_retry_base_seconds: float = Field(default=5.0, gt=0)
+    embedding_retry_max_seconds: float = Field(default=60.0, gt=0)
 
     upload_dir: str = "./data/uploads"
     max_upload_mb: int = Field(default=20, gt=0)
@@ -51,6 +55,9 @@ class Settings(BaseSettings):
     retrieval_top_k: int = Field(default=6, gt=0)
     retrieval_min_score: float | None = None
     context_max_tokens: int = Field(default=3500, gt=0)
+    # Text around the best hits is added to the context so lists and syllabi come back whole.
+    retrieval_expand_top: int = Field(default=3, ge=0)
+    retrieval_neighbour_window: int = Field(default=1, ge=0)
     min_extracted_chars: int = Field(default=100, ge=0)
 
     worker_enabled: bool = True

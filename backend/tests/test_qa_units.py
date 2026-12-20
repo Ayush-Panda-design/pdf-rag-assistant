@@ -84,7 +84,10 @@ def gemini(outcomes: list[object], retries: int = 2) -> GeminiLLMClient:
     return client
 
 
-GOOD = '{"answerable": true, "answer": "Twenty days.", "citations": ["S1"]}'
+GOOD = (
+    '{"answerable": true, "answer": "Twenty days.", "citations": ["S1"],'
+    ' "clarification": "", "options": []}'
+)
 MESSAGES = [LLMMessage("system", "rules"), LLMMessage("user", "q")]
 
 
@@ -101,7 +104,13 @@ def _no_sleep(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
 def test_gemini_client_parses_structured_reply_and_reports_usage() -> None:
     client = gemini([gemini_reply(GOOD)])
     result = call(client)
-    assert result.parsed == QAModelOutput(answerable=True, answer="Twenty days.", citations=["S1"])
+    assert result.parsed == QAModelOutput(
+        answerable=True,
+        answer="Twenty days.",
+        citations=["S1"],
+        clarification="",
+        options=[],
+    )
     assert (result.model, result.tokens_in, result.tokens_out) == ("test-model", 7, 3)
 
     request = client._client.models.requests[0]  # type: ignore[attr-defined]
@@ -143,3 +152,29 @@ def test_gemini_client_rejects_empty_or_malformed_replies(bad: str | None) -> No
 def test_gemini_client_tolerates_missing_usage() -> None:
     result = call(gemini([gemini_reply(GOOD, usage=None)]))
     assert (result.tokens_in, result.tokens_out) == (None, None)
+
+
+# --- daily quota is not "busy" ---------------------------------------------------------------
+
+
+def quota_error(message: str) -> genai_errors.APIError:
+    return genai_errors.APIError(429, {"error": {"code": 429, "message": message}})
+
+
+def test_a_spent_daily_quota_is_reported_as_such_and_not_retried() -> None:
+    from app.core.errors import ProviderQuotaExhausted
+    from app.core.provider_errors import is_retryable, translate_provider_error
+
+    daily = translate_provider_error(
+        quota_error("Quota exceeded: Generate content requests per day limit exceeded on Free Tier")
+    )
+    assert isinstance(daily, ProviderQuotaExhausted) and daily.code == "LLM_QUOTA_EXHAUSTED"
+    assert not is_retryable(daily)
+
+
+def test_a_per_minute_limit_is_still_just_busy_and_retried() -> None:
+    from app.core.errors import ProviderBusy
+    from app.core.provider_errors import is_retryable, translate_provider_error
+
+    minute = translate_provider_error(quota_error("Rate limit: requests per minute exceeded"))
+    assert isinstance(minute, ProviderBusy) and is_retryable(minute)

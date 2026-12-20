@@ -104,6 +104,7 @@ class PgHybridRetriever:
         sql = f"""
             WITH {", ".join(_CTES[mode])}, {_FUSED[mode]}
             SELECT c.id, c.document_id, c.page_start, c.page_end, c.section, c.raw_text,
+                   c.chunk_index,
                    fused.score, {similarity} AS similarity
             FROM fused JOIN chunks c ON c.id = fused.id
             ORDER BY fused.score DESC, c.chunk_index
@@ -125,6 +126,49 @@ class PgHybridRetriever:
                 raw_text=row.raw_text,
                 score=float(row.score),
                 similarity=None if row.similarity is None else float(row.similarity),
+                chunk_index=row.chunk_index,
+            )
+            for row in rows
+        ]
+
+
+class PgChunkReader:
+    """Fetches chunks by position within one document, always scoped to the owner."""
+
+    def __init__(self, session: Session) -> None:
+        self._session = session
+
+    def fetch_by_index(
+        self, *, document_id: str, owner_id: str, indices: Sequence[int]
+    ) -> list[RetrievedChunk]:
+        if not indices:
+            return []
+        rows = self._session.execute(
+            text(
+                """
+                SELECT id, document_id, page_start, page_end, section, raw_text, chunk_index
+                FROM chunks
+                WHERE document_id = :document_id AND owner_id = :owner_id
+                  AND chunk_index = ANY(:indices)
+                ORDER BY chunk_index
+                """
+            ),
+            {
+                "document_id": uuid.UUID(document_id),
+                "owner_id": owner_id,
+                "indices": list(indices),
+            },
+        ).all()
+        return [
+            RetrievedChunk(
+                chunk_id=str(row.id),
+                document_id=str(row.document_id),
+                page_start=row.page_start,
+                page_end=row.page_end,
+                section=row.section,
+                raw_text=row.raw_text,
+                score=0.0,  # not ranked: included only because it sits next to a ranked hit
+                chunk_index=row.chunk_index,
             )
             for row in rows
         ]

@@ -9,9 +9,16 @@ const TAG_LABEL: Record<LetterTag, string> = {
   FORMAL: "Standard wording",
 };
 
-/** Mirrors the server: segments join with a space unless a line break is already there. */
+/** Mirrors the server: a space between segments, except at a line break or before punctuation. */
+const NO_SPACE_BEFORE = ".,;:!?)%\u201d\u2019";
+const NO_SPACE_AFTER = "(\u201c\u2018";
+
 export function separator(previous: string, next: string): string {
-  return previous.endsWith("\n") || next.startsWith("\n") ? "" : " ";
+  if (!previous || !next) return "";
+  if (/[\n ]$/.test(previous) || /^[\n ]/.test(next)) return "";
+  const first = next.charAt(0);
+  const last = previous.charAt(previous.length - 1);
+  return NO_SPACE_BEFORE.includes(first) || NO_SPACE_AFTER.includes(last) ? "" : " ";
 }
 
 function titleFor(segment: LetterSegment): string {
