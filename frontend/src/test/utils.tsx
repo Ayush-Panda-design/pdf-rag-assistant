@@ -25,8 +25,25 @@ export interface Reply {
 
 type Handler = (call: RecordedCall) => Reply;
 
+export const USAGE = {
+  chat_per_minute: { used: 0, limit: 10, resets_in_seconds: 0 },
+  chat_per_day: { used: 4, limit: 100, resets_in_seconds: 0 },
+  uploads_per_day: { used: 0, limit: 10, resets_in_seconds: 0 },
+  documents: { used: 1, limit: 20, resets_in_seconds: 0 },
+};
+
+/** Starter topics the fake backend offers for any document; set per test, cleared after each. */
+export const fakeTopics: string[] = [];
+
+/** Background requests the whole app makes. With `withBackground` they are answered here. */
+function ambient(path: string): Reply | null {
+  if (path === "/auth/usage") return { json: USAGE };
+  if (path.endsWith("/topics")) return { json: { topics: fakeTopics } };
+  return null;
+}
+
 /** Replaces fetch with a fake backend. Paths are given without the /api/v1 prefix. */
-export function installFakeApi(handler: Handler): RecordedCall[] {
+export function installFakeApi(handler: Handler, withBackground = false): RecordedCall[] {
   const calls: RecordedCall[] = [];
   vi.stubGlobal(
     "fetch",
@@ -38,7 +55,7 @@ export function installFakeApi(handler: Handler): RecordedCall[] {
         body,
       };
       calls.push(call);
-      const reply = handler(call);
+      const reply = (withBackground && call.method === "GET" && ambient(call.path)) || handler(call);
       if (reply.status === 204) return new Response(null, { status: 204 });
       return new Response(JSON.stringify(reply.json), {
         status: reply.status ?? 200,

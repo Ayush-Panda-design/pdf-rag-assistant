@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { config } from "../config";
+import { authKeys } from "./auth";
 import { request } from "./client";
 import type { DocumentView, UploadResponse } from "./types";
 
@@ -33,6 +34,16 @@ export function useDocument(id: string | null) {
   });
 }
 
+/** Section headings from the document, offered as starter questions. Empty if it has none. */
+export function useTopics(id: string, enabled: boolean) {
+  return useQuery({
+    queryKey: [...documentKeys.one(id), "topics"],
+    enabled,
+    staleTime: Infinity,
+    queryFn: () => request<{ topics: string[] }>(`/documents/${id}/topics`),
+  });
+}
+
 export function useUploadDocument() {
   const queryClient = useQueryClient();
   return useMutation({
@@ -44,6 +55,7 @@ export function useUploadDocument() {
     onSuccess: (document) => {
       queryClient.setQueryData(documentKeys.one(document.id), document);
       void queryClient.invalidateQueries({ queryKey: documentKeys.all });
+      void queryClient.invalidateQueries({ queryKey: authKeys.usage });
     },
   });
 }
@@ -55,6 +67,7 @@ export function useDeleteDocument() {
     onSuccess: (_result, id) => {
       queryClient.removeQueries({ queryKey: documentKeys.one(id) });
       void queryClient.invalidateQueries({ queryKey: documentKeys.all });
+      void queryClient.invalidateQueries({ queryKey: authKeys.usage });
     },
   });
 }

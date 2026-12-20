@@ -8,6 +8,8 @@ const PATHS = {
   restart: "M4 12a8 8 0 1 0 2.5-5.8M4 4v4.5h4.5",
   file: "M6 3h8l4 4v14H6zM14 3v4h4M9 12h6M9 16h6",
   close: "M6 6l12 12M18 6L6 18",
+  chat: "M5 5h14v10h-8.5L6 19v-4H5z",
+  lock: "M7 11V8a5 5 0 0 1 10 0v3M6 11h12v9H6z",
 } as const;
 
 export type IconName = keyof typeof PATHS;

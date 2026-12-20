@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends, Response, UploadFile
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_owner, get_services, get_session
-from app.schemas.documents import DocumentView, UploadResponse
+from app.schemas.documents import DocumentView, TopicsView, UploadResponse
 from app.schemas.search import SearchRequest, SearchResponse
 from app.services.factory import ServiceFactory
 
@@ -61,6 +61,15 @@ def get_document(
     document_id: uuid.UUID, owner_id: Owner, services: Services, session: DbSession
 ) -> DocumentView:
     return services.document_service(session).get(owner_id=owner_id, document_id=document_id)
+
+
+@router.get("/{document_id}/topics")
+def get_topics(
+    document_id: uuid.UUID, owner_id: Owner, services: Services, session: DbSession
+) -> TopicsView:
+    """Headings from the document itself, offered as starter questions."""
+    topics = services.document_service(session).topics(owner_id=owner_id, document_id=document_id)
+    return TopicsView(topics=topics)
 
 
 @router.delete("/{document_id}", status_code=204)

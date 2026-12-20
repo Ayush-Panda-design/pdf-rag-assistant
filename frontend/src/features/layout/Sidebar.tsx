@@ -1,3 +1,4 @@
+import { useUsage } from "../../api/auth";
 import { useDocuments } from "../../api/documents";
 import { BrandMark, Icon } from "../../components/Icon";
 import { LoadingLines } from "../../components/Loading";
@@ -53,6 +54,25 @@ function DocumentLinks({ view, selectedId, onSelect }: Pick<Props, "view" | "sel
   );
 }
 
+/** How many messages are left today, so the limit is never a surprise. */
+function UsageNote() {
+  const { data } = useUsage(true);
+  if (!data) return null;
+  const { used, limit } = data.chat_per_day;
+  const left = Math.max(0, limit - used);
+  const low = left <= limit * 0.1;
+  return (
+    <div className="usage-note">
+      <span className={low ? "usage-low" : undefined}>
+        {left} of {limit} messages left today
+      </span>
+      <div className="usage-bar" aria-hidden="true">
+        <div className={`usage-fill${low ? " is-low" : ""}`} style={{ width: `${(left / limit) * 100}%` }} />
+      </div>
+    </div>
+  );
+}
+
 export function Sidebar(props: Props) {
   const { isGuest, openSignIn } = useAuth();
   const count = useDocuments(!isGuest).data?.length ?? 0;
@@ -100,6 +120,8 @@ export function Sidebar(props: Props) {
         </h2>
         <DocumentLinks {...props} />
       </nav>
+
+      {!isGuest && <UsageNote />}
 
       {isGuest ? (
         <div className="guest-card">

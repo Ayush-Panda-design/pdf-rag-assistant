@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type { RefObject } from "react";
 
 import { useSendMessage } from "../../api/chat";
+import { useTopics } from "../../api/documents";
 import type { DocumentView } from "../../api/types";
 import { Icon } from "../../components/Icon";
 import { EmptyChatArt } from "../../components/Illustrations";
@@ -35,6 +36,7 @@ export function ChatWindow({ document, session, update, draft, setDraft, inputRe
   const [earlier] = useState(() => new Set(session.items.map((item) => item.id)));
   const documentId = document.id;
   const ready = document.status === "ready";
+  const topics = useTopics(documentId, ready).data?.topics ?? [];
 
   useEffect(() => {
     const end = endRef.current;
@@ -127,6 +129,17 @@ export function ChatWindow({ document, session, update, draft, setDraft, inputRe
               Answers come only from the PDF, with the pages they were found on.
             </p>
             <div className="chips">
+              {topics.map((topic) => (
+                <button
+                  key={topic}
+                  type="button"
+                  className="chip chip-topic"
+                  disabled={send.isPending}
+                  onClick={() => onChoose(topic)}
+                >
+                  {topic}
+                </button>
+              ))}
               {EXAMPLES.map((example) => (
                 <button
                   key={example}
