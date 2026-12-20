@@ -3,6 +3,7 @@ import { useEffect } from "react";
 import { ApiError } from "./api/client";
 import { useDocument } from "./api/documents";
 import { DocumentList } from "./features/documents/DocumentList";
+import { UserMenu } from "./features/auth/UserMenu";
 import { UploadPanel } from "./features/documents/UploadPanel";
 import { ChatWindow } from "./features/chat/ChatWindow";
 import { useChatSessions } from "./features/chat/useChatSessions";
@@ -37,6 +38,7 @@ export default function App() {
             }}
           />
         </section>
+        <UserMenu />
       </aside>
       <main className="main">
         {selectedId && document.data ? (

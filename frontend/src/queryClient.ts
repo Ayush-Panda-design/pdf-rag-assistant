@@ -1,10 +1,17 @@
-import { QueryClient } from "@tanstack/react-query";
+import { MutationCache, QueryCache, QueryClient } from "@tanstack/react-query";
 
 import { ApiError } from "./api/client";
+import { authKeys } from "./api/auth";
 
-/** Retry transient failures (network, 5xx) a couple of times; never retry a 4xx. */
+/**
+ * Retry transient failures (network, 5xx) a couple of times; never retry a 4xx.
+ * Any request answered "please sign in" (an expired session, for example) sends the person
+ * back to the sign-in screen instead of showing a confusing error.
+ */
 export function createQueryClient(): QueryClient {
-  return new QueryClient({
+  const client: QueryClient = new QueryClient({
+    queryCache: new QueryCache({ onError: (error) => onFailure(client, error) }),
+    mutationCache: new MutationCache({ onError: (error) => onFailure(client, error) }),
     defaultOptions: {
       queries: {
         retry: (failureCount, error) => {
@@ -14,4 +21,11 @@ export function createQueryClient(): QueryClient {
       },
     },
   });
+  return client;
+}
+
+function onFailure(client: QueryClient, error: unknown): void {
+  if (error instanceof ApiError && error.code === "UNAUTHENTICATED") {
+    client.setQueryData(authKeys.me, null);
+  }
 }

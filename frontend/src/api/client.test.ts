@@ -15,7 +15,7 @@ describe("request", () => {
   it("returns parsed JSON from the versioned API path", async () => {
     const fetchMock = stubFetch(new Response(JSON.stringify({ ok: true })));
     await expect(request("/documents")).resolves.toEqual({ ok: true });
-    expect(fetchMock).toHaveBeenCalledWith("/api/v1/documents", undefined);
+    expect(fetchMock).toHaveBeenCalledWith("/api/v1/documents", { credentials: "include" });
   });
 
   it("turns the backend error envelope into an ApiError", async () => {
@@ -48,6 +48,7 @@ describe("postJson", () => {
     const fetchMock = stubFetch(new Response("{}"));
     await postJson("/chat", { message: "hi" });
     expect(fetchMock).toHaveBeenCalledWith("/api/v1/chat", {
+      credentials: "include",
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ message: "hi" }),

@@ -5,18 +5,35 @@ export class ApiError extends Error {
   readonly status: number;
   readonly code: string;
   readonly requestId: string | null;
+  /** For a 429: how long to wait, and which allowance was used up (for example "uploads per day"). */
+  readonly retryAfterSeconds: number | null;
+  readonly limit: string | null;
 
-  constructor(status: number, code: string, message: string, requestId: string | null = null) {
+  constructor(
+    status: number,
+    code: string,
+    message: string,
+    requestId: string | null = null,
+    extra: { retryAfterSeconds?: number | null; limit?: string | null } = {},
+  ) {
     super(message);
     this.name = "ApiError";
     this.status = status;
     this.code = code;
     this.requestId = requestId;
+    this.retryAfterSeconds = extra.retryAfterSeconds ?? null;
+    this.limit = extra.limit ?? null;
   }
 }
 
 interface ErrorEnvelope {
-  error?: { code?: string; message?: string; request_id?: string };
+  error?: {
+    code?: string;
+    message?: string;
+    request_id?: string;
+    retry_after_seconds?: number;
+    limit?: string;
+  };
 }
 
 async function toApiError(response: Response): Promise<ApiError> {
@@ -32,13 +49,15 @@ async function toApiError(response: Response): Promise<ApiError> {
     detail?.code ?? "INTERNAL_ERROR",
     detail?.message ?? `The request failed (${response.status}).`,
     detail?.request_id ?? response.headers.get("X-Request-ID"),
+    { retryAfterSeconds: detail?.retry_after_seconds ?? null, limit: detail?.limit || null },
   );
 }
 
 export async function request<T>(path: string, init?: RequestInit): Promise<T> {
   let response: Response;
   try {
-    response = await fetch(`${config.apiBaseUrl}/api/v1${path}`, init);
+    // The sign-in cookie travels with every call (also to an API on another origin).
+    response = await fetch(`${config.apiBaseUrl}/api/v1${path}`, { credentials: "include", ...init });
   } catch {
     throw new ApiError(0, "NETWORK_ERROR", "Could not reach the server.");
   }

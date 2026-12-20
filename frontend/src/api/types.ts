@@ -62,3 +62,32 @@ export interface ChatResponse {
   conversation_id: string;
   message_id: string;
 }
+
+export interface AuthUser {
+  id: string;
+  email: string;
+  name: string;
+  picture_url: string | null;
+  has_password: boolean;
+  has_google: boolean;
+}
+
+export interface AuthConfig {
+  /** "session" means people sign in; "demo" means one shared account with no sign-in. */
+  mode: "session" | "demo";
+  google_client_id: string | null;
+  password_min_length: number;
+}
+
+export interface UsageItem {
+  used: number;
+  limit: number;
+  resets_in_seconds: number;
+}
+
+export interface Usage {
+  chat_per_minute: UsageItem;
+  chat_per_day: UsageItem;
+  uploads_per_day: UsageItem;
+  documents: UsageItem;
+}

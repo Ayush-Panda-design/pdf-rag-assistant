@@ -21,7 +21,26 @@ const MESSAGES: Record<string, string> = {
   VALIDATION_ERROR: "That request wasn't valid. Check your input and try again.",
   NOT_FOUND: "That item no longer exists.",
   NETWORK_ERROR: "Couldn't reach the server. Check your connection and try again.",
+  UNAUTHENTICATED: "Your session has ended. Please sign in again.",
+  INVALID_CREDENTIALS: "That email and password don't match. Check them and try again.",
+  EMAIL_TAKEN: "An account with this email already exists. Try signing in instead.",
+  GOOGLE_AUTH_FAILED: "Google sign-in didn't work. Please try again.",
+  GOOGLE_NOT_CONFIGURED: "Sign-in with Google isn't set up yet.",
+  FORBIDDEN: "That request was blocked for your safety. Reload the page and try again.",
 };
+
+/** Codes whose own server wording is already written for people. */
+const SERVER_WORDING = new Set(["LIMIT_REACHED", "WEAK_PASSWORD"]);
+
+/** "45 seconds", "3 minutes", "2 hours". */
+export function formatWait(seconds: number): string {
+  const s = Math.max(1, Math.round(seconds));
+  if (s < 60) return `${s} second${s === 1 ? "" : "s"}`;
+  const minutes = Math.ceil(s / 60);
+  if (minutes < 60) return `${minutes} minute${minutes === 1 ? "" : "s"}`;
+  const hours = Math.ceil(minutes / 60);
+  return `${hours} hour${hours === 1 ? "" : "s"}`;
+}
 
 /** Codes where trying the same thing again may well work. */
 const RETRYABLE = new Set(["LLM_BUSY", "LLM_TIMEOUT", "PROVIDER_ERROR", "NETWORK_ERROR", "DB_UNAVAILABLE"]);
@@ -31,13 +50,27 @@ export interface ErrorInfo {
   message: string;
   retryable: boolean;
   requestId: string | null;
+  retryAfterSeconds?: number | null;
 }
 
 export function describeError(error: unknown): ErrorInfo {
   if (error instanceof ApiError) {
+    if (error.code === "RATE_LIMITED") {
+      const wait = error.retryAfterSeconds ? ` Try again in ${formatWait(error.retryAfterSeconds)}.` : "";
+      const what = error.limit ? `the limit for ${error.limit}` : "a limit";
+      return {
+        code: error.code,
+        message: `You've reached ${what}.${wait}`,
+        retryable: true,
+        requestId: error.requestId,
+        retryAfterSeconds: error.retryAfterSeconds,
+      };
+    }
     return {
       code: error.code,
-      message: MESSAGES[error.code] ?? "Something went wrong. Please try again.",
+      message: SERVER_WORDING.has(error.code)
+        ? error.message
+        : (MESSAGES[error.code] ?? "Something went wrong. Please try again."),
       retryable: RETRYABLE.has(error.code),
       requestId: error.requestId,
     };
