@@ -38,9 +38,7 @@ def upgrade() -> None:
     op.create_table(
         "auth_sessions",
         sa.Column("id", _UUID, primary_key=True, server_default=_NEW_ID),
-        sa.Column(
-            "user_id", _UUID, sa.ForeignKey("users.id", ondelete="CASCADE"), nullable=False
-        ),
+        sa.Column("user_id", _UUID, sa.ForeignKey("users.id", ondelete="CASCADE"), nullable=False),
         sa.Column("token_hash", sa.Text, nullable=False, unique=True),
         sa.Column("created_at", sa.DateTime(timezone=True), server_default=_NOW, nullable=False),
         sa.Column("expires_at", sa.DateTime(timezone=True), nullable=False),
