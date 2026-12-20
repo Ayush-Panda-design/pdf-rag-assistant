@@ -2,6 +2,7 @@ import { useState } from "react";
 import type { RefObject } from "react";
 
 import type { UploadResponse } from "../../api/types";
+import { HeroArt } from "../../components/Illustrations";
 import { config } from "../../config";
 import { useAuth } from "../auth/AuthContext";
 import { UploadPanel } from "../documents/UploadPanel";
@@ -22,6 +23,7 @@ export function Home({ draft, setDraft, onUploaded, inputRef }: Props) {
   return (
     <section className="home" aria-label="New chat">
       <div className="home-body">
+        <HeroArt />
         <p className="home-tagline">Evidrion · Every answer, backed by evidence</p>
         <h1>Chat with your PDF</h1>
         <p className="home-lead">

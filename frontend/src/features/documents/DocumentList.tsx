@@ -2,6 +2,7 @@ import { useState } from "react";
 
 import { useDeleteDocument, useDocuments } from "../../api/documents";
 import type { DocumentStatus } from "../../api/types";
+import { LoadingLines } from "../../components/Loading";
 
 interface Props {
   selectedId: string | null;
@@ -21,7 +22,7 @@ export function DocumentList({ selectedId, onSelect, onDeleted }: Props) {
   const remove = useDeleteDocument();
   const [confirmingId, setConfirmingId] = useState<string | null>(null);
 
-  if (isPending) return <p className="hint">Loading documents…</p>;
+  if (isPending) return <LoadingLines label="Loading documents…" lines={3} />;
   if (isError) return <p className="hint">Couldn't load your documents.</p>;
   if (data.length === 0) return <p className="hint">No documents yet.</p>;
 

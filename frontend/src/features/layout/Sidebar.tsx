@@ -1,5 +1,6 @@
 import { useDocuments } from "../../api/documents";
 import { BrandMark, Icon } from "../../components/Icon";
+import { LoadingLines } from "../../components/Loading";
 import { useAuth } from "../auth/AuthContext";
 import { UserMenu } from "../auth/UserMenu";
 
@@ -23,7 +24,7 @@ function DocumentLinks({ view, selectedId, onSelect }: Pick<Props, "view" | "sel
 
   if (isGuest) return <p className="side-hint">Log in to upload PDFs and find them here.</p>;
   if (isError) return <p className="side-hint">Couldn't load your documents.</p>;
-  if (!data) return <p className="side-hint">Loading documents…</p>;
+  if (!data) return <LoadingLines label="Loading documents…" lines={3} />;
   if (data.length === 0) return <p className="side-hint">No documents yet.</p>;
   return (
     <ul className="side-list">
