@@ -14,16 +14,22 @@ from app.container import Container
 from app.core.config import Settings, get_settings
 from app.core.logging import configure_logging
 from app.db.session import create_db_engine, create_session_factory
+from app.llm.base import LLMClient
 from app.rag.ports import Embedder
 
 
-def create_app(settings: Settings | None = None, *, embedder: Embedder | None = None) -> FastAPI:
+def create_app(
+    settings: Settings | None = None,
+    *,
+    embedder: Embedder | None = None,
+    llm: LLMClient | None = None,
+) -> FastAPI:
     settings = settings or get_settings()
     configure_logging(settings.log_level)
 
     engine = create_db_engine(settings.database_url)
     session_factory = create_session_factory(engine)
-    container = Container(settings, session_factory, embedder=embedder)
+    container = Container(settings, session_factory, embedder=embedder, llm=llm)
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
