@@ -48,6 +48,16 @@ export function LetterView({ response }: { response: ChatResponse }) {
 
   return (
     <div className="letter">
+      {response.issues.length > 0 && (
+        <aside className="letter-issues" aria-label="Before you send this">
+          <p className="bubble-label">Before you send this</p>
+          <ul>
+            {response.issues.map((issue) => (
+              <li key={issue}>{issue}</li>
+            ))}
+          </ul>
+        </aside>
+      )}
       <ul className="legend" aria-label="What the colours mean">
         {(Object.keys(TAG_LABEL) as LetterTag[]).map((tag) => (
           <li key={tag} className={`legend-item seg-${tag.toLowerCase()}`}>

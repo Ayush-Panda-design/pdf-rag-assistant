@@ -182,6 +182,17 @@ describe("writing a letter", () => {
     ],
   });
 
+  it("does not blame the document when a draft fails the checks", async () => {
+    selectDocument();
+    backend(() => ({
+      json: chatResponse({ kind: "letter_rejected", answer: "I wrote a draft.", citations: [] }),
+    }));
+    renderWithClient(<App />);
+    await ask(userEvent.setup(), "Write a letter");
+    expect(await screen.findByText("Letter not finished")).toBeInTheDocument();
+    expect(screen.queryByText("Not found in the document")).not.toBeInTheDocument();
+  });
+
   it("asks for missing details, then shows the finished letter", async () => {
     selectDocument();
     const replies = [needsInfo, ready];

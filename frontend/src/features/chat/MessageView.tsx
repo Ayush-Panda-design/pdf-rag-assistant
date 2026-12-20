@@ -26,6 +26,13 @@ function AssistantContent({ response, canChoose, onChoose }: ContentProps) {
           <p className="prose">{response.answer}</p>
         </>
       );
+    case "letter_rejected":
+      return (
+        <>
+          <p className="bubble-label">Letter not finished</p>
+          <p className="prose">{response.answer}</p>
+        </>
+      );
     case "clarification":
       return (
         <>

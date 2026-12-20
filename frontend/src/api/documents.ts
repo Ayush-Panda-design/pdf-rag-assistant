@@ -46,3 +46,14 @@ export function useUploadDocument() {
     },
   });
 }
+
+export function useDeleteDocument() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => request<void>(`/documents/${id}`, { method: "DELETE" }),
+    onSuccess: (_result, id) => {
+      queryClient.removeQueries({ queryKey: documentKeys.one(id) });
+      void queryClient.invalidateQueries({ queryKey: documentKeys.all });
+    },
+  });
+}

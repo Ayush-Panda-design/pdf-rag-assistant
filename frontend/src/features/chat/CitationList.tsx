@@ -16,7 +16,7 @@ export function CitationList({ citations }: { citations: Citation[] }) {
           <li key={citation.source_id}>
             <details>
               <summary>
-                <span className="citation-page">{pageLabel(citation)}</span>
+                <span className="citation-page">{pageLabel(citation)}</span>{" "}
                 {citation.section && <span className="citation-section">{citation.section}</span>}
               </summary>
               <blockquote>{citation.excerpt}</blockquote>

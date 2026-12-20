@@ -29,7 +29,13 @@ export default function App() {
           <h2 id="documents-title" className="section-title">
             Your documents
           </h2>
-          <DocumentList selectedId={selectedId} onSelect={setSelectedId} />
+          <DocumentList
+            selectedId={selectedId}
+            onSelect={setSelectedId}
+            onDeleted={(id) => {
+              if (id === selectedId) setSelectedId(null);
+            }}
+          />
         </section>
       </aside>
       <main className="main">
