@@ -32,6 +32,15 @@ export function Icon({ name }: { name: IconName }) {
   );
 }
 
+/** The assistant's face in a conversation: the brand mark in a small round badge. */
+export function Avatar() {
+  return (
+    <span className="avatar" aria-hidden="true">
+      <BrandMark />
+    </span>
+  );
+}
+
 export function BrandMark() {
   return (
     <svg className="brand-mark" viewBox="0 0 24 24" aria-hidden="true">

@@ -80,26 +80,27 @@ export function Home({ draft, setDraft, onUploaded, onOpen, inputRef }: Props) {
         <p className="home-tagline">Evidrion · Every answer, backed by evidence</p>
         <h1>Chat with your PDF</h1>
         <p className="home-lead">
-          Ask questions or draft letters. Every answer comes only from your document.
+          Add a PDF, then ask questions or draft letters. Every answer comes only from your
+          document.
         </p>
-        <UploadPanel
-          withSample
-          onUploaded={onUploaded}
-          onBlocked={isGuest ? () => openSignIn() : undefined}
-        />
-        {needsDocument && (
-          <p role="status" className="message message-info">
-            Upload a PDF or pick one from your documents first. Your message is kept.
-          </p>
-        )}
         <Composer
           value={draft}
           onChange={setDraft}
           onSubmit={() => (isGuest ? openSignIn() : setNeedsDocument(true))}
           disabled={false}
-          placeholder="Ask me anything about your PDF…"
+          placeholder="Add a PDF below, then ask anything about it…"
           maxChars={config.maxMessageChars}
           inputRef={inputRef}
+        />
+        {needsDocument && (
+          <p role="status" className="message message-info">
+            Add a PDF first, then send. Your message is kept.
+          </p>
+        )}
+        <UploadPanel
+          withSample
+          onUploaded={onUploaded}
+          onBlocked={isGuest ? () => openSignIn() : undefined}
         />
         <p className="trust">
           <Icon name="lock" />
