@@ -99,6 +99,9 @@ a page reload starts a fresh conversation (the selected document is remembered).
 
 1. `POST /api/v1/documents` (multipart `file`) uploads a PDF. Poll `GET /api/v1/documents/{id}`
    until `status` is `ready`.
+1b. `DELETE /api/v1/documents/{id}` removes a document with its chunks, chats and stored file
+   (204). The same PDF can then be uploaded again. The web page has a Delete button with a
+   confirmation on each document.
 2. `POST /api/v1/documents/{id}/search` with `{"query": "...", "top_k": 6, "mode": "hybrid"}`
    returns the best chunks with page numbers, a rank `score` and a cosine `similarity`.
 
@@ -134,11 +137,13 @@ section and the exact excerpt used). Answers are accepted only when grounded:
 - **Clarifying questions.** If the sources support several meanings, `kind` is `clarification` with
   2 to 6 `options`. Send the choice as the next message in the same conversation. The assistant never
   asks twice in a row.
+- **Multi-part questions.** The model lists each fact asked for and the source that states it before
+  deciding whether to refuse. Parts the PDF states are answered; the rest are reported as not stated.
 
 ### Letters
 
-The same endpoint drafts letters. Each turn starts with a small classification call (`question` or
-`letter`) that also knows whether a letter is waiting for details, so "I'm Asha, leave 3 to 7 March"
+The same endpoint drafts letters. Each turn starts with a small classification call (`question`,
+`letter` or `letter_edit`) that also knows whether a letter is waiting for details, so "I'm Asha, leave 3 to 7 March"
 continues the letter while a new question is answered as a question. The reply `kind` is then:
 
 - `letter_needs_info`: `questions` lists what is missing. Answer in the same `conversation_id`.
@@ -146,11 +151,20 @@ continues the letter while a new question is answered as a question. The reply `
   - `DOC`: a fact from the document, with citations (page, section, excerpt)
   - `USER`: a detail you typed
   - `FORMAL`: salutation, closing or connecting wording
-- `insufficient_context`: the document doesn't support this letter, or the draft failed a check.
+  "Make it shorter" or "change the date" then returns the whole letter again with that change.
+  `issues` lists problems the user should read before sending, such as asking for an advance while
+  on probation or for more days than the limit. The model checks the request against the rules in
+  private notes first, and the app shows the issues above the letter as "Before you send this".
+  The letter checks also relabel a figure that comes from the document (such as a fee) when the
+  model called it the user's own, add missing line breaks between the letter's blocks, and reject
+  garbled words, so a good letter is not blocked and a bad one is not shown.
+- `letter_rejected`: the draft failed the checks below twice. The first failure is sent back to the
+  model with the reason; the second is reported as such, never as "not in the document".
+- `insufficient_context`: the document doesn't support this letter.
 
 The model proposes the tags, and code enforces them: every `DOC` segment must cite a source that was
-really provided, a letter needs at least one `DOC` segment, `FORMAL` text may contain no digits, and
-any number in a `USER` segment must appear in what you typed. Spelled-out numbers are not checked.
+really provided, a letter needs at least one `DOC` segment, and
+any number in a `USER` or `FORMAL` segment must appear in what you typed. Spelled-out numbers are not checked.
 
 Every turn is saved with the model, prompt version, token counts (intent call plus answer call) and
 latency. Question answering treats each question on its own: earlier turns are stored but not sent
