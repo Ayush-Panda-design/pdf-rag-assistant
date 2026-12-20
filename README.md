@@ -63,13 +63,54 @@ uses two. `LLM_QUOTA_EXHAUSTED` means the daily limit is spent: wait, or set ano
 Embedding limits are per minute, so ingestion waits and retries (`EMBEDDING_RETRY_*`). The embedding
 model must return one vector per text; `gemini-embedding-2` merges a batch into one and will not work.
 
+## Accounts, sign-in and limits
+
+Everyone signs in; documents and chats belong to one account and no query can reach another's.
+
+- **Email and password** (`POST /auth/signup`, `/auth/login`) and **Google** (`POST /auth/google`).
+  `GET /auth/me`, `GET /auth/usage`, `POST /auth/logout`, `POST /auth/logout-all` and
+  `GET /auth/config` (what the sign-in screen needs) complete the set.
+- Passwords are hashed with scrypt (random salt, cost stored in the hash). The browser gets a random
+  token in an **HttpOnly, SameSite** cookie; the database keeps only its SHA-256, so a leaked
+  database cannot be used to sign in. Sessions last `SESSION_TTL_DAYS` and can be ended everywhere.
+- A wrong password and an unknown email give the same answer and take the same time. Failed
+  sign-ins are limited per account and per network address. State-changing requests that carry a
+  foreign `Origin` are refused (CSRF); list your site in `CORS_ORIGINS` when it is on another origin.
+- **Limits per person** (all in `.env`, see `.env.example`): messages per minute and per day,
+  uploads per day, and the number of documents kept. Going over returns `429 RATE_LIMITED` with a
+  `Retry-After` header and the seconds to wait (a document cap returns `403 LIMIT_REACHED`).
+  Nothing is sent to the AI when a request is refused, and a repeat upload costs nothing. Counts
+  live in Postgres, so several API processes share them. The sidebar's account menu shows the usage.
+- `ENVIRONMENT=production` refuses to start with `AUTH_MODE=demo` or without `COOKIE_SECURE=true`.
+  `AUTH_MODE=demo` (one shared owner, no sign-in) exists for quick local trials only.
+- Behind a reverse proxy set `TRUST_PROXY_HEADERS=true` so limits see each visitor's real address.
+
+**Sign in with Google.** In Google Cloud Console create an *OAuth client ID* of type *Web
+application*, add your site (for example `http://localhost:5173`) under *Authorized JavaScript
+origins*, and put the client id in `GOOGLE_CLIENT_ID` (it is public, not a secret). The button
+appears on its own once the id is set; the server verifies Google's signed token (signature, expiry
+and that it was issued for your client id) and requires a verified email. A Google sign-in with the
+same email as an existing account joins that account.
+
+**Documents from before accounts existed** belong to the owner `demo-owner`. To give them to an
+account, find its id with `SELECT id, email FROM users;` and run (replace the id):
+
+```sql
+UPDATE documents SET owner_id = '<user id>' WHERE owner_id = 'demo-owner';
+UPDATE chunks SET owner_id = '<user id>' WHERE owner_id = 'demo-owner';
+UPDATE conversations SET owner_id = '<user id>' WHERE owner_id = 'demo-owner';
+```
+
+Not built yet: email verification and password reset (they need an email service), two-factor
+sign-in, and account deletion.
+
 ## Run (frontend)
 
 ```powershell
 copy frontend\.env.example frontend\.env   # set API_PROXY_TARGET=http://localhost:8000 for local dev
 cd frontend
 npm install
-npm run dev          # http://localhost:5173, /api is proxied to the backend
+npm run dev          # http://localhost:5173, /api is proxied to the backend (restart it after editing .env)
 npm test             # Vitest + Testing Library; the server is faked, nothing is contacted
 npm run typecheck
 npm run build

@@ -19,6 +19,7 @@ def chat(
     body: ChatRequest, owner_id: Owner, services: Services, session: DbSession
 ) -> ChatResponse:
     """Answer a question, or draft a letter, strictly from the given document."""
+    services.usage_service(session).charge_chat(owner_id)
     return services.chat_service(session).handle(
         owner_id=owner_id,
         document_id=body.document_id,

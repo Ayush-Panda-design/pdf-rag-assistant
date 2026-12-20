@@ -24,7 +24,26 @@ class Settings(BaseSettings):
     log_level: str = "INFO"
     database_url: str
     cors_origins: str = ""
+    # "session": people sign in and every request needs a valid session cookie.
+    # "demo": every request belongs to one fixed owner. Refused in production.
+    auth_mode: Literal["session", "demo"] = "session"
     demo_owner_id: str = "demo-owner"
+    session_cookie_name: str = "pdfrag_session"
+    session_ttl_days: int = Field(default=30, gt=0)
+    cookie_secure: bool = False  # must be true when the site is served over HTTPS
+    cookie_samesite: Literal["lax", "strict", "none"] = "lax"
+    trust_proxy_headers: bool = False  # read the client address from X-Forwarded-For
+    google_client_id: str | None = None  # a public id; sign-in with Google is off without it
+    password_min_length: int = Field(default=8, ge=6)
+
+    # Per-user limits. Every value can be changed without touching code.
+    limit_chat_per_minute: int = Field(default=10, gt=0)
+    limit_chat_per_day: int = Field(default=100, gt=0)
+    limit_uploads_per_day: int = Field(default=10, gt=0)
+    limit_max_documents: int = Field(default=25, gt=0)
+    limit_login_failures_per_email: int = Field(default=8, gt=0)  # per 15 minutes
+    limit_login_failures_per_ip: int = Field(default=40, gt=0)  # per 15 minutes
+    limit_signups_per_ip_per_hour: int = Field(default=10, gt=0)
 
     llm_provider: Literal["gemini", "claude"] = "gemini"
     gemini_api_key: SecretStr | None = None
@@ -93,6 +112,12 @@ class Settings(BaseSettings):
             raise ValueError("Missing required configuration: " + ", ".join(missing))
         if self.chunk_overlap_chars >= self.chunk_size_chars:
             raise ValueError("CHUNK_OVERLAP_CHARS must be smaller than CHUNK_SIZE_CHARS")
+        if self.environment == "production" and self.auth_mode == "demo":
+            raise ValueError("AUTH_MODE=demo is not allowed when ENVIRONMENT=production")
+        if self.environment == "production" and not self.cookie_secure:
+            raise ValueError("COOKIE_SECURE must be true when ENVIRONMENT=production")
+        if self.cookie_samesite == "none" and not self.cookie_secure:
+            raise ValueError("COOKIE_SAMESITE=none requires COOKIE_SECURE=true")
         return self
 
 

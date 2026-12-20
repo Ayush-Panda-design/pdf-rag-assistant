@@ -39,3 +39,23 @@ def test_repr_never_contains_the_key() -> None:
 def test_cors_origins_are_split_on_commas() -> None:
     settings = make_settings(cors_origins="http://a.test, http://b.test")
     assert settings.cors_origin_list == ["http://a.test", "http://b.test"]
+
+
+def test_demo_sign_in_is_refused_in_production() -> None:
+    with pytest.raises(ValidationError, match="AUTH_MODE=demo"):
+        make_settings(environment="production", auth_mode="demo", cookie_secure=True)
+
+
+def test_production_requires_secure_cookies() -> None:
+    with pytest.raises(ValidationError, match="COOKIE_SECURE"):
+        make_settings(environment="production", auth_mode="session", cookie_secure=False)
+
+
+def test_samesite_none_requires_secure_cookies() -> None:
+    with pytest.raises(ValidationError, match="COOKIE_SAMESITE"):
+        make_settings(cookie_samesite="none", cookie_secure=False)
+
+
+def test_a_safe_production_setup_is_accepted() -> None:
+    settings = make_settings(environment="production", auth_mode="session", cookie_secure=True)
+    assert settings.auth_mode == "session"

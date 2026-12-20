@@ -15,6 +15,7 @@ ALLOWED: dict[str, set[str]] = {
     "rag": {"core"},
     "storage": {"core"},
     "jobs": {"core"},
+    "identity": {"core", "services"},
     "repositories": {"core", "db", "rag", "jobs"},
     "schemas": {"core"},
     "services": {"core", "llm", "rag", "storage", "jobs", "repositories", "prompt", "schemas"},

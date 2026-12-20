@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from app.core.config import Settings
 from app.core.errors import ProviderNotConfigured
+from app.identity.google import GoogleIdTokenVerifier
 from app.llm.base import LLMClient
 from app.llm.gemini_client import GeminiLLMClient
 from app.rag.chunker import SectionChunker
@@ -17,6 +18,7 @@ from app.rag.pdf_loader import PyMuPdfLoader
 from app.rag.ports import Embedder
 from app.repositories.jobs import PostgresJobQueue
 from app.repositories.retrieval import PgChunkReader, PgHybridRetriever
+from app.services.auth import AuthPolicy, AuthService, GoogleVerifier
 from app.services.chat import ChatService
 from app.services.documents import DocumentService
 from app.services.grounding import ContextProvider
@@ -26,6 +28,7 @@ from app.services.letters import LetterResponder
 from app.services.qa import QAResponder
 from app.services.search import SearchService
 from app.services.upload import UploadService
+from app.services.usage import UsageLimits, UsageService
 from app.services.worker import IngestionWorker
 from app.storage.local import LocalFileStorage
 
@@ -74,10 +77,14 @@ class Container:
         *,
         embedder: Embedder | None = None,
         llm: LLMClient | None = None,
+        google: GoogleVerifier | None = None,
     ) -> None:
         self._settings = settings
         self._session_factory = session_factory
         self.llm = llm or build_llm(settings)
+        self.google: GoogleVerifier | None = google or (
+            GoogleIdTokenVerifier(settings.google_client_id) if settings.google_client_id else None
+        )
         self.storage = LocalFileStorage(Path(settings.upload_dir))
         self.loader = PyMuPdfLoader(
             max_pages=settings.max_pdf_pages, min_extracted_chars=settings.min_extracted_chars
@@ -109,6 +116,32 @@ class Container:
             loader=self.loader,
             queue=PostgresJobQueue(session),
             max_upload_bytes=self._settings.max_upload_mb * 1024 * 1024,
+        )
+
+    def auth_service(self, session: Session) -> AuthService:
+        s = self._settings
+        return AuthService(
+            session=session,
+            google=self.google,
+            policy=AuthPolicy(
+                password_min_length=s.password_min_length,
+                session_ttl_days=s.session_ttl_days,
+                login_failures_per_email=s.limit_login_failures_per_email,
+                login_failures_per_ip=s.limit_login_failures_per_ip,
+                signups_per_ip_per_hour=s.limit_signups_per_ip_per_hour,
+            ),
+        )
+
+    def usage_service(self, session: Session) -> UsageService:
+        s = self._settings
+        return UsageService(
+            session=session,
+            limits=UsageLimits(
+                chat_per_minute=s.limit_chat_per_minute,
+                chat_per_day=s.limit_chat_per_day,
+                uploads_per_day=s.limit_uploads_per_day,
+                max_documents=s.limit_max_documents,
+            ),
         )
 
     def document_service(self, session: Session) -> DocumentService:

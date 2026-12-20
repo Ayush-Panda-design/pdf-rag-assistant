@@ -21,9 +21,16 @@ def upload_document(
     file: UploadFile, owner_id: Owner, services: Services, session: DbSession
 ) -> UploadResponse:
     """Accept a PDF. Processing continues in the background; poll GET /documents/{id}."""
-    return services.upload_service(session).upload(
-        owner_id=owner_id, filename=file.filename, stream=file.file
+    usage = services.usage_service(session)
+    uploaded = services.upload_service(session).upload(
+        owner_id=owner_id,
+        filename=file.filename,
+        stream=file.file,
+        admit=lambda: usage.check_upload(owner_id),
     )
+    if not uploaded.duplicate:
+        usage.record_upload(owner_id)
+    return uploaded
 
 
 @router.get("")

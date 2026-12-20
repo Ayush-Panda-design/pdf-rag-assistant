@@ -16,6 +16,7 @@ from app.core.logging import configure_logging
 from app.db.session import create_db_engine, create_session_factory
 from app.llm.base import LLMClient
 from app.rag.ports import Embedder
+from app.services.auth import GoogleVerifier
 
 
 def create_app(
@@ -23,13 +24,14 @@ def create_app(
     *,
     embedder: Embedder | None = None,
     llm: LLMClient | None = None,
+    google: GoogleVerifier | None = None,
 ) -> FastAPI:
     settings = settings or get_settings()
     configure_logging(settings.log_level)
 
     engine = create_db_engine(settings.database_url)
     session_factory = create_session_factory(engine)
-    container = Container(settings, session_factory, embedder=embedder, llm=llm)
+    container = Container(settings, session_factory, embedder=embedder, llm=llm, google=google)
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
@@ -55,6 +57,7 @@ def create_app(
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.cors_origin_list,
+        allow_credentials=True,  # the sign-in cookie must travel with cross-origin requests
         allow_methods=["*"],
         allow_headers=["*"],
         expose_headers=["X-Request-ID"],
