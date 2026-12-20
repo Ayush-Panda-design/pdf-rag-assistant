@@ -477,18 +477,17 @@
 }
 
 .trust {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
   margin: 10px 0 0;
   color: var(--muted);
   font-size: 0.82rem;
+  text-align: center;
 }
 
 .trust .icon {
   width: 14px;
   height: 14px;
+  margin-right: 6px;
+  vertical-align: -2px;
 }
 
 /* What the app does, or the last documents: one quiet block below. */
@@ -665,26 +664,91 @@
   background: #ff9b82;
 }
 
+@media (hover: none) {
+  .composer-keys {
+    display: none;
+  }
+
+  .composer-foot {
+    justify-content: flex-end;
+  }
+}
+
+/* Phones: everything the first visit needs fits on one screen, with thumb-sized buttons. */
 @media (max-width: 760px) {
   .home-body {
-    padding: 12px 18px 20px;
+    justify-content: safe center;
+    padding: 4px 16px 9vh;
   }
 
   .home-body .art-hero {
-    width: 84px;
+    display: none;
+  }
+
+  /* Less to read: the headline, the message box and the buttons. The rest is for bigger screens. */
+  .home-body .home-tagline,
+  .home-body .home-lead,
+  .home .trust,
+  .home .features {
+    display: none;
+  }
+
+  .home-body h1 {
+    margin-bottom: 22px;
+    font-size: 2.1rem;
+  }
+
+  .recent-list li:nth-child(n + 3) {
+    display: none;
   }
 
   .home-body .composer {
-    margin-bottom: 0;
     padding: 14px 14px 10px 18px;
     border-radius: 22px;
+  }
+
+  .home-body .composer textarea {
+    font-size: 1rem;
+  }
+
+  .home .upload {
+    margin-top: 12px;
+  }
+
+  .home .dropzone {
+    flex-wrap: nowrap;
+    gap: 10px;
+  }
+
+  .home .dropzone .button {
+    flex: 1;
+    justify-content: center;
+    min-height: 46px;
+  }
+
+  .home .dropzone .hint {
+    display: none;
+  }
+
+  .trust {
+    font-size: 0.78rem;
   }
 
   .features {
     flex-direction: column;
     align-items: flex-start;
     gap: 10px;
-    margin-top: 22px;
+    margin-top: 18px;
+    padding-left: 6px;
+  }
+
+  .recent {
+    margin-top: 20px;
+  }
+
+  .recent-card {
+    padding: 12px;
+    font-size: 0.92rem;
   }
 
   .recent-meta {
