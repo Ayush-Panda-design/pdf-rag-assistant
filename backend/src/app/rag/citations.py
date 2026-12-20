@@ -29,6 +29,26 @@ def _normalise(source_id: str) -> str:
     return source_id.strip().strip("[]()").strip()
 
 
+def resolve_citations(
+    cited_ids: Sequence[str], context: Sequence[ContextItem]
+) -> tuple[list[ContextItem], list[str]]:
+    """Map cited ids to the sources actually provided. Returns (sources, unknown_ids).
+
+    Sources are deduplicated and keep citation order; ids that were never provided are reported.
+    """
+    by_id = {item.source_id: item for item in context}
+    sources: list[ContextItem] = []
+    unknown: list[str] = []
+    for raw in cited_ids:
+        source_id = _normalise(raw)
+        item = by_id.get(source_id)
+        if item is None:
+            unknown.append(source_id)
+        elif item not in sources:
+            sources.append(item)
+    return sources, unknown
+
+
 def check_citations(
     *,
     answerable: bool,
@@ -47,17 +67,7 @@ def check_citations(
     if not answer:
         return CitationCheck(reason="empty_answer")
 
-    by_id = {item.source_id: item for item in context}
-    sources: list[ContextItem] = []
-    unknown: list[str] = []
-    for raw in cited_ids:
-        source_id = _normalise(raw)
-        item = by_id.get(source_id)
-        if item is None:
-            unknown.append(source_id)
-        elif item not in sources:
-            sources.append(item)
-
+    sources, unknown = resolve_citations(cited_ids, context)
     if not sources:
         return CitationCheck(reason="no_valid_citations", unknown_ids=unknown)
     return CitationCheck(reason="ok", answer=answer, sources=sources, unknown_ids=unknown)

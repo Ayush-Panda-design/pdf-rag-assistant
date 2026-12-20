@@ -18,8 +18,8 @@ DbSession = Annotated[Session, Depends(get_session)]
 def chat(
     body: ChatRequest, owner_id: Owner, services: Services, session: DbSession
 ) -> ChatResponse:
-    """Answer a question strictly from the given document, with citations, or say it can't."""
-    return services.qa_service(session).answer(
+    """Answer a question, or draft a letter, strictly from the given document."""
+    return services.chat_service(session).handle(
         owner_id=owner_id,
         document_id=body.document_id,
         message=body.message,
