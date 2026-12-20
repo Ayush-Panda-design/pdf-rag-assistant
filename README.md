@@ -4,6 +4,8 @@
 
 Chat with a PDF: answers and letters generated strictly from the uploaded document.
 
+How it is built and why: [ARCHITECTURE.md](ARCHITECTURE.md). Deploying it free: [DEPLOY.md](DEPLOY.md).
+
 ## Layout
 
 ```
