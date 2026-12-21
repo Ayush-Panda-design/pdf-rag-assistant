@@ -83,12 +83,75 @@ export interface AdminUser {
   signs_in_with: string[];
   created_at: string;
   last_login_at: string | null;
+  documents: number;
+  messages: number;
+  letters: number;
+  last_active_at: string | null;
 }
 
 export interface AdminUsers {
   total: number;
   signed_in_ever: number;
   users: AdminUser[];
+}
+
+export interface AdminDocument {
+  id: string;
+  filename: string;
+  status: string;
+  page_count: number | null;
+  created_at: string;
+  error: string | null;
+}
+
+export interface AdminConversationInfo {
+  id: string;
+  document_id: string;
+  document_filename: string;
+  messages: number;
+  created_at: string;
+}
+
+export interface AdminUserDetail {
+  user: AdminUser;
+  documents: AdminDocument[];
+  conversations: AdminConversationInfo[];
+}
+
+export interface AdminChunk {
+  chunk_index: number;
+  page_start: number;
+  page_end: number;
+  section: string | null;
+  text: string;
+}
+
+export interface AdminDocumentText {
+  document: AdminDocument;
+  chunks: AdminChunk[];
+}
+
+export interface AdminMessage {
+  id: string;
+  role: string;
+  kind: string | null;
+  content: string;
+  citations: Citation[] | null;
+  payload: Record<string, unknown> | null;
+  created_at: string;
+}
+
+export interface AdminConversation {
+  conversation: AdminConversationInfo;
+  messages: AdminMessage[];
+}
+
+export interface AdminAuditEntry {
+  admin_email: string;
+  action: string;
+  target_user_id: string;
+  target_id: string | null;
+  created_at: string;
 }
 
 export interface AuthConfig {

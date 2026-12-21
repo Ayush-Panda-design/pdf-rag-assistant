@@ -104,7 +104,7 @@ export function Home({ draft, setDraft, onUploaded, onOpen, inputRef }: Props) {
         />
         <p className="trust">
           <Icon name="lock" />
-          Answers come only from your PDF · Your files stay private
+          Answers come only from your PDF · Only you and the site administrator can see your files and chats
         </p>
         {documents.length > 0 ? (
           <RecentDocuments documents={documents} onOpen={onOpen} />
