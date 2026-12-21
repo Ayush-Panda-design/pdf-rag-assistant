@@ -19,6 +19,7 @@ from app.rag.ports import Embedder
 from app.repositories.documents import DocumentRepository
 from app.repositories.jobs import PostgresJobQueue
 from app.repositories.retrieval import PgChunkReader, PgHybridRetriever
+from app.services.admin import AdminService
 from app.services.auth import AuthPolicy, AuthService, GoogleVerifier
 from app.services.chat import ChatService
 from app.services.documents import DocumentService
@@ -133,6 +134,9 @@ class Container:
                 signups_per_ip_per_hour=s.limit_signups_per_ip_per_hour,
             ),
         )
+
+    def admin_service(self, session: Session) -> AdminService:
+        return AdminService(session)
 
     def usage_service(self, session: Session) -> UsageService:
         s = self._settings

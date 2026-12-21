@@ -14,6 +14,7 @@ const JANE: AuthUser = {
   picture_url: null,
   has_password: true,
   has_google: false,
+  is_admin: false,
 };
 
 function renderAs(person: AuthUser | null) {

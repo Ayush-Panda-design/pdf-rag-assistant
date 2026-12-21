@@ -9,6 +9,7 @@ import { useAuth } from "./features/auth/AuthContext";
 import { ChatWindow } from "./features/chat/ChatWindow";
 import { Home } from "./features/chat/Home";
 import { sessionFromHistory, useChatSessions } from "./features/chat/useChatSessions";
+import { AdminUsers } from "./features/admin/AdminUsers";
 import { DocumentList } from "./features/documents/DocumentList";
 import { Sidebar } from "./features/layout/Sidebar";
 import type { View } from "./features/layout/Sidebar";
@@ -76,6 +77,7 @@ export default function App() {
                 openChat(null);
               }}
               onShowDocuments={() => go("documents")}
+              onShowAdmin={() => go("admin")}
               onWriteLetter={writeLetter}
               onSelect={openChat}
               onClose={() => setSidebarOpen(false)}
@@ -114,7 +116,9 @@ export default function App() {
           </div>
         )}
         <div className="page">
-          {view === "documents" ? (
+          {view === "admin" && user?.is_admin ? (
+            <AdminUsers />
+          ) : view === "documents" ? (
             <section className="library" aria-labelledby="library-title">
               <header className="library-head">
                 <h1 id="library-title">Documents</h1>

@@ -19,6 +19,7 @@ const JANE: AuthUser = {
   picture_url: null,
   has_password: true,
   has_google: false,
+  is_admin: false,
 };
 
 /** Stands in for the app: shows who is here and keeps some state, like a half-typed message. */

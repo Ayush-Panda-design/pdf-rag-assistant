@@ -9,6 +9,7 @@ from app.api.deps import (
     get_services,
     get_session,
     get_settings_dep,
+    is_admin_email,
     require_same_origin,
     session_token,
 )
@@ -32,7 +33,7 @@ Config = Annotated[Settings, Depends(get_settings_dep)]
 User = Annotated[AuthUser, Depends(current_user)]
 
 
-def _view(user: AuthUser) -> UserView:
+def _view(user: AuthUser, settings: Settings) -> UserView:
     return UserView(
         id=user.id,
         email=user.email,
@@ -40,6 +41,7 @@ def _view(user: AuthUser) -> UserView:
         picture_url=user.picture_url,
         has_password=user.has_password,
         has_google=user.has_google,
+        is_admin=is_admin_email(user.email, settings),
     )
 
 
@@ -54,7 +56,7 @@ def _start(response: Response, settings: Settings, signed_in: SignedIn) -> UserV
         path="/",
     )
     response.headers["Cache-Control"] = "no-store"
-    return _view(signed_in.user)
+    return _view(signed_in.user, settings)
 
 
 def _forget(response: Response, settings: Settings) -> None:
@@ -151,8 +153,8 @@ def logout_everywhere(
 
 
 @router.get("/me")
-def me(user: User) -> UserView:
-    return _view(user)
+def me(user: User, settings: Config) -> UserView:
+    return _view(user, settings)
 
 
 @router.get("/usage")

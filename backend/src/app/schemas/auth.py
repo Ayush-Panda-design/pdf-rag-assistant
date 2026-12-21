@@ -23,6 +23,7 @@ class UserView(BaseModel):
     picture_url: str | None
     has_password: bool
     has_google: bool
+    is_admin: bool = False
 
 
 class AuthConfig(BaseModel):
