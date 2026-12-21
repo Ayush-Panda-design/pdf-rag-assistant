@@ -7,6 +7,7 @@ from typing import Protocol
 
 from sqlalchemy.orm import Session
 
+from app.services.admin import AdminService
 from app.services.auth import AuthService
 from app.services.chat import ChatService
 from app.services.documents import DocumentService
@@ -27,3 +28,5 @@ class ServiceFactory(Protocol):
     def auth_service(self, session: Session) -> AuthService: ...
 
     def usage_service(self, session: Session) -> UsageService: ...
+
+    def admin_service(self, session: Session) -> AdminService: ...

@@ -24,6 +24,8 @@ class Settings(BaseSettings):
     log_level: str = "INFO"
     database_url: str
     cors_origins: str = ""
+    # Comma-separated sign-in emails that may open the admin dashboard. Empty = nobody.
+    admin_emails: str = ""
     # "session": people sign in and every request needs a valid session cookie.
     # "demo": every request belongs to one fixed owner. Refused in production.
     auth_mode: Literal["session", "demo"] = "session"
@@ -87,6 +89,10 @@ class Settings(BaseSettings):
     @property
     def cors_origin_list(self) -> list[str]:
         return [o.strip() for o in self.cors_origins.split(",") if o.strip()]
+
+    @property
+    def admin_email_list(self) -> list[str]:
+        return [e.strip().lower() for e in self.admin_emails.split(",") if e.strip()]
 
     @model_validator(mode="after")
     def _require_selected_providers(self) -> "Settings":

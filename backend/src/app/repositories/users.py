@@ -3,7 +3,7 @@
 import uuid
 from datetime import datetime
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -19,6 +19,24 @@ class UserRepository:
 
     def by_email(self, email: str) -> User | None:
         return self._session.scalar(select(User).where(User.email == email))
+
+    def newest_logins(self, limit: int) -> list[User]:
+        """Most recent sign-in first; accounts that never signed in come last."""
+        return list(
+            self._session.scalars(
+                select(User)
+                .order_by(User.last_login_at.desc().nulls_last(), User.created_at.desc())
+                .limit(limit)
+            )
+        )
+
+    def counts(self) -> tuple[int, int]:
+        """(all accounts, accounts that have signed in at least once)."""
+        total = self._session.scalar(select(func.count()).select_from(User)) or 0
+        signed_in = self._session.scalar(
+            select(func.count()).select_from(User).where(User.last_login_at.is_not(None))
+        )
+        return total, signed_in or 0
 
     def by_google_sub(self, sub: str) -> User | None:
         return self._session.scalar(select(User).where(User.google_sub == sub))

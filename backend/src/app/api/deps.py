@@ -82,6 +82,20 @@ def current_user(
     return user
 
 
+def is_admin_email(email: str, settings: Settings) -> bool:
+    return email.strip().lower() in settings.admin_email_list
+
+
+def require_admin(
+    user: Annotated[AuthUser, Depends(current_user)],
+    settings: Annotated[Settings, Depends(get_settings_dep)],
+) -> AuthUser:
+    """Only the emails listed in ADMIN_EMAILS get through. Everyone else sees a plain 403."""
+    if not is_admin_email(user.email, settings):
+        raise Forbidden("This page is for administrators.")
+    return user
+
+
 def get_current_owner(user: Annotated[AuthUser, Depends(current_user)]) -> str:
     """The id every query is scoped by. Tests replace this to act as another person."""
     return user.id

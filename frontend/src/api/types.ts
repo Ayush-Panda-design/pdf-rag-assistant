@@ -72,6 +72,23 @@ export interface AuthUser {
   picture_url: string | null;
   has_password: boolean;
   has_google: boolean;
+  /** True when the server lists this email in ADMIN_EMAILS; it decides only whether to show the link. */
+  is_admin: boolean;
+}
+
+export interface AdminUser {
+  id: string;
+  email: string;
+  name: string;
+  signs_in_with: string[];
+  created_at: string;
+  last_login_at: string | null;
+}
+
+export interface AdminUsers {
+  total: number;
+  signed_in_ever: number;
+  users: AdminUser[];
 }
 
 export interface AuthConfig {

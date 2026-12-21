@@ -22,6 +22,7 @@ Merge your work into `main` (Render and Vercel deploy from GitHub).
    - `GEMINI_API_KEY`: your own key (not a shared one)
    - `CORS_ORIGINS`: your Vercel address, e.g. `https://my-app.vercel.app` (you can edit it after step 3)
    - `GOOGLE_CLIENT_ID`: leave empty to skip Google sign-in
+   - `ADMIN_EMAILS`: the sign-in email(s) allowed to open the admin dashboard (comma-separated). Empty means nobody; it is only read at startup, so redeploy after changing it
 3. Deploy. Note the address, e.g. `https://pdf-rag-api.onrender.com`.
    Check `https://<it>/api/v1/health/ready` shows `{"status":"ready"}`.
 

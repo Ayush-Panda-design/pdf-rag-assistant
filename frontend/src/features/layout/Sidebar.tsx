@@ -5,13 +5,14 @@ import { LoadingLines } from "../../components/Loading";
 import { useAuth } from "../auth/AuthContext";
 import { UserMenu } from "../auth/UserMenu";
 
-export type View = "chat" | "documents";
+export type View = "chat" | "documents" | "admin";
 
 interface Props {
   view: View;
   selectedId: string | null;
   onNewChat: () => void;
   onShowDocuments: () => void;
+  onShowAdmin: () => void;
   onWriteLetter: () => void;
   onSelect: (id: string) => void;
   onClose: () => void;
@@ -74,7 +75,7 @@ function UsageNote() {
 }
 
 export function Sidebar(props: Props) {
-  const { isGuest, openSignIn } = useAuth();
+  const { user, isGuest, openSignIn } = useAuth();
   const count = useDocuments(!isGuest).data?.length ?? 0;
 
   return (
@@ -112,6 +113,17 @@ export function Sidebar(props: Props) {
           <Icon name="pen" />
           Write a letter
         </button>
+        {user?.is_admin && (
+          <button
+            type="button"
+            className={`side-item${props.view === "admin" ? " side-active" : ""}`}
+            aria-current={props.view === "admin" ? "page" : undefined}
+            onClick={props.onShowAdmin}
+          >
+            <Icon name="folder" />
+            Admin: users
+          </button>
+        )}
       </nav>
 
       <nav className="side-section" aria-labelledby="documents-title">
