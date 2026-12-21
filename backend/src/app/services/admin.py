@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 
 from app.core.errors import NotFoundError
 from app.repositories.admin import AdminRepository
-from app.repositories.users import UserRepository
+from app.repositories.users import User, UserRepository
 from app.schemas.admin import (
     AdminAuditEntry,
     AdminChunkView,
@@ -48,7 +48,7 @@ class AdminService:
         self._users = UserRepository(session)
         self._admin = AdminRepository(session)
 
-    def _user_view(self, *, rows: list) -> list[AdminUserView]:  # noqa: ANN401
+    def _user_view(self, *, rows: list[User]) -> list[AdminUserView]:
         users = rows
         activity = self._admin.activity([str(u.id) for u in users])
         views = []
@@ -81,7 +81,7 @@ class AdminService:
             users=self._user_view(rows=self._users.newest_logins(limit)),
         )
 
-    def _target(self, user_id: str):  # noqa: ANN202
+    def _target(self, user_id: str) -> User:
         user = self._users.by_id(_uuid(user_id, "User"))
         if user is None:
             raise NotFoundError("User not found.")
