@@ -153,3 +153,17 @@ class RateEvent(Base):
     key: Mapped[str] = mapped_column(Text)
     bucket: Mapped[str] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class AdminAudit(Base):
+    """Append-only: one row each time an administrator opens a user's data."""
+
+    __tablename__ = "admin_audit"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    admin_email: Mapped[str] = mapped_column(Text)
+    action: Mapped[str] = mapped_column(Text)
+    target_user_id: Mapped[str] = mapped_column(Text)
+    target_id: Mapped[str | None] = mapped_column(Text)
+    ip: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = _created_at()

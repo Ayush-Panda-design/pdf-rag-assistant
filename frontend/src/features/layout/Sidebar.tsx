@@ -137,7 +137,7 @@ export function Sidebar(props: Props) {
 
       {isGuest ? (
         <div className="guest-card">
-          <p>Your PDFs and chats stay private to your account.</p>
+          <p>Your PDFs and chats are visible only to you and the site administrator.</p>
           <button type="button" className="guest-login" onClick={() => openSignIn("login")}>
             Log in
           </button>
