@@ -20,6 +20,8 @@ class ChatRequest(BaseModel):
     document_id: uuid.UUID
     message: Message
     conversation_id: uuid.UUID | None = None
+    # The browser's IANA time zone, e.g. "Asia/Kolkata", so "today" is the user's today.
+    timezone: str | None = Field(default=None, max_length=64)
 
 
 class CitationView(BaseModel):

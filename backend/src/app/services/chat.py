@@ -6,6 +6,7 @@ from collections.abc import Sequence
 
 from sqlalchemy.orm import Session
 
+from app.core.dates import todays_date_line
 from app.prompt import LETTER_NEEDS_INFO_INTRO, SUGGESTED_TOPIC_QUESTION, TranscriptTurn
 from app.rag.ports import Embedder
 from app.repositories.chunks import ChunkRepository
@@ -107,7 +108,9 @@ class ChatService:
         document_id: uuid.UUID,
         message: str,
         conversation_id: uuid.UUID | None = None,
+        timezone: str | None = None,
     ) -> ChatResponse:
+        today = todays_date_line(timezone)
         document = self._documents.get(owner_id=owner_id, document_id=document_id)
         ensure_searchable(document, self._embedder)
 
@@ -137,6 +140,7 @@ class ChatService:
                 transcript=letter_transcript(history, message, editing=editing),
                 owner_id=owner_id,
                 document_id=str(document_id),
+                today=today,
             )
         elif intent.intent == "question" or intent.intent == "off_topic":
             # The router can't see the document, so "off topic" is only a guess: search anyway,
@@ -150,6 +154,7 @@ class ChatService:
                 allow_clarification=not (
                     off_topic or picked_topic or last_was_clarification(history)
                 ),
+                today=today,
             )
             if off_topic and turn.kind == "insufficient_context":
                 refusal = turn

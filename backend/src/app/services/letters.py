@@ -29,7 +29,12 @@ class LetterResponder:
         self._temperature = temperature
 
     def draft(
-        self, *, transcript: Sequence[TranscriptTurn], owner_id: str, document_id: str
+        self,
+        *,
+        transcript: Sequence[TranscriptTurn],
+        owner_id: str,
+        document_id: str,
+        today: str | None = None,
     ) -> Turn:
         user_text = "\n".join(t.content for t in transcript if t.role == "user")
         # Retrieve on the user's own words, newest last, so details given later still count.
@@ -47,7 +52,7 @@ class LetterResponder:
         if context.skip is not None:
             return turn
 
-        checked = self._write(turn, transcript, context, user_text)
+        checked = self._write(turn, transcript, context, user_text, today)
         turn.reason = checked.reason
         turn.unknown_citations = len(checked.unknown_ids)
 
@@ -81,6 +86,7 @@ class LetterResponder:
         transcript: Sequence[TranscriptTurn],
         context: GroundingContext,
         user_text: str,
+        today: str | None,
     ) -> LetterCheck:
         """Draft, check, and redraft once with the reason if the checks reject it.
 
@@ -90,7 +96,9 @@ class LetterResponder:
         while True:
             messages = [
                 LLMMessage(role="system" if m.role == "system" else "user", content=m.content)
-                for m in build_letter_messages(transcript, context.blocks(), rejected=rejected)
+                for m in build_letter_messages(
+                    transcript, context.blocks(), rejected=rejected, today=today
+                )
             ]
             timer = StageTimer()
             with timer.stage("llm"):
@@ -103,7 +111,9 @@ class LetterResponder:
             turn.tokens_in = add_tokens(turn.tokens_in, response.tokens_in)
             turn.tokens_out = add_tokens(turn.tokens_out, response.tokens_out)
 
-            checked = check_letter(response.parsed, context.items, user_text)
+            # The date line counts as something the user gave: it is the letter's own date.
+            known = f"{user_text}\n{today}" if today else user_text
+            checked = check_letter(response.parsed, context.items, known)
             if (
                 checked.status != "refused"
                 or checked.reason == "not_in_document"

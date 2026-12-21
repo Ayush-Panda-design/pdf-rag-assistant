@@ -173,6 +173,8 @@ describe("asking questions", () => {
       document_id: "doc-1",
       message: "How many days of annual leave?",
       conversation_id: null,
+      // The server needs the user's time zone to know what "today" is for them.
+      timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
     });
 
     await user.click(screen.getByText("Annual Leave"));

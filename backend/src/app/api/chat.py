@@ -34,4 +34,5 @@ def chat(
         document_id=body.document_id,
         message=body.message,
         conversation_id=body.conversation_id,
+        timezone=body.timezone,
     )
