@@ -46,6 +46,8 @@ export interface ChatRequest {
   document_id: string;
   message: string;
   conversation_id: string | null;
+  /** The browser's time zone, so the server knows the user's "today". Added on send. */
+  timezone?: string;
 }
 
 export interface ChatResponse {

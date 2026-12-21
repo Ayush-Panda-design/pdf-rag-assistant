@@ -23,6 +23,7 @@ class QAResponder:
         owner_id: str,
         document_id: str,
         allow_clarification: bool = True,
+        today: str | None = None,
     ) -> Turn:
         context = self._provider.fetch(query=question, owner_id=owner_id, document_id=document_id)
         turn = Turn(
@@ -44,6 +45,7 @@ class QAResponder:
                 context.blocks(),
                 typed=typed if typed is not None and typed != question else None,
                 allow_clarification=allow_clarification,
+                today=today,
             )
         ]
         timer = StageTimer()

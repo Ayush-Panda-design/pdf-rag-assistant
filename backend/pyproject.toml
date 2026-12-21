@@ -17,12 +17,14 @@ dependencies = [
     "google-auth>=2.30",
     "requests>=2.31",
     "httpx>=0.27",
+    "tzdata>=2024.1",  # time zone names on systems without a zoneinfo database
 ]
 
 [dependency-groups]
 dev = [
     "pytest>=8",
     "httpx>=0.27",
+    "tzdata>=2024.1",  # time zone names on systems without a zoneinfo database
     "ruff>=0.6",
     "mypy>=1.11",
 ]
