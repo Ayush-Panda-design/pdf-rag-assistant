@@ -259,3 +259,21 @@ suggests a `RETRIEVAL_MIN_SCORE` from the gap between answerable and unanswerabl
 Questions are JSON lines: `{"id", "type": "answerable" | "no_answer", "question", "evidence":
 [text snippets that must appear in a retrieved chunk], "pages": [expected pages]}`.
 The `--fake-embedder` numbers say nothing about real retrieval quality.
+
+## Testing for hallucination
+
+```powershell
+cd backend
+uv run python -m eval.hallucination --fake                      # plumbing check only
+uv run python -m eval.hallucination --output eval\results\run1  # real model, 78 cases
+uv run python -m eval.hallucination --only A,B,G03 --pause 8    # a subset
+```
+
+This sends the 78 golden cases in `backend/eval/hallucination_cases.py` (asked about the policy
+PDF in `eval/data/`) through the real chat code and scores each reply 0, 1 or 2. It reports the false-answer rate on
+questions the PDF cannot answer, wrong refusals, figures in a reply that appear in no shown source,
+citation page accuracy, prompt-injection success, retrieval recall and latency. Cases a pattern
+cannot judge (letters, multi-turn, some injections) go to a review sheet for a person to grade.
+It needs the database running and `GEMINI_*` in `.env`, makes about 150 to 200 model calls, and
+takes 10 to 20 minutes on the free tier. The scorer itself is tested offline in
+`tests/test_hallucination_scoring.py`.
