@@ -141,6 +141,11 @@ def _choice_of(ids: Sequence[str]) -> Any:
     return Literal[tuple(ids)]
 
 
+def _list_of(item: Any) -> Any:
+    """`list[item]` for a type built at run time (typed as Any so create_model accepts it)."""
+    return list[item]
+
+
 def qa_output_schema(source_ids: Sequence[str]) -> type[QAModelOutput]:
     """QAModelOutput with every source id field limited to the ids actually supplied.
 
@@ -158,13 +163,13 @@ def qa_output_schema(source_ids: Sequence[str]) -> type[QAModelOutput]:
     claim = create_model(
         "AnswerClaim",
         __base__=AnswerClaim,
-        citations=(list[ids], AnswerClaim.model_fields["citations"]),  # type: ignore[valid-type]
+        citations=(_list_of(ids), AnswerClaim.model_fields["citations"]),
     )
     return create_model(
         "QAModelOutput",
         __base__=QAModelOutput,
-        parts=(list[part], QAModelOutput.model_fields["parts"]),  # type: ignore[valid-type]
-        claims=(list[claim], QAModelOutput.model_fields["claims"]),  # type: ignore[valid-type]
+        parts=(_list_of(part), QAModelOutput.model_fields["parts"]),
+        claims=(_list_of(claim), QAModelOutput.model_fields["claims"]),
     )
 
 
@@ -545,14 +550,14 @@ def letter_output_schema(source_ids: Sequence[str]) -> type[LetterModelOutput]:
         "LetterSegmentOutput",
         __base__=LetterSegmentOutput,
         citations=(
-            list[_choice_of(source_ids)],  # type: ignore[misc]
+            _list_of(_choice_of(source_ids)),
             LetterSegmentOutput.model_fields["citations"],
         ),
     )
     return create_model(
         "LetterModelOutput",
         __base__=LetterModelOutput,
-        segments=(list[segment], LetterModelOutput.model_fields["segments"]),  # type: ignore[valid-type]
+        segments=(_list_of(segment), LetterModelOutput.model_fields["segments"]),
     )
 
 
