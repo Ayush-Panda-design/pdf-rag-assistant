@@ -23,9 +23,11 @@ from app.core.errors import (
     ProviderBusy,
     ProviderError,
     ProviderTimeout,
+    StorageUnavailable,
+    StoredFileMissing,
 )
 from app.core.timing import StageTimer
-from app.jobs.ports import Job
+from app.jobs.ports import Job, JobLost
 from app.rag.cleaner import clean_pages
 from app.rag.ports import Chunk, Chunker, Embedder, ExtractedPage, PdfLoader
 from app.repositories.chunks import ChunkRepository
@@ -39,7 +41,7 @@ from app.workflow.events import DOCUMENT_READY
 
 logger = logging.getLogger("app.ingestion")
 
-_TRANSIENT = (ProviderBusy, ProviderTimeout, ProviderError)
+_TRANSIENT = (ProviderBusy, ProviderTimeout, ProviderError, StorageUnavailable)
 
 # Stage names in jobs.timings, kept from before the steps were checkpointed.
 _TIMING = {steps.EXTRACT: "extraction", steps.CHUNK: "chunking", steps.EMBED: "embedding"}
@@ -93,6 +95,17 @@ class IngestionProcessor:
 
     def process(self, job: Job) -> None:
         try:
+            self._process(job)
+        except JobLost:
+            # Recovered as stale and claimed again while this worker was still busy (its
+            # heartbeats did not get through). The newer attempt owns the job; write nothing.
+            logger.warning(
+                "job_lost",
+                extra={"ctx": {"job_id": job.job_id, "attempt": job.attempts}},
+            )
+
+    def _process(self, job: Job) -> None:
+        try:
             self._run(job)
         except _TRANSIENT as exc:
             if job.attempts < self._max_attempts:
@@ -101,6 +114,8 @@ class IngestionProcessor:
                 self._fail(job, exc.message)
         except AppError as exc:
             self._fail(job, exc.message)
+        except JobLost:
+            raise
         except Exception:
             logger.exception("ingestion_unexpected_error", extra={"ctx": {"job_id": job.job_id}})
             self._fail(job, "Unexpected processing error.")
@@ -115,10 +130,21 @@ class IngestionProcessor:
             storage_key, title = document.storage_key, Path(document.filename).stem
         if storage_key is None:
             raise NoExtractableText("The document has no stored file.")
-        pdf_path = self._storage.local_path(storage_key)
+        key: str = storage_key
+
+        def extract() -> list[ExtractedPage]:
+            # Fetched only when this step runs: a resumed job never downloads the PDF again.
+            try:
+                with self._storage.open_local(key) as pdf_path:
+                    return clean_pages(self._loader.load(pdf_path))
+            except FileNotFoundError:
+                raise StoredFileMissing() from None
 
         runner = StepRunner(
-            session_factory=self._session_factory, storage=self._storage, job_id=job.job_id
+            session_factory=self._session_factory,
+            storage=self._storage,
+            job_id=job.job_id,
+            attempt=job.attempts,
         )
 
         def timing(step: str) -> AbstractContextManager[None]:
@@ -126,7 +152,7 @@ class IngestionProcessor:
 
         pages = runner.run(
             steps.EXTRACT,
-            lambda: clean_pages(self._loader.load(pdf_path)),
+            extract,
             encode=_encode_pages,
             decode=_decode_pages,
             timing=timing,
@@ -149,6 +175,9 @@ class IngestionProcessor:
         )
 
         with self._session_factory() as session:
+            # Locks the job row first: a worker that lost the job stops here, before touching
+            # the chunks, and recovery cannot take the job while this transaction runs.
+            PostgresJobQueue(session).hold(job.job_id, attempt=job.attempts)
             with timer.stage("db_insert"):
                 ChunkRepository(session).replace_for_document(
                     owner_id=job.owner_id,
@@ -169,7 +198,9 @@ class IngestionProcessor:
                 aggregate_id=job.document_id,
                 payload={"owner_id": job.owner_id, "chunks": len(chunks)},
             )
-            PostgresJobQueue(session).mark_done(job.job_id, timings=timer.timings_ms)
+            PostgresJobQueue(session).mark_done(
+                job.job_id, attempt=job.attempts, timings=timer.timings_ms
+            )
             session.commit()
         runner.discard_outputs()
         logger.info(
@@ -187,13 +218,13 @@ class IngestionProcessor:
 
     def _release(self, job: Job, error: str) -> None:
         with self._session_factory() as session:
-            PostgresJobQueue(session).release(job.job_id, error)
+            PostgresJobQueue(session).release(job.job_id, error, attempt=job.attempts)
             session.commit()
         logger.warning("ingestion_retry", extra={"ctx": {"job_id": job.job_id, "error": error}})
 
     def _fail(self, job: Job, error: str) -> None:
         with self._session_factory() as session:
-            PostgresJobQueue(session).mark_failed(job.job_id, error)
+            PostgresJobQueue(session).mark_failed(job.job_id, error, attempt=job.attempts)
             try:
                 DocumentRepository(session).mark_failed(
                     owner_id=job.owner_id, document_id=uuid.UUID(job.document_id), error=error
@@ -203,6 +234,9 @@ class IngestionProcessor:
             session.commit()
         # A failed job is final (a new upload makes a new job), so its checkpoints are not needed.
         StepRunner(
-            session_factory=self._session_factory, storage=self._storage, job_id=job.job_id
+            session_factory=self._session_factory,
+            storage=self._storage,
+            job_id=job.job_id,
+            attempt=job.attempts,
         ).discard_outputs()
         logger.error("ingestion_failed", extra={"ctx": {"job_id": job.job_id, "error": error}})

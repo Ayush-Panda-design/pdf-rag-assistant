@@ -14,6 +14,9 @@ from sqlalchemy.orm import Session
 
 # Event kinds. A kind is part of the contract with consumers: rename one only with a migration.
 DOCUMENT_READY = "document_ready"
+# A document was deleted; payload {"storage_key": ...}. Its file is removed by a consumer, so a
+# store that is down when the document is deleted does not leave the file behind for good.
+DOCUMENT_DELETED = "document_deleted"
 
 
 @dataclass(frozen=True)

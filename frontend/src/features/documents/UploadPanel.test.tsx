@@ -96,4 +96,13 @@ describe("UploadPanel", () => {
     expect(await screen.findByRole("status")).toHaveTextContent("already uploaded");
     expect(onUploaded).toHaveBeenCalled();
   });
+
+  it("says when other documents will be read first", async () => {
+    installFakeApi(() => ({ status: 202, json: { ...READY_DOC, duplicate: false, queued_ahead: 3 } }));
+    renderWithClient(<UploadPanel onUploaded={vi.fn()} />);
+
+    await userEvent.setup().upload(screen.getByLabelText("Choose a PDF file"), pdf());
+
+    expect(await screen.findByRole("status")).toHaveTextContent("3 other documents will be read first");
+  });
 });

@@ -7,6 +7,7 @@ import { Icon } from "../../components/Icon";
 import { config } from "../../config";
 import { describeError } from "../../lib/errors";
 import { validatePdf } from "../../lib/files";
+import { useAuth } from "../auth/AuthContext";
 
 interface Props {
   onUploaded: (document: UploadResponse) => void;
@@ -18,10 +19,17 @@ interface Props {
 
 const SAMPLE_URL = "/sample-member-guide.pdf";
 
+function waitingNotice(ahead: number): string {
+  const others = ahead === 1 ? "1 other document" : `${ahead} other documents`;
+  return `Uploaded. ${others} will be read first, so this may take a little longer.`;
+}
+
 export function UploadPanel({ onUploaded, onBlocked, withSample = false }: Props) {
   const inputId = useId();
   const input = useRef<HTMLInputElement>(null);
   const upload = useUploadDocument();
+  // The server sends each person's own limit (administrators upload large rulebooks).
+  const maxUploadMb = useAuth().user?.max_upload_mb ?? config.maxUploadMb;
   const [problem, setProblem] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [dragging, setDragging] = useState(false);
@@ -33,7 +41,7 @@ export function UploadPanel({ onUploaded, onBlocked, withSample = false }: Props
       return;
     }
     setNotice(null);
-    const invalid = validatePdf(file, config.maxUploadMb);
+    const invalid = validatePdf(file, maxUploadMb);
     if (invalid) {
       setProblem(invalid);
       return;
@@ -42,6 +50,7 @@ export function UploadPanel({ onUploaded, onBlocked, withSample = false }: Props
     upload.mutate(file, {
       onSuccess: (document) => {
         if (document.duplicate) setNotice("You've already uploaded this file, so it was reopened.");
+        else if (document.queued_ahead) setNotice(waitingNotice(document.queued_ahead));
         onUploaded(document);
       },
       onError: (error) => setProblem(describeError(error).message),
@@ -114,7 +123,7 @@ export function UploadPanel({ onUploaded, onBlocked, withSample = false }: Props
             Try a sample
           </button>
         )}
-        <p className="hint">or drop a file here (up to {config.maxUploadMb} MB)</p>
+        <p className="hint">or drop a file here (up to {maxUploadMb} MB)</p>
       </div>
       {problem && (
         <p role="alert" className="message message-error">

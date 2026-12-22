@@ -24,10 +24,11 @@ flowchart LR
     V -->|rewrite /api/*| A[FastAPI API<br/>Render, Docker]
     A -->|SQL| P[(Postgres + pgvector<br/>Neon)]
     A -->|generate and embed| G[Gemini API]
-    A --- W[Ingestion worker<br/>thread in the API process]
+    A --- W[Ingestion worker<br/>threads in the API, or its own service]
     W -->|claim jobs| P
     W -->|embed chunks| G
-    A -->|PDF files| D[(File storage<br/>local disk)]
+    A -->|PDF files| D[(File storage<br/>local disk or S3-compatible)]
+    W -->|read PDFs, checkpoints| D
 ```
 
 - The browser only ever talks to one origin. Vercel forwards `/api/*` to the backend, so the
@@ -49,7 +50,7 @@ backend/src/app/
   llm/           LLMClient interface, Gemini client, test fake          -> core
   rag/           PDF loader, cleaner, chunker, embedder, citations,     -> core
                  letter checks (all pure logic and interfaces)
-  storage/       FileStorage interface, local-disk implementation       -> core
+  storage/       FileStorage interface; local disk and S3-compatible     -> core
   jobs/          JobQueue interface                                     -> core
   workflow/      outbox event contract, job step definitions            -> core
   repositories/  all database access, always filtered by owner          -> core, db, rag, jobs,
@@ -61,7 +62,8 @@ backend/src/app/
                  relay, idempotent requests                                 prompt, schemas
   api/           routes, middleware, error envelope                     -> core, services, schemas
   container.py   builds the real objects from settings (composition root)
-  main.py        creates the app, starts the worker
+  main.py        creates the app, starts the worker threads (WORKER_ENABLED=true)
+  worker.py      the worker as its own process: python -m app.worker
   cli.py         management commands (outbox dead letters)
 ```
 
@@ -99,16 +101,31 @@ sequenceDiagram
     API-->>B: status ready
 ```
 
-- **Validation first.** The upload is checked while it is received (size cap, `%PDF-` header), and the
-  file is opened before anything is queued. Encrypted, image-only or text-less, empty, fake and
-  over-long files (20 MB, 300 pages by default) are refused with a clear message. The same file uploaded twice is recognised and
-  reopened.
+- **Validation first.** The upload is streamed to disk while it is checked (size cap, `%PDF-`
+  header), then opened before anything is stored: the page count, encryption and a sample of
+  pages for text, so a 500-page manual is not extracted inside the request. Encrypted, image-only
+  or text-less, empty, fake and over-long files are refused with a clear message. Limits are per
+  person: 20 MB and 300 pages by default, 200 MB and 1,500 pages for administrators, who upload
+  the rulebooks; `/auth/me` tells the frontend which applies. The same file uploaded twice is
+  recognised and reopened.
+- **Backpressure.** The upload reply says how many documents are queued ahead of it. Above
+  `JOB_QUEUE_MAX` waiting jobs, uploads are refused with `503 QUEUE_FULL` and `Retry-After`
+  before anything is stored, so nothing waits an unknown time.
 - **Chunking.** Pages are cleaned and split into chunks of about 800 characters with 120 overlap,
   keeping the section heading and page numbers with each chunk, so every passage can be cited.
 - **The queue is a table.** Workers claim jobs with `FOR UPDATE SKIP LOCKED`, so several workers can
   run without taking the same job. A job that fails for a temporary reason (the provider is busy) is
   returned to the queue up to three attempts. A job left "running" by a crashed worker is
-  recovered. Processing is safe to repeat, because chunk replacement is idempotent.
+  recovered. Processing is safe to repeat, because chunk replacement is idempotent. A running job
+  refreshes its claim (a heartbeat every quarter of `JOB_STALE_SECONDS`), so a long document is
+  never taken from a live worker. If heartbeats stop getting through and the job is claimed
+  again, the attempt number acts as a fencing token: every job and step write by the old
+  worker matches no row and it stops (`job_lost`), and its checkpoints go under its own
+  attempt (`jobs/<job>/<attempt>/<step>.json`), which nothing reads.
+- **Lanes.** Interactive threads take only documents below `BULK_MIN_PAGES` (100); bulk threads
+  take any, oldest first. A long rulebook therefore never holds up a short upload. A person with
+  `JOB_MAX_RUNNING_PER_OWNER` jobs running is skipped until one finishes, so one batch of uploads
+  cannot take every thread. The API and the worker each have their own connection pool.
 - **Checkpointed steps.** Extracting, chunking and embedding each save their output
   (`job_steps`, files under `jobs/<job id>/`), so a retried or recovered job resumes at the step
   that failed instead of starting over; the checkpoints are deleted when the job ends. Storing the
@@ -223,9 +240,9 @@ React 19 and TypeScript (strict), built with Vite, data fetching and caching wit
 | Concern | Today | Path forward |
 | --- | --- | --- |
 | API instances | Stateless: sessions, limits and jobs live in Postgres, so more copies can run behind a load balancer | Add instances |
-| Background work | A worker thread runs inside the API process | Set `WORKER_ENABLED=false` on the API and run the same worker as its own service. No code change to the queue, since claiming uses `SKIP LOCKED` |
+| Background work | Worker threads inside the API process on the free deploy; `python -m app.worker` runs them as their own service (in `docker-compose.yml`) | Run more worker copies; claiming uses `SKIP LOCKED`. Separate OCR pools come with scanned documents |
 | Queue | Postgres table | Implement the `JobQueue` interface on Redis or SQS if volume demands it |
-| File storage | Local disk, so several API copies would not see each other's files | Implement `FileStorage` for S3 or similar. The interface has three methods |
+| File storage | Local disk by default; `STORAGE_BACKEND=s3` uses any S3-compatible store (S3, R2, B2, MinIO), streaming in parts, with timeouts and bounded retries. A deleted document's file is removed through the outbox, so a store outage cannot leave it behind; a periodic sweep removes anything else unreferenced | Required once the API and worker run on different machines. Setup, permissions and lifecycle rules: DEPLOY.md |
 | Vector search | pgvector with an HNSW index, in the same database | Fine into the millions of chunks. A dedicated vector store would be one new retriever |
 | AI provider | Gemini for both generation and embeddings | The interfaces allow others. A Claude generation client and local embeddings are declared in settings but not implemented |
 | Rate limits | Postgres sliding window | Move to Redis if limit checks become a hot path |
@@ -259,6 +276,14 @@ React 19 and TypeScript (strict), built with Vite, data fetching and caching wit
 - **Outbox.** Events are delivered at least once by a relay in the worker; each consumer records
   the events it applied, so a redelivery does nothing. Dead letters are listed and requeued with
   `python -m app.cli outbox dead` and `outbox requeue`.
+- **Storage consistency.** Storage failures are typed (`StorageUnavailable`, carrying only the
+  provider's error code): uploads answer 503 and store no records, processing jobs are retried.
+  Deleting a document writes a `document_deleted` event in the same transaction; its consumer
+  removes the file and retries while the store is down. An upload whose transaction fails
+  removes the file it stored. A sweep (`STORAGE_RECONCILE_HOURS`, or `python -m app.cli storage
+  orphans`) removes old objects nothing refers to, and refuses when most files would go. In
+  production the API and worker refuse to start on a publicly readable bucket
+  (`python -m app.cli storage check`).
 - **Per-stage timings** are logged for ingestion and for every chat turn.
 - **CI.** On every pull request: lint, format check, type check and the full backend test suite against
   a real Postgres with pgvector; then the frontend type check, tests and production build.
@@ -279,8 +304,9 @@ React 19 and TypeScript (strict), built with Vite, data fetching and caching wit
 ## 13. Known limitations
 
 - The free hosting sleeps when idle, so the first request after a quiet period is slow.
-- Uploaded PDFs sit on the server's disk and are lost on restart. Their extracted text, vectors and
-  chats are kept in Postgres, so documents that finished processing keep working.
+- On the free deploy uploaded PDFs sit on the server's disk and are lost on restart (set
+  `STORAGE_BACKEND=s3` to keep them). Their extracted text, vectors and chats are kept in Postgres,
+  so documents that finished processing keep working.
 - The free Gemini tier has low limits and may use submitted content. Use non-confidential files.
 - Only English full-text search is configured.
 - No metrics or tracing, only logs.

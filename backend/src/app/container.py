@@ -3,13 +3,15 @@
 This is the only module that knows which implementation backs each protocol.
 """
 
+import logging
 from pathlib import Path
 
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.core.breaker import CircuitBreaker
 from app.core.config import Settings
-from app.core.errors import ProviderNotConfigured
+from app.core.errors import ProviderNotConfigured, StorageUnavailable
+from app.core.logging import register_secret
 from app.identity.google import GoogleIdTokenVerifier
 from app.llm.base import LLMClient
 from app.llm.gemini_client import GeminiLLMClient
@@ -33,10 +35,86 @@ from app.services.outbox_relay import OutboxRelay
 from app.services.qa import QAResponder
 from app.services.search import SearchService
 from app.services.smalltalk import SmallTalkResponder
-from app.services.upload import UploadService
+from app.services.storage_cleanup import StorageCleanup, StorageReconciler
+from app.services.upload import UploadLimits, UploadService
 from app.services.usage import UsageLimits, UsageService
 from app.services.worker import IngestionWorker
 from app.storage.local import LocalFileStorage
+from app.storage.ports import FileStorage
+from app.storage.s3 import S3FileStorage
+
+logger = logging.getLogger("app.container")
+
+
+def s3_region(settings: Settings) -> str | None:
+    """Cloudflare R2 signs with the region "auto"; use it when R2 is named without a region."""
+    endpoint = settings.s3_endpoint_url or ""
+    if not settings.s3_region and endpoint.rstrip("/").endswith(".r2.cloudflarestorage.com"):
+        return "auto"
+    return settings.s3_region
+
+
+def build_storage(settings: Settings) -> FileStorage:
+    if settings.storage_backend == "s3" and settings.s3_bucket:  # Settings requires the bucket
+        stored_secret = settings.s3_secret_access_key
+        secret = stored_secret.get_secret_value() if stored_secret else None
+        register_secret(secret)
+        checksums = settings.s3_checksums
+        if checksums == "auto":
+            checksums = "when_required" if settings.s3_endpoint_url else "when_supported"
+        return S3FileStorage(
+            bucket=settings.s3_bucket,
+            prefix=settings.s3_prefix,
+            endpoint_url=settings.s3_endpoint_url,
+            region=s3_region(settings),
+            access_key_id=settings.s3_access_key_id,
+            secret_access_key=secret,
+            addressing_style=settings.s3_addressing_style,
+            checksums=checksums,
+            connect_timeout=settings.s3_connect_timeout_seconds,
+            read_timeout=settings.s3_read_timeout_seconds,
+            max_attempts=settings.s3_max_attempts,
+        )
+    return LocalFileStorage(Path(settings.upload_dir))
+
+
+def check_storage_on_start(settings: Settings, storage: FileStorage) -> None:
+    """In production, refuse to run against a bucket an unsigned request can read from.
+    An unreachable store only logs a warning: requests then fail with STORAGE_UNAVAILABLE and
+    the worker retries, which is better than a restart loop."""
+    if not (
+        settings.environment == "production"
+        and settings.s3_require_private
+        and isinstance(storage, S3FileStorage)
+    ):
+        return
+    try:
+        result = storage.check()
+    except StorageUnavailable as exc:
+        logger.warning("storage_check_failed", extra={"ctx": {"reason": exc.reason}})
+        return
+    if result.publicly_readable:
+        raise RuntimeError(
+            "The storage bucket is publicly readable. Make it private (see DEPLOY.md), "
+            "or set S3_REQUIRE_PRIVATE=false to override."
+        )
+    if result.publicly_readable is None:
+        logger.warning("storage_privacy_unknown", extra={"ctx": {"bucket": "configured"}})
+
+
+def upload_limits(settings: Settings, *, admin: bool) -> UploadLimits:
+    """Administrators upload the rulebooks, so their limits are the larger ones."""
+    if admin:
+        return UploadLimits(
+            max_bytes=settings.admin_max_upload_mb * 1024 * 1024,
+            max_pages=settings.admin_max_pdf_pages,
+            max_queued_jobs=settings.job_queue_max,
+        )
+    return UploadLimits(
+        max_bytes=settings.max_upload_mb * 1024 * 1024,
+        max_pages=settings.max_pdf_pages,
+        max_queued_jobs=settings.job_queue_max,
+    )
 
 
 def build_embedder(settings: Settings) -> Embedder:
@@ -88,6 +166,7 @@ class Container:
         embedder: Embedder | None = None,
         llm: LLMClient | None = None,
         google: GoogleVerifier | None = None,
+        storage: FileStorage | None = None,
     ) -> None:
         self._settings = settings
         self._session_factory = session_factory
@@ -95,9 +174,12 @@ class Container:
         self.google: GoogleVerifier | None = google or (
             GoogleIdTokenVerifier(settings.google_client_id) if settings.google_client_id else None
         )
-        self.storage = LocalFileStorage(Path(settings.upload_dir))
+        self.storage = storage or build_storage(settings)
+        # The worker accepts the largest documents anyone may upload; uploads check each
+        # person's own limit before a document is stored.
         self.loader = PyMuPdfLoader(
-            max_pages=settings.max_pdf_pages, min_extracted_chars=settings.min_extracted_chars
+            max_pages=settings.admin_max_pdf_pages,
+            min_extracted_chars=settings.min_extracted_chars,
         )
         self.chunker = SectionChunker(
             chunk_size=settings.chunk_size_chars, overlap=settings.chunk_overlap_chars
@@ -117,20 +199,32 @@ class Container:
             poll_seconds=settings.worker_poll_seconds,
             stale_seconds=settings.job_stale_seconds,
             max_attempts=settings.job_max_attempts,
-            # No consumers yet: the corpus (cache invalidation, impact analysis) adds the first.
+            # Removing a deleted document's file is retried here until the store accepts it.
             relay=OutboxRelay(
-                session_factory=session_factory, max_attempts=settings.outbox_max_attempts
+                session_factory=session_factory,
+                consumers=[StorageCleanup(self.storage)],
+                max_attempts=settings.outbox_max_attempts,
             ),
+            reconciler=StorageReconciler(
+                session_factory=session_factory,
+                storage=self.storage,
+                grace_hours=settings.storage_orphan_grace_hours,
+            ),
+            reconcile_hours=settings.storage_reconcile_hours,
             outbox_retention_days=settings.outbox_retention_days,
+            interactive_threads=settings.worker_interactive_threads,
+            bulk_threads=settings.worker_bulk_threads,
+            bulk_min_pages=settings.bulk_min_pages,
+            max_running_per_owner=settings.job_max_running_per_owner,
         )
 
-    def upload_service(self, session: Session) -> UploadService:
+    def upload_service(self, session: Session, *, admin: bool = False) -> UploadService:
         return UploadService(
             session=session,
             storage=self.storage,
-            loader=self.loader,
+            inspector=self.loader,
             queue=PostgresJobQueue(session),
-            max_upload_bytes=self._settings.max_upload_mb * 1024 * 1024,
+            limits=upload_limits(self._settings, admin=admin),
         )
 
     def auth_service(self, session: Session) -> AuthService:

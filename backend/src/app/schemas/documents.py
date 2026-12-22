@@ -18,6 +18,8 @@ class DocumentView(BaseModel):
 
 class UploadResponse(DocumentView):
     duplicate: bool = False
+    # Documents queued before this one when it was accepted; 0 means it is next.
+    queued_ahead: int | None = None
 
 
 class TopicsView(BaseModel):

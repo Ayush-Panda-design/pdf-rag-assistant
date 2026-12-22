@@ -191,7 +191,7 @@ def test_a_lost_checkpoint_is_recomputed(
 
     storage = app.state.container.storage
     job_id = next(iter((tmp_path / "uploads" / "jobs").iterdir())).name
-    storage.delete(f"jobs/{job_id}/extract.json")
+    storage.delete(f"jobs/{job_id}/1/extract.json")  # written by attempt 1
 
     requeue_crashed(app, engine)
     worker.run_once()

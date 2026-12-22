@@ -5,6 +5,8 @@ The browser only ever sees the Vercel address, so sign-in cookies just work.
 
 Uploaded PDFs sit on Render's temporary disk. That is fine: once a PDF is processed its text lives
 in the database. A restart only means a *failed* upload can't be retried, so upload it again.
+To keep the files, or to run the worker as its own service, see "Keeping files and a separate
+worker" at the end.
 
 ## 0. Put the code on GitHub
 Merge your work into `main` (Render and Vercel deploy from GitHub).
@@ -45,3 +47,167 @@ In Google Cloud → Credentials → your Web OAuth client, add your Vercel addre
   Don't upload confidential PDFs.
 - Neon free: about 0.5 GB and it pauses when idle (wakes in about a second).
 - Render free: sleeps when idle (see step 4).
+
+## Keeping files and a separate worker
+Needed for large rulebooks (an administrator may upload up to 200 MB and 1,500 pages), to keep
+uploaded files across restarts, and whenever the API and the worker run on different machines.
+
+### Local disk or an object store
+
+| | `STORAGE_BACKEND=local` (default) | `STORAGE_BACKEND=s3` |
+| --- | --- | --- |
+| Where files live | `UPLOAD_DIR` on the server | A bucket on AWS S3, Cloudflare R2, Backblaze B2 or MinIO |
+| Survives a restart | Only on a persistent disk (Render's free disk is wiped) | Yes |
+| API and worker apart | Only if both mount the same disk (as `docker-compose.yml` does) | Yes, give both the same `S3_*` settings |
+| Privacy check at start | None | In production the API and worker refuse to start on a public bucket |
+| Cleanup of orphaned files | The same sweep (below) | The same sweep, plus the bucket's lifecycle rule |
+
+The API and the worker build storage from the same settings. Give them identical `STORAGE_*`
+and `S3_*` values, or the worker will not find what the API stored.
+
+### Production settings
+
+| Variable | Value |
+| --- | --- |
+| `STORAGE_BACKEND` | `s3` |
+| `S3_BUCKET` | the bucket name |
+| `S3_PREFIX` | optional folder, for example `evidrion`; keeps this app's objects apart |
+| `S3_ENDPOINT_URL` | empty for AWS; `https://<account id>.r2.cloudflarestorage.com` for R2; `https://s3.<region>.backblazeb2.com` for B2. Must be `https` in production |
+| `S3_REGION` | AWS: the bucket's region (`ap-south-1`, …). R2: `auto` (used by itself when the endpoint is R2 and this is empty). B2: the region in the endpoint (`us-west-004`, …) |
+| `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` | the restricted key below. On AWS inside EC2/ECS/Lambda leave both empty to use the instance role |
+| `S3_ADDRESSING_STYLE` | `auto`; `path` for MinIO |
+| `S3_CHECKSUMS` | `auto` (sends upload checksums on AWS, only where required elsewhere); set `when_required` if a provider rejects uploads with a checksum error |
+| `S3_CONNECT_TIMEOUT_SECONDS`, `S3_READ_TIMEOUT_SECONDS`, `S3_MAX_ATTEMPTS` | `5`, `60`, `5` |
+| `S3_REQUIRE_PRIVATE` | `true` |
+| `STORAGE_RECONCILE_HOURS`, `STORAGE_ORPHAN_GRACE_HOURS` | `24`, `6` |
+
+Secrets go into the host's secret settings (Render: "sync: false" values), never into files.
+The secret key is held as a secret value, removed from every log line, and never included in
+an error: storage errors carry only the provider's error code (`AccessDenied`, `NoSuchBucket`)
+or the kind of network failure.
+
+### The bucket must be private
+Uploaded files are officers' case papers and rulebooks. Nothing in the bucket should be
+readable without credentials; the app serves every file through the API, which checks who is
+asking, and never hands out bucket links.
+- **AWS S3**: keep *Block Public Access* on (all four settings), *Object Ownership* "Bucket owner
+  enforced" (ACLs off), no bucket policy granting `Principal: "*"`, default encryption on
+  (SSE-S3 is enough). **Versioning off**, or a lifecycle rule that expires noncurrent versions
+  after one day: with versioning on, a deleted document's PDF stays as an old version.
+- **Cloudflare R2**: buckets are private unless you turn on public access. Leave the r2.dev
+  address and custom domains *disabled* for this bucket.
+- **Backblaze B2**: bucket type *Private*. B2 keeps earlier versions of a file by default and a
+  delete through the S3 API only hides the file: add the lifecycle setting
+  `daysFromHidingToDeleting: 1` (bucket settings, "Keep only the last version") so deleted PDFs
+  really go.
+
+Check it: `python -m app.cli storage check` writes, reads and deletes a probe object and tries to
+read it with no credentials. It prints `anonymous read: private` and exits 0 when all is well;
+`PUBLIC` or a failure exits 1. In production the API and worker run the same check at start and
+refuse to run on a public bucket (`S3_REQUIRE_PRIVATE=false` overrides it; don't). If the store
+does not answer at start they only log a warning, so a short outage does not become a restart
+loop.
+
+### Least-privilege credentials
+The app needs to put, get, delete and list objects in its own bucket (and prefix), and to abort
+multipart uploads. Nothing else: no bucket creation, policy or ACL changes, no other buckets.
+
+**AWS**: an IAM user (or role) with only this policy. Replace `BUCKET` and `PREFIX` (use `*`
+for both `PREFIX` places if you set no `S3_PREFIX`):
+
+```json
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "Objects",
+      "Effect": "Allow",
+      "Action": ["s3:PutObject", "s3:GetObject", "s3:DeleteObject", "s3:AbortMultipartUpload"],
+      "Resource": "arn:aws:s3:::BUCKET/PREFIX/*"
+    },
+    {
+      "Sid": "ListOwnPrefix",
+      "Effect": "Allow",
+      "Action": "s3:ListBucket",
+      "Resource": "arn:aws:s3:::BUCKET",
+      "Condition": { "StringLike": { "s3:prefix": ["PREFIX/*"] } }
+    }
+  ]
+}
+```
+
+`s3:PutObject` covers the multipart steps (create, upload part, complete). If the bucket uses
+SSE-KMS instead of SSE-S3, also allow `kms:GenerateDataKey` and `kms:Decrypt` on that key.
+
+**Cloudflare R2**: *R2 → Manage API tokens → Create API token*, permission **Object Read &
+Write**, applied to **this bucket only**, no expiry or one you will rotate. Use the token's
+*Access Key ID* and *Secret Access Key*. Do not use an *Admin* token.
+
+**Backblaze B2**: *Application Keys → Add a New Application Key*, allowed for **this bucket
+only** (and the prefix, if you set one), capabilities `listFiles`, `readFiles`, `writeFiles`,
+`deleteFiles`. The key ID is `S3_ACCESS_KEY_ID`, the application key `S3_SECRET_ACCESS_KEY`.
+
+### Cleaning up: what the app does, and what the provider must do
+
+| Leftover | Who removes it | How |
+| --- | --- | --- |
+| The file of a deleted document | The app | Removed straight away; if the store is down, a `document_deleted` outbox event retries with backoff (about 20 minutes over 8 attempts), then waits as a dead letter: `python -m app.cli outbox dead`, `outbox requeue --all` |
+| A file stored by an upload whose database write then failed | The app | Removed straight away; failing that, by the sweep |
+| Checkpoints of a finished or deleted job | The app | Removed when the job ends; failing that, by the sweep |
+| Anything else no document or unfinished job refers to | The app | The sweep: every `STORAGE_RECONCILE_HOURS` in the worker, or `python -m app.cli storage orphans [--delete]` |
+| Parts of a multipart upload cut off by a killed process | **The provider** | A lifecycle rule (below). The app cannot see these parts as objects |
+| Old versions / hidden files | **The provider** | Versioning off (AWS) or `daysFromHidingToDeleting` (B2), above |
+
+The sweep only touches keys of the two shapes this app writes (`<16 hex>/<uuid>.pdf` and
+`jobs/<uuid>/<step>.json`), only after `STORAGE_ORPHAN_GRACE_HOURS`, and stops without deleting
+if more than half of the documents' files would go, since that means `DATABASE_URL` or the bucket
+setting is wrong. `storage orphans` without `--delete` only lists.
+
+### Lifecycle rule: abort incomplete multipart uploads after one day
+Uploads above 8 MB go up in parts. If the process is killed mid-upload, the parts already sent
+stay in the bucket (and are billed) until the provider removes them.
+
+**AWS** (or any provider that accepts the S3 lifecycle API; add `--endpoint-url` for R2):
+
+```json
+{
+  "Rules": [
+    {
+      "ID": "abort-incomplete-multipart-uploads",
+      "Status": "Enabled",
+      "Filter": {},
+      "AbortIncompleteMultipartUpload": { "DaysAfterInitiation": 1 }
+    }
+  ]
+}
+```
+
+```powershell
+aws s3api put-bucket-lifecycle-configuration --bucket BUCKET --lifecycle-configuration file://lifecycle.json
+```
+
+This command needs an administrator's credentials, not the app's restricted key. It replaces the
+bucket's existing lifecycle rules, so merge them if there are others (such as noncurrent-version
+expiry).
+
+**Cloudflare R2**: *R2 → the bucket → Settings → Object lifecycle rules → Add rule*, "Abort
+incomplete multipart uploads" after 1 day. If the bucket already has such a rule with a
+longer period, shorten it.
+
+**Backblaze B2**: in the bucket's lifecycle settings use a custom rule with
+`daysFromStartingToCancelingUnfinishedLargeFiles: 1` (together with `daysFromHidingToDeleting: 1`).
+
+### Running the worker apart
+Set `WORKER_ENABLED=false` on the API and start the same image with `python -m app.worker` and the
+same settings. The commented worker at the end of `render.yaml` does this (not on Render's free
+plan). Locally, `docker compose --profile api up -d --build` starts the database, the API and a
+worker sharing one uploads volume.
+
+### Before relying on a real bucket
+The automated tests run against Moto, an S3 emulator, so they prove the app's handling, not a
+provider's behaviour. With the real bucket and the restricted key:
+1. `python -m app.cli storage check` prints `read/write: ok` and `anonymous read: private`.
+2. Upload a PDF over 8 MB (multipart) and one under; both reach "ready".
+3. Delete one; the object disappears from the bucket.
+4. `python -m app.cli storage orphans` lists nothing unexpected.
+5. Confirm the lifecycle rule (and, on B2, hidden-file deletion) shows in the provider's console.

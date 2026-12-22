@@ -5,11 +5,14 @@ import uuid
 
 from sqlalchemy.orm import Session
 
+from app.core.errors import StorageUnavailable
 from app.repositories.chunks import ChunkRepository
 from app.repositories.documents import DocumentRepository
+from app.repositories.outbox import OutboxRepository
 from app.schemas.documents import DocumentView
 from app.services.suggestions import suggest_topics
 from app.storage.ports import FileStorage
+from app.workflow.events import DOCUMENT_DELETED
 
 logger = logging.getLogger(__name__)
 
@@ -40,12 +43,31 @@ class DocumentService:
         )
 
     def delete(self, *, owner_id: str, document_id: uuid.UUID) -> None:
-        """Delete a document with its chunks, chats and file, so the PDF can be uploaded again."""
+        """Delete a document with its chunks, chats and file, so the PDF can be uploaded again.
+
+        The rows go, and a `document_deleted` event is written, in one transaction. The file is
+        then removed straight away if the store answers; either way the event's consumer
+        removes it (again, harmlessly) and keeps retrying while the store is down, so the
+        records and the file cannot stay out of step. 404 for a document already deleted."""
         storage_key = self._documents.delete(owner_id=owner_id, document_id=document_id)
-        self._session.commit()
         if storage_key is not None:
-            try:
-                self._storage.delete(storage_key)
-            except OSError:
-                # The records are already gone; a leftover file is harmless, so don't fail.
-                logger.warning("document_file_not_removed", extra={"ctx": {"key": storage_key}})
+            OutboxRepository(self._session).emit(
+                kind=DOCUMENT_DELETED,
+                aggregate_type="document",
+                aggregate_id=str(document_id),
+                payload={"storage_key": storage_key},
+            )
+        self._session.commit()
+        if storage_key is None:
+            return
+        try:
+            self._storage.delete(storage_key)
+        except (OSError, StorageUnavailable) as exc:
+            logger.warning(
+                "document_file_delete_deferred",
+                extra={"ctx": {"key": storage_key, "reason": _reason(exc)}},
+            )
+
+
+def _reason(exc: Exception) -> str:
+    return exc.reason if isinstance(exc, StorageUnavailable) else type(exc).__name__

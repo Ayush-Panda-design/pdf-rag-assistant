@@ -3,6 +3,9 @@
   outbox dead                 list dead-lettered outbox events
   outbox requeue EVENT_ID     return one dead event to delivery
   outbox requeue --all        return every dead event to delivery
+  storage check               write, read and delete a probe; check the bucket is not public
+  storage orphans             list stored objects no document or unfinished job refers to
+  storage orphans --delete    ...and delete them (add --force past the safety limit)
 
 Requeueing is safe: consumers record each event they applied and skip a repeat.
 """
@@ -13,11 +16,16 @@ import uuid
 from collections.abc import Sequence
 from typing import TextIO
 
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
 
+from app.container import build_storage
 from app.core.config import get_settings
+from app.core.errors import StorageUnavailable
 from app.db.session import create_db_engine, create_session_factory
 from app.repositories.outbox import OutboxRepository
+from app.services.storage_cleanup import StorageReconciler
+from app.storage.ports import FileStorage
+from app.storage.s3 import S3FileStorage
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -31,11 +39,30 @@ def _parser() -> argparse.ArgumentParser:
     which = requeue.add_mutually_exclusive_group(required=True)
     which.add_argument("event_id", nargs="?", type=uuid.UUID)
     which.add_argument("--all", action="store_true")
+    storage = groups.add_parser("storage", help="the file store").add_subparsers(
+        dest="command", required=True
+    )
+    storage.add_parser("check", help="check access and that the bucket is private")
+    orphans = storage.add_parser("orphans", help="find objects nothing refers to")
+    orphans.add_argument("--delete", action="store_true")
+    orphans.add_argument("--force", action="store_true", help="ignore the safety limit")
+    orphans.add_argument("--grace-hours", type=float, default=None)
     return parser
 
 
-def run(argv: Sequence[str], session: Session, out: TextIO = sys.stdout) -> int:
+def run(
+    argv: Sequence[str],
+    session: Session,
+    out: TextIO = sys.stdout,
+    *,
+    storage: FileStorage | None = None,
+    grace_hours: float = 6.0,
+) -> int:
     args = _parser().parse_args(argv)
+    if args.group == "storage":
+        if storage is None:
+            raise ValueError("storage commands need the file store")
+        return _storage(args, session, storage, out, grace_hours)
     outbox = OutboxRepository(session)
     if args.command == "dead":
         rows = outbox.dead()
@@ -53,10 +80,58 @@ def run(argv: Sequence[str], session: Session, out: TextIO = sys.stdout) -> int:
     return 0 if count or args.all else 1
 
 
+def _storage(
+    args: argparse.Namespace,
+    session: Session,
+    storage: FileStorage,
+    out: TextIO,
+    grace_hours: float,
+) -> int:
+    if args.command == "check":
+        if not isinstance(storage, S3FileStorage):
+            out.write("local storage: nothing to check\n")
+            return 0
+        try:
+            result = storage.check()
+        except StorageUnavailable as exc:
+            out.write(f"FAILED: {exc.operation}: {exc.reason}\n")
+            return 1
+        public = {True: "PUBLIC (make the bucket private)", False: "private", None: "unknown"}
+        out.write(f"read/write: {'ok' if result.read_write else 'FAILED'}\n")
+        out.write(f"anonymous read: {public[result.publicly_readable]}\n")
+        return 0 if result.ok else 1
+
+    reconciler = StorageReconciler(
+        session_factory=sessionmaker(bind=session.get_bind(), expire_on_commit=False),
+        storage=storage,
+        grace_hours=args.grace_hours if args.grace_hours is not None else grace_hours,
+    )
+    report = reconciler.run(delete=args.delete, force=args.force)
+    for key in report.orphans:
+        out.write(f"{key}\n")
+    out.write(
+        f"scanned {report.scanned}, orphans {len(report.orphans)}, within grace {report.recent}, "
+        f"not ours {report.unknown}, deleted {report.deleted}\n"
+    )
+    if report.refused:
+        out.write(
+            "REFUSED: more than half of the documents' files would go; check DATABASE_URL "
+            "and S3_BUCKET/S3_PREFIX, then use --force if it is really so\n"
+        )
+        return 1
+    return 0
+
+
 def main() -> int:
-    factory = create_session_factory(create_db_engine(get_settings().database_url))
+    settings = get_settings()
+    factory = create_session_factory(create_db_engine(settings.database_url, pool_size=1))
     with factory() as session:
-        return run(sys.argv[1:], session)
+        return run(
+            sys.argv[1:],
+            session,
+            storage=build_storage(settings),
+            grace_hours=settings.storage_orphan_grace_hours,
+        )
 
 
 if __name__ == "__main__":

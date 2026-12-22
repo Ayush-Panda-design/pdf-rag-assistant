@@ -15,6 +15,8 @@ const JANE: AuthUser = {
   has_password: true,
   has_google: false,
   is_admin: false,
+  max_upload_mb: 20,
+  max_pdf_pages: 300,
 };
 
 function renderAs(person: AuthUser | null) {
