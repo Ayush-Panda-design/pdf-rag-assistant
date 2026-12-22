@@ -28,6 +28,9 @@ DIM = 768
 def _clean_env(monkeypatch: pytest.MonkeyPatch) -> None:
     for name in list(Settings.model_fields):
         monkeypatch.delenv(name.upper(), raising=False)
+    for name in list(os.environ):
+        if name.upper().startswith(("GEMINI_API_KEY_", "GEMINI_PROJECT_")):
+            monkeypatch.delenv(name)
 
 
 def make_settings(**overrides: object) -> Settings:

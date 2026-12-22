@@ -1,11 +1,57 @@
 """Application settings: the single place configuration is read from the environment."""
 
+import re
 from functools import lru_cache
-from typing import Literal
+from typing import Any, Literal
 from urllib.parse import urlparse
 
-from pydantic import AliasChoices, Field, SecretStr, model_validator
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic import AliasChoices, BaseModel, Field, SecretStr, model_validator
+from pydantic.fields import FieldInfo
+from pydantic_settings import (
+    BaseSettings,
+    EnvSettingsSource,
+    PydanticBaseSettingsSource,
+    SettingsConfigDict,
+)
+
+_NUMBERED_KEY = re.compile(r"gemini_api_key_(\d+)", re.IGNORECASE)
+
+
+class GeminiProjectKey(BaseModel):
+    """One GEMINI_API_KEY_<n> with the Google project it belongs to, GEMINI_PROJECT_<n>."""
+
+    number: int
+    api_key: SecretStr
+    project: str | None = None
+
+
+class _NumberedGeminiKeys(PydanticBaseSettingsSource):
+    """Collects GEMINI_API_KEY_1, _2, ... which cannot be declared as fields: any number may
+    be set. The environment wins over the .env file, as for every other setting."""
+
+    def __init__(
+        self, settings_cls: type[BaseSettings], *sources: PydanticBaseSettingsSource
+    ) -> None:
+        super().__init__(settings_cls)
+        self._values: dict[str, str] = {}
+        for source in reversed(sources):
+            if isinstance(source, EnvSettingsSource):
+                self._values.update({k.lower(): v for k, v in source.env_vars.items() if v})
+
+    def get_field_value(self, field: FieldInfo, field_name: str) -> tuple[Any, str, bool]:
+        return None, field_name, False  # everything is read in __call__
+
+    def __call__(self) -> dict[str, Any]:
+        numbers = sorted(int(m[1]) for k in self._values if (m := _NUMBERED_KEY.fullmatch(k)))
+        keys = [
+            {
+                "number": n,
+                "api_key": self._values[f"gemini_api_key_{n}"],
+                "project": self._values.get(f"gemini_project_{n}"),
+            }
+            for n in numbers
+        ]
+        return {"gemini_project_keys": keys} if keys else {}
 
 
 class Settings(BaseSettings):
@@ -19,6 +65,7 @@ class Settings(BaseSettings):
         env_file_encoding="utf-8",
         env_ignore_empty=True,
         extra="ignore",
+        hide_input_in_errors=True,  # a startup error must not print the keys it was given
     )
 
     environment: Literal["development", "test", "production"] = "development"
@@ -50,6 +97,10 @@ class Settings(BaseSettings):
 
     llm_provider: Literal["gemini", "claude"] = "gemini"
     gemini_api_key: SecretStr | None = None
+    # GEMINI_API_KEY_<n> with GEMINI_PROJECT_<n>: keys of different Google projects that share
+    # the embedding work. Without them GEMINI_API_KEY does it. Chat uses GEMINI_API_KEY, or the
+    # first numbered key when that is not set.
+    gemini_project_keys: list[GeminiProjectKey] = Field(default_factory=list)
     gemini_api_base_url: str | None = None
     gemini_model: str | None = None
     anthropic_api_key: SecretStr | None = None
@@ -68,8 +119,9 @@ class Settings(BaseSettings):
     gemini_embedding_model: str | None = None
     embedding_dim: int | None = Field(default=None, gt=0)
     embedding_batch_size: int = Field(default=30, gt=0)
-    # Texts per minute sent while processing documents; 0 = no limit. Gemini counts each text as
-    # a request and the free tier allows about 100 a minute; 90 leaves room for questions.
+    # Texts per minute sent to each project while processing documents; 0 = no limit. Gemini
+    # counts each text as a request and the free tier allows about 100 a minute; 90 leaves room
+    # for questions.
     embedding_texts_per_minute: int = Field(default=90, ge=0)
     # Embedding quotas are per minute, so waits must be long enough to span a reset.
     embedding_max_retries: int = Field(default=6, ge=0)
@@ -172,6 +224,7 @@ class Settings(BaseSettings):
     @model_validator(mode="after")
     def _require_selected_providers(self) -> "Settings":
         missing: list[str] = []
+        self._check_gemini_project_keys()
         if self.llm_provider == "gemini":
             if self.gemini_api_key is None:
                 missing.append("GEMINI_API_KEY")
@@ -216,6 +269,33 @@ class Settings(BaseSettings):
         if self.cookie_samesite == "none" and not self.cookie_secure:
             raise ValueError("COOKIE_SAMESITE=none requires COOKIE_SECURE=true")
         return self
+
+    def _check_gemini_project_keys(self) -> None:
+        seen: set[str] = set()
+        for key in self.gemini_project_keys:
+            if not key.project:
+                raise ValueError(
+                    f"GEMINI_API_KEY_{key.number} needs GEMINI_PROJECT_{key.number}: the Google "
+                    "project the key belongs to. Keys of one project share its quota, so give "
+                    "them the same name."
+                )
+            if key.api_key.get_secret_value() in seen:
+                raise ValueError(f"GEMINI_API_KEY_{key.number} repeats an earlier key")
+            seen.add(key.api_key.get_secret_value())
+        if self.gemini_api_key is None and self.gemini_project_keys:
+            self.gemini_api_key = self.gemini_project_keys[0].api_key
+
+    @classmethod
+    def settings_customise_sources(
+        cls,
+        settings_cls: type[BaseSettings],
+        init_settings: PydanticBaseSettingsSource,
+        env_settings: PydanticBaseSettingsSource,
+        dotenv_settings: PydanticBaseSettingsSource,
+        file_secret_settings: PydanticBaseSettingsSource,
+    ) -> tuple[PydanticBaseSettingsSource, ...]:
+        numbered = _NumberedGeminiKeys(settings_cls, env_settings, dotenv_settings)
+        return init_settings, numbered, env_settings, dotenv_settings, file_secret_settings
 
 
 class DatabaseSettings(BaseSettings):

@@ -12,12 +12,12 @@ from app.core.breaker import CircuitBreaker
 from app.core.config import Settings
 from app.core.errors import ProviderNotConfigured, StorageUnavailable
 from app.core.logging import register_secret
-from app.core.pacing import MinutePacer
 from app.identity.google import GoogleIdTokenVerifier
 from app.llm.base import LLMClient
 from app.llm.gemini_client import GeminiLLMClient
 from app.rag.chunker import SectionChunker
 from app.rag.gemini_embedder import GeminiEmbedder
+from app.rag.gemini_keys import GeminiCredential, GeminiKeyManager
 from app.rag.pdf_loader import PyMuPdfLoader
 from app.rag.ports import Embedder
 from app.repositories.documents import DocumentRepository
@@ -140,16 +140,40 @@ def upload_limits(settings: Settings, *, admin: bool) -> UploadLimits:
     )
 
 
+def gemini_credentials(settings: Settings) -> list[GeminiCredential]:
+    """The keys that share the embedding work: the numbered ones, or else GEMINI_API_KEY."""
+    credentials = [
+        GeminiCredential(
+            name=f"GEMINI_API_KEY_{key.number}",
+            project=key.project or "",  # Settings requires it
+            api_key=key.api_key.get_secret_value(),
+        )
+        for key in settings.gemini_project_keys
+    ]
+    if not credentials and settings.gemini_api_key is not None:
+        credentials = [
+            GeminiCredential(
+                name="GEMINI_API_KEY",
+                project="default",
+                api_key=settings.gemini_api_key.get_secret_value(),
+            )
+        ]
+    for credential in credentials:
+        register_secret(credential.api_key)
+    return credentials
+
+
 def build_embedder(settings: Settings) -> Embedder:
     if settings.embedding_provider == "gemini":
-        if (
-            settings.gemini_api_key is None
-            or not settings.gemini_embedding_model
-            or settings.embedding_dim is None
-        ):
+        credentials = gemini_credentials(settings)
+        if not credentials or not settings.gemini_embedding_model or settings.embedding_dim is None:
             raise ProviderNotConfigured("Gemini embedding settings are incomplete.")
         return GeminiEmbedder(
-            api_key=settings.gemini_api_key.get_secret_value(),
+            keys=GeminiKeyManager(
+                credentials,
+                texts_per_minute=settings.embedding_texts_per_minute,
+                daily_cooldown_seconds=settings.job_quota_pause_minutes * 60,
+            ),
             model=settings.gemini_embedding_model,
             dimension=settings.embedding_dim,
             batch_size=settings.embedding_batch_size,
@@ -158,7 +182,6 @@ def build_embedder(settings: Settings) -> Embedder:
             retry_base_delay=settings.embedding_retry_base_seconds,
             retry_max_delay=settings.embedding_retry_max_seconds,
             base_url=settings.gemini_api_base_url,
-            pacer=MinutePacer(settings.embedding_texts_per_minute),
         )
     raise ProviderNotConfigured("The local embedding provider is not implemented yet.")
 
@@ -167,6 +190,7 @@ def build_llm(settings: Settings) -> LLMClient:
     if settings.llm_provider == "gemini":
         if settings.gemini_api_key is None or not settings.gemini_model:
             raise ProviderNotConfigured("Gemini LLM settings are incomplete.")
+        register_secret(settings.gemini_api_key.get_secret_value())
         return GeminiLLMClient(
             api_key=settings.gemini_api_key.get_secret_value(),
             model=settings.gemini_model,

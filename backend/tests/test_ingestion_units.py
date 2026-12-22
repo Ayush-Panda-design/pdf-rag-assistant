@@ -18,6 +18,7 @@ from app.rag.chunker import SectionChunker, is_heading
 from app.rag.cleaner import clean_pages
 from app.rag.fake_embedder import FakeEmbedder
 from app.rag.gemini_embedder import GeminiEmbedder
+from app.rag.gemini_keys import GeminiCredential, GeminiKeyManager
 from app.rag.pdf_loader import PyMuPdfLoader
 from app.rag.ports import ExtractedPage
 from app.services.upload import safe_filename
@@ -292,14 +293,19 @@ class _StubModels:
 
 def gemini(outcomes: list[object], *, batch_size: int = 2, retries: int = 2) -> GeminiEmbedder:
     embedder = GeminiEmbedder(
-        api_key=FAKE_KEY,
+        keys=GeminiKeyManager(
+            [GeminiCredential(name="GEMINI_API_KEY", project="default", api_key=FAKE_KEY)],
+            texts_per_minute=0,
+            daily_cooldown_seconds=3600,
+            sleep=lambda _: None,
+        ),
         model="test-embedding-model",
         dimension=4,
         batch_size=batch_size,
         timeout_seconds=5,
         max_retries=retries,
     )
-    embedder._client = SimpleNamespace(models=_StubModels(outcomes, 4))  # type: ignore[assignment]
+    embedder._clients = {"GEMINI_API_KEY": SimpleNamespace(models=_StubModels(outcomes, 4))}  # type: ignore[dict-item]
     return embedder
 
 
@@ -312,7 +318,7 @@ def test_gemini_embedder_batches_and_uses_document_and_query_task_types() -> Non
     embedder = gemini([None, None, None])
     assert len(embedder.embed_documents(["a", "b", "c"])) == 3  # two batches: 2 + 1
     embedder.embed_query("q")
-    stub = embedder._client.models  # type: ignore[attr-defined]
+    stub = embedder._clients["GEMINI_API_KEY"].models  # type: ignore[attr-defined]
     assert [r["n"] for r in stub.requests] == [2, 1, 1]
     assert [r["task"] for r in stub.requests] == [
         "RETRIEVAL_DOCUMENT",
@@ -336,7 +342,7 @@ def test_gemini_embedder_does_not_retry_client_errors() -> None:
     embedder = gemini([genai_errors.APIError(400, {}), None])
     with pytest.raises(ProviderError):
         embedder.embed_documents(["a"])
-    assert len(embedder._client.models.requests) == 1  # type: ignore[attr-defined]
+    assert len(embedder._clients["GEMINI_API_KEY"].models.requests) == 1  # type: ignore[attr-defined]
 
 
 def test_gemini_embedder_maps_timeouts() -> None:
@@ -349,7 +355,7 @@ def test_gemini_embedder_maps_timeouts() -> None:
 
 def test_gemini_embedder_rejects_wrong_dimension() -> None:
     embedder = gemini([None])
-    embedder._client.models.dimension = 3  # type: ignore[attr-defined]
+    embedder._clients["GEMINI_API_KEY"].models.dimension = 3  # type: ignore[attr-defined]
     with pytest.raises(ProviderError, match="unexpected shape"):
         embedder.embed_documents(["a"])
 

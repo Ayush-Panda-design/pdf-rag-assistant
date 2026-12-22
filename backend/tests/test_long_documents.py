@@ -16,7 +16,8 @@ from app.core.pacing import MinutePacer
 from app.core.provider_errors import translate_provider_error
 from app.core.retry import retry_call
 from app.rag.fake_embedder import FakeEmbedder
-from app.rag.gemini_embedder import _limit_reset
+from app.rag.gemini_embedder import _wait_for
+from app.rag.gemini_keys import limit_reset
 from app.services.storage_cleanup import _CHECKPOINT_KEY
 from app.workflow.steps import embed_part, output_key
 from tests.conftest import DIM
@@ -92,12 +93,11 @@ def test_a_minute_limit_waits_as_long_as_google_asks() -> None:
             raise outcome
         return outcome
 
-    retry_call(
-        call, retries=6, is_retryable=lambda _: True, wait_for=_limit_reset, sleep=waits.append
-    )
-    assert waits == [38.5, 61.0]  # without a hint, long enough to reach the next minute
-    assert _limit_reset(ProviderBusy(retry_after=9000)) == 120.0
-    assert _limit_reset(ProviderQuotaExhausted()) is None
+    retry_call(call, retries=6, is_retryable=lambda _: True, wait_for=_wait_for, sleep=waits.append)
+    assert waits == [0.0, 61.0]  # its own quota: the key manager waits; else a whole minute
+    assert limit_reset(busy) == 38.5
+    assert limit_reset(ProviderBusy(retry_after=9000)) == 120.0
+    assert _wait_for(ProviderQuotaExhausted()) is None
 
 
 def test_a_daily_limit_is_told_apart_from_a_minute_limit() -> None:

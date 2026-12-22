@@ -140,6 +140,16 @@ sequenceDiagram
   up on; one with no progress for `JOB_QUOTA_GIVE_UP_DAYS` fails. The document's `progress` shows
   the percentage and whether it is paused. Resuming after a restart needs storage that outlives
   the process, so not a host's temporary disk.
+- **Several Google projects can share the embedding work** (`rag/gemini_keys.py`), with numbered
+  keys and the project each belongs to. `GeminiKeyManager` takes turns between projects and keeps
+  pace, cooldowns and counts per project, since Google's quotas belong to the project, not the key.
+  A 429 moves on to another project only if it names a project quota; otherwise Google may be
+  short of capacity, so it waits. A refused key (401, 403, or Gemini's 400 "API key not valid")
+  is set aside for ten minutes and logged as an error; any other 400 fails at once; 5xx and timeouts
+  retry with backoff. Only when no project is left does the document pause. This state is in
+  memory: each process has its own, and after a restart Google's answers rebuild it. Logs:
+  `embedding_request`, `embedding_request_failed`, `embedding_project_cooldown`,
+  `embedding_key_rejected`, `ingestion_progress`.
 - **Embedding model is recorded** on each document. A question against a document embedded with a
   different model or size is refused (`409 EMBEDDING_MISMATCH`), because vectors from different
   models cannot be compared.
