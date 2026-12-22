@@ -369,22 +369,30 @@ def test_a_single_key_works_as_before() -> None:
     assert credential.name == "GEMINI_API_KEY"
 
 
-@pytest.mark.parametrize(
-    ("lines", "message"),
-    [
-        (
-            "GEMINI_API_KEY_1=secret-one\nGEMINI_PROJECT_1=a\n"
-            "GEMINI_API_KEY_2=secret-one\nGEMINI_PROJECT_2=b\n",
-            "GEMINI_API_KEY_2 repeats",
-        ),
-    ],
-)
-def test_a_repeated_key_is_refused_and_errors_never_show_keys(
-    tmp_path: Path, lines: str, message: str
+def test_a_key_pasted_into_two_slots_is_used_once_with_a_warning(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
+    slots = ["key-one", "key-two", "key-one", " key-two ", "   ", "key-six"]
+    lines = [f'GEMINI_API_KEY_{n}="{key}"\n' for n, key in enumerate(slots, start=1)]
+    settings = settings_from(tmp_path, BASE_ENV + "".join(lines))
+    used = {c.name: c.api_key for c in gemini_credentials(settings)}
+    assert used == {
+        "GEMINI_API_KEY_1": "key-one",
+        "GEMINI_API_KEY_2": "key-two",
+        "GEMINI_API_KEY_6": "key-six",
+    }
+    warnings = [r.ctx for r in caplog.records if r.getMessage() == "gemini_key_repeated"]  # type: ignore[attr-defined]
+    assert warnings == [
+        {"ignored": "GEMINI_API_KEY_3", "same_as": "GEMINI_API_KEY_1"},
+        {"ignored": "GEMINI_API_KEY_4", "same_as": "GEMINI_API_KEY_2"},
+    ]
+    assert isinstance(build_embedder(settings), GeminiEmbedder)  # the app starts
+
+
+def test_startup_errors_never_show_keys(tmp_path: Path) -> None:
     with pytest.raises(ValidationError) as caught:
-        settings_from(tmp_path, BASE_ENV + lines)
-    assert message in str(caught.value) and "secret-one" not in str(caught.value)
+        settings_from(tmp_path, "GEMINI_API_KEY_1=secret-one\nGEMINI_API_KEY=secret-two\n")
+    assert "secret-" not in str(caught.value)
 
 
 def test_logs_name_the_project_and_never_the_key(

@@ -37,7 +37,9 @@ class _NumberedGeminiKeys(PydanticBaseSettingsSource):
         self._values: dict[str, str] = {}
         for source in reversed(sources):
             if isinstance(source, EnvSettingsSource):
-                self._values.update({k.lower(): v for k, v in source.env_vars.items() if v})
+                self._values.update(
+                    {k.lower(): v.strip() for k, v in source.env_vars.items() if v and v.strip()}
+                )
 
     def get_field_value(self, field: FieldInfo, field_name: str) -> tuple[Any, str, bool]:
         return None, field_name, False  # everything is read in __call__
@@ -226,7 +228,8 @@ class Settings(BaseSettings):
     @model_validator(mode="after")
     def _require_selected_providers(self) -> "Settings":
         missing: list[str] = []
-        self._check_gemini_project_keys()
+        if self.gemini_api_key is None and self.gemini_project_keys:
+            self.gemini_api_key = self.gemini_project_keys[0].api_key
         if self.llm_provider == "gemini":
             if self.gemini_api_key is None:
                 missing.append("GEMINI_API_KEY")
@@ -271,15 +274,6 @@ class Settings(BaseSettings):
         if self.cookie_samesite == "none" and not self.cookie_secure:
             raise ValueError("COOKIE_SAMESITE=none requires COOKIE_SECURE=true")
         return self
-
-    def _check_gemini_project_keys(self) -> None:
-        seen: set[str] = set()
-        for key in self.gemini_project_keys:
-            if key.api_key.get_secret_value() in seen:
-                raise ValueError(f"GEMINI_API_KEY_{key.number} repeats an earlier key")
-            seen.add(key.api_key.get_secret_value())
-        if self.gemini_api_key is None and self.gemini_project_keys:
-            self.gemini_api_key = self.gemini_project_keys[0].api_key
 
     @classmethod
     def settings_customise_sources(
