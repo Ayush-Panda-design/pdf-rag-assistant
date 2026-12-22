@@ -25,13 +25,13 @@ class MinutePacer:
         self._spent: deque[tuple[float, int]] = deque()
 
     def acquire(self, units: int) -> None:
-        if self._limit <= 0:
-            return
-        while (wait := self._try(units)) > 0:
+        while (wait := self.try_acquire(units)) > 0:
             self._sleep(wait)
 
-    def _try(self, units: int) -> float:
+    def try_acquire(self, units: int) -> float:
         """Spend the units and return 0, or return how long to wait before asking again."""
+        if self._limit <= 0:
+            return 0.0
         with self._lock:
             now = self._clock()
             while self._spent and now - self._spent[0][0] >= _WINDOW_SECONDS:

@@ -109,9 +109,13 @@ class ProviderBusy(AppError):
         *,
         reason: str | None = None,
         retry_after: float | None = None,
+        project_quota: bool = False,
     ) -> None:
         super().__init__(message, reason=reason)
         self.retry_after = retry_after  # seconds the provider asked to wait, if it said
+        # The provider named a quota of the calling project, so another project is not affected.
+        # False for anything else, such as a provider that is overloaded for everyone.
+        self.project_quota = project_quota
 
 
 class ProviderUnavailable(ProviderBusy):
@@ -127,6 +131,16 @@ class ProviderQuotaExhausted(AppError):
     status_code = 503
     code = "LLM_QUOTA_EXHAUSTED"
     message = "The AI provider's usage limit has been reached. Try again later."
+
+    def __init__(
+        self,
+        message: str | None = None,
+        *,
+        reason: str | None = None,
+        project_quota: bool = False,
+    ) -> None:
+        super().__init__(message, reason=reason)
+        self.project_quota = project_quota
 
 
 class ProviderTimeout(AppError):

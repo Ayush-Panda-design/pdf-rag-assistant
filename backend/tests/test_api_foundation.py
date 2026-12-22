@@ -82,7 +82,8 @@ def test_a_provider_error_logs_its_reason_under_the_request_id(
     assert response.status_code == 502
     body = response.json()["error"]
     assert body["code"] == "PROVIDER_ERROR"
-    assert "403" not in response.text  # the reason stays in the logs
+    # The reason stays in the logs. (Not "403": the random request id can contain those digits.)
+    assert "PERMISSION_DENIED" not in response.text and "HTTP" not in response.text
 
     lines = [
         json.loads(line) for line in capsys.readouterr().out.splitlines() if line.startswith("{")

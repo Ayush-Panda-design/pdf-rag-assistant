@@ -29,6 +29,7 @@ services:
       - { key: UPLOAD_DIR, value: /tmp/uploads }
       - { key: DATABASE_URL, sync: false }     # Neon, starting postgresql+psycopg://
       - { key: GEMINI_API_KEY, sync: false }   # your own key
+      # Optional, more projects for embeddings: GEMINI_API_KEY_1, _2, ... (DEPLOY.md)
       - { key: CORS_ORIGINS, sync: false }     # https://<your-project>.vercel.app
       - { key: ADMIN_EMAILS, sync: false }     # comma-separated admin emails (see DEPLOY.md)
       - { key: GOOGLE_CLIENT_ID, sync: false } # optional; empty = no Google button

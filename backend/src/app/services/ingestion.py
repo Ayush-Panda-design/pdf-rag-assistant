@@ -281,6 +281,17 @@ class IngestionProcessor:
                         job.job_id, attempt=job.attempts, done=len(vectors), total=len(texts)
                     )
                     session.commit()
+                logger.info(
+                    "ingestion_progress",
+                    extra={
+                        "ctx": {
+                            "job_id": job.job_id,
+                            "chunks_done": len(vectors),
+                            "chunks_total": len(texts),
+                            "percent": len(vectors) * 100 // len(texts),
+                        }
+                    },
+                )
         return vectors
 
     def _tries(self, job: Job) -> int:
