@@ -322,8 +322,11 @@ describe("when something goes wrong", () => {
     renderWithClient(<App />);
     await ask(userEvent.setup(), "Hello");
 
-    expect(await screen.findByRole("alert")).toHaveTextContent("Couldn't reach the server");
-    expect(chatCalls).toBe(1);
+    // One resend with the same Idempotency-Key, a second later, before giving up.
+    expect(await screen.findByRole("alert", {}, { timeout: 3000 })).toHaveTextContent(
+      "Couldn't reach the server",
+    );
+    expect(chatCalls).toBe(2);
   });
 });
 

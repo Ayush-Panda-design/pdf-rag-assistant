@@ -1,7 +1,7 @@
 from datetime import datetime
 from typing import Any
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 
 
 class AdminUserView(BaseModel):
@@ -59,12 +59,21 @@ class AdminDocumentText(BaseModel):
     chunks: list[AdminChunkView]
 
 
+class AdminCitationView(BaseModel):
+    """The part of a saved citation the admin screen shows. Saved citations may carry more."""
+
+    model_config = ConfigDict(extra="allow")
+
+    page_start: int
+    page_end: int
+
+
 class AdminMessageView(BaseModel):
     id: str
     role: str
     kind: str | None
     content: str
-    citations: list[Any] | None
+    citations: list[AdminCitationView] | None
     payload: dict[str, Any] | None
     created_at: datetime
 

@@ -77,6 +77,13 @@ class ProviderBusy(AppError):
     message = "The AI provider is busy. Please retry shortly."
 
 
+class ProviderUnavailable(ProviderBusy):
+    """The circuit breaker is open: recent calls kept failing, so new ones fail fast for a while
+    instead of each waiting for its own timeout. Shown like ProviderBusy."""
+
+    message = "The AI provider is not responding. Please retry in a minute."
+
+
 class ProviderQuotaExhausted(AppError):
     """A usage cap that retrying will not fix (for example a free tier's daily request limit)."""
 
@@ -166,3 +173,23 @@ class LimitReached(AppError):
     status_code = 403
     code = "LIMIT_REACHED"
     message = "You have reached the limit for your account."
+
+
+class RequestInProgress(AppError):
+    """A repeat of a request (same Idempotency-Key) that is still running."""
+
+    status_code = 409
+    code = "REQUEST_IN_PROGRESS"
+    message = "This request is still being processed. Please wait a moment."
+
+    def __init__(self, message: str | None = None, *, retry_after_seconds: int = 2) -> None:
+        super().__init__(message)
+        self.retry_after_seconds = max(1, retry_after_seconds)
+
+
+class IdempotencyKeyReused(AppError):
+    """An Idempotency-Key sent again with a different request body."""
+
+    status_code = 422
+    code = "IDEMPOTENCY_KEY_REUSED"
+    message = "This request key was already used for a different request."

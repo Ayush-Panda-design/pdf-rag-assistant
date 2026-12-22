@@ -15,10 +15,21 @@ ALLOWED: dict[str, set[str]] = {
     "rag": {"core"},
     "storage": {"core"},
     "jobs": {"core"},
+    "workflow": {"core"},
     "identity": {"core", "services"},
-    "repositories": {"core", "db", "rag", "jobs"},
+    "repositories": {"core", "db", "rag", "jobs", "workflow"},
     "schemas": {"core"},
-    "services": {"core", "llm", "rag", "storage", "jobs", "repositories", "prompt", "schemas"},
+    "services": {
+        "core",
+        "llm",
+        "rag",
+        "storage",
+        "jobs",
+        "workflow",
+        "repositories",
+        "prompt",
+        "schemas",
+    },
     "api": {"core", "services", "schemas"},
 }
 

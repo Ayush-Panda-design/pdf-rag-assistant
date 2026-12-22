@@ -7,6 +7,7 @@ from pathlib import Path
 
 from sqlalchemy.orm import Session, sessionmaker
 
+from app.core.breaker import CircuitBreaker
 from app.core.config import Settings
 from app.core.errors import ProviderNotConfigured
 from app.identity.google import GoogleIdTokenVerifier
@@ -24,9 +25,11 @@ from app.services.auth import AuthPolicy, AuthService, GoogleVerifier
 from app.services.chat import ChatService
 from app.services.documents import DocumentService
 from app.services.grounding import ContextProvider
+from app.services.idempotency import IdempotencyService
 from app.services.ingestion import IngestionProcessor
 from app.services.intent import IntentClassifier
 from app.services.letters import LetterResponder
+from app.services.outbox_relay import OutboxRelay
 from app.services.qa import QAResponder
 from app.services.search import SearchService
 from app.services.smalltalk import SmallTalkResponder
@@ -68,6 +71,10 @@ def build_llm(settings: Settings) -> LLMClient:
             timeout_seconds=settings.llm_timeout_seconds,
             max_retries=settings.llm_max_retries,
             base_url=settings.gemini_api_base_url,
+            breaker=CircuitBreaker(
+                failure_threshold=settings.llm_breaker_failures,
+                reset_seconds=settings.llm_breaker_reset_seconds,
+            ),
         )
     raise ProviderNotConfigured("The Claude provider is not implemented yet.")
 
@@ -110,6 +117,11 @@ class Container:
             poll_seconds=settings.worker_poll_seconds,
             stale_seconds=settings.job_stale_seconds,
             max_attempts=settings.job_max_attempts,
+            # No consumers yet: the corpus (cache invalidation, impact analysis) adds the first.
+            relay=OutboxRelay(
+                session_factory=session_factory, max_attempts=settings.outbox_max_attempts
+            ),
+            outbox_retention_days=settings.outbox_retention_days,
         )
 
     def upload_service(self, session: Session) -> UploadService:
@@ -148,6 +160,13 @@ class Container:
                 uploads_per_day=s.limit_uploads_per_day,
                 max_documents=s.limit_max_documents,
             ),
+        )
+
+    def idempotency_service(self, session: Session) -> IdempotencyService:
+        return IdempotencyService(
+            session,
+            lease_seconds=self._settings.idempotency_lease_seconds,
+            ttl_hours=self._settings.idempotency_ttl_hours,
         )
 
     def document_service(self, session: Session) -> DocumentService:

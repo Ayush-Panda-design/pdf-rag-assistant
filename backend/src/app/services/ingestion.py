@@ -1,8 +1,17 @@
-"""Turns a stored PDF into embedded chunks. Safe to re-run: chunk replacement is idempotent."""
+"""Turns a stored PDF into embedded chunks.
 
+The work runs as checkpointed steps (extract, chunk, embed): a job retried after a provider
+failure, or resumed after a crash, reuses the output of every step that finished. The final
+transaction stores the chunks, marks the document ready and emits a `document_ready` event
+together. Safe to re-run: chunk replacement is idempotent.
+"""
+
+import json
 import logging
 import uuid
 from collections.abc import Callable
+from contextlib import AbstractContextManager
+from dataclasses import asdict
 from pathlib import Path
 
 from sqlalchemy.orm import Session
@@ -18,15 +27,50 @@ from app.core.errors import (
 from app.core.timing import StageTimer
 from app.jobs.ports import Job
 from app.rag.cleaner import clean_pages
-from app.rag.ports import Chunker, Embedder, PdfLoader
+from app.rag.ports import Chunk, Chunker, Embedder, ExtractedPage, PdfLoader
 from app.repositories.chunks import ChunkRepository
 from app.repositories.documents import DocumentRepository
 from app.repositories.jobs import PostgresJobQueue
+from app.repositories.outbox import OutboxRepository
+from app.services.steps import StepRunner
 from app.storage.ports import FileStorage
+from app.workflow import steps
+from app.workflow.events import DOCUMENT_READY
 
 logger = logging.getLogger("app.ingestion")
 
 _TRANSIENT = (ProviderBusy, ProviderTimeout, ProviderError)
+
+# Stage names in jobs.timings, kept from before the steps were checkpointed.
+_TIMING = {steps.EXTRACT: "extraction", steps.CHUNK: "chunking", steps.EMBED: "embedding"}
+
+
+def _dump(value: object) -> bytes:
+    return json.dumps(value, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+
+
+def _encode_pages(pages: list[ExtractedPage]) -> bytes:
+    return _dump([asdict(p) for p in pages])
+
+
+def _decode_pages(data: bytes) -> list[ExtractedPage]:
+    return [ExtractedPage(**p) for p in json.loads(data)]
+
+
+def _encode_chunks(chunks: list[Chunk]) -> bytes:
+    return _dump([asdict(c) for c in chunks])
+
+
+def _decode_chunks(data: bytes) -> list[Chunk]:
+    return [Chunk(**c) for c in json.loads(data)]
+
+
+def _encode_vectors(vectors: list[list[float]]) -> bytes:
+    return _dump(vectors)
+
+
+def _decode_vectors(data: bytes) -> list[list[float]]:
+    return [[float(x) for x in v] for v in json.loads(data)]
 
 
 class IngestionProcessor:
@@ -71,15 +115,38 @@ class IngestionProcessor:
             storage_key, title = document.storage_key, Path(document.filename).stem
         if storage_key is None:
             raise NoExtractableText("The document has no stored file.")
+        pdf_path = self._storage.local_path(storage_key)
 
-        with timer.stage("extraction"):
-            pages = clean_pages(self._loader.load(self._storage.local_path(storage_key)))
-        with timer.stage("chunking"):
-            chunks = self._chunker.chunk(pages, title=title)
+        runner = StepRunner(
+            session_factory=self._session_factory, storage=self._storage, job_id=job.job_id
+        )
+
+        def timing(step: str) -> AbstractContextManager[None]:
+            return timer.stage(_TIMING[step])
+
+        pages = runner.run(
+            steps.EXTRACT,
+            lambda: clean_pages(self._loader.load(pdf_path)),
+            encode=_encode_pages,
+            decode=_decode_pages,
+            timing=timing,
+        )
+        chunks = runner.run(
+            steps.CHUNK,
+            lambda: self._chunker.chunk(pages, title=title),
+            encode=_encode_chunks,
+            decode=_decode_chunks,
+            timing=timing,
+        )
         if not chunks:
             raise NoExtractableText()
-        with timer.stage("embedding"):
-            vectors = self._embedder.embed_documents([c.indexed_text for c in chunks])
+        vectors = runner.run(
+            steps.EMBED,
+            lambda: self._embedder.embed_documents([c.indexed_text for c in chunks]),
+            encode=_encode_vectors,
+            decode=_decode_vectors,
+            timing=timing,
+        )
 
         with self._session_factory() as session:
             with timer.stage("db_insert"):
@@ -96,8 +163,15 @@ class IngestionProcessor:
                     embedding_model=self._embedder.model_name,
                     embedding_dim=self._embedder.dimension,
                 )
+            OutboxRepository(session).emit(
+                kind=DOCUMENT_READY,
+                aggregate_type="document",
+                aggregate_id=job.document_id,
+                payload={"owner_id": job.owner_id, "chunks": len(chunks)},
+            )
             PostgresJobQueue(session).mark_done(job.job_id, timings=timer.timings_ms)
             session.commit()
+        runner.discard_outputs()
         logger.info(
             "ingestion_done",
             extra={
@@ -105,6 +179,7 @@ class IngestionProcessor:
                     "job_id": job.job_id,
                     "document_id": job.document_id,
                     "chunks": len(chunks),
+                    "resumed_steps": runner.skipped,
                     "timings_ms": timer.timings_ms,
                 }
             },
@@ -126,4 +201,8 @@ class IngestionProcessor:
             except NotFoundError:
                 pass  # the user deleted the document while it was being processed
             session.commit()
+        # A failed job is final (a new upload makes a new job), so its checkpoints are not needed.
+        StepRunner(
+            session_factory=self._session_factory, storage=self._storage, job_id=job.job_id
+        ).discard_outputs()
         logger.error("ingestion_failed", extra={"ctx": {"job_id": job.job_id, "error": error}})

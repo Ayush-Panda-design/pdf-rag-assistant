@@ -42,7 +42,8 @@ flowchart LR
 
 ```
 backend/src/app/
-  core/          settings, errors, logging, request context, retry      imports nothing else
+  core/          settings, errors, logging, request context, retry,     imports nothing else
+                 circuit breaker
   prompt.py      every prompt and fixed user-facing text                imports nothing else
   db/            engine, session factory, table definitions             -> core
   llm/           LLMClient interface, Gemini client, test fake          -> core
@@ -50,14 +51,18 @@ backend/src/app/
                  letter checks (all pure logic and interfaces)
   storage/       FileStorage interface, local-disk implementation       -> core
   jobs/          JobQueue interface                                     -> core
-  repositories/  all database access, always filtered by owner          -> core, db, rag, jobs
+  workflow/      outbox event contract, job step definitions            -> core
+  repositories/  all database access, always filtered by owner          -> core, db, rag, jobs,
+                                                                           workflow
   identity/      Google ID-token verification                           -> core, services
   schemas/       request and response models                            -> core
   services/      use cases: ingestion, search, Q&A, letters, chat,      -> core, llm, rag, storage,
-                 auth, usage limits, document management                   jobs, repositories, prompt, schemas
+                 auth, usage limits, document management, outbox           jobs, workflow, repositories,
+                 relay, idempotent requests                                 prompt, schemas
   api/           routes, middleware, error envelope                     -> core, services, schemas
   container.py   builds the real objects from settings (composition root)
   main.py        creates the app, starts the worker
+  cli.py         management commands (outbox dead letters)
 ```
 
 Routes call services, services call repositories and interfaces, and nothing points the other way.
@@ -104,6 +109,11 @@ sequenceDiagram
   run without taking the same job. A job that fails for a temporary reason (the provider is busy) is
   returned to the queue up to three attempts. A job left "running" by a crashed worker is
   recovered. Processing is safe to repeat, because chunk replacement is idempotent.
+- **Checkpointed steps.** Extracting, chunking and embedding each save their output
+  (`job_steps`, files under `jobs/<job id>/`), so a retried or recovered job resumes at the step
+  that failed instead of starting over; the checkpoints are deleted when the job ends. Storing the
+  chunks, marking the document ready and writing a `document_ready` event to the outbox happen in
+  one transaction.
 - **Embedding model is recorded** on each document. A question against a document embedded with a
   different model or size is refused (`409 EMBEDDING_MISMATCH`), because vectors from different
   models cannot be compared.
@@ -176,10 +186,13 @@ Every turn stores the model, the prompt version, token counts and timings per st
 | `conversations`, `messages` | saved chats; each message keeps its full reply as JSON so a chat reopens exactly as it was |
 | `rate_events` | one row per limited action, used for sliding-window limits |
 | `admin_audit` | one row each time an administrator opens a user's data |
+| `job_steps` | one row per finished or failed step of a job, with where its output is saved |
+| `outbox`, `outbox_consumed` | events written in the same transaction as the change they report, and each consumer's record of the events it applied |
+| `idempotency_keys` | the first result of a chat POST sent with an `Idempotency-Key`, returned for repeats for 24 hours |
 | `generations` | one row per model call: model, prompt version, hashes of the prompt and schema, chunks retrieved, output, tokens, latency; deleted with its conversation |
 | `prompt_registry` | every prompt version, prompt hash and schema hash combination ever sent |
 
-Schema changes go through Alembic migrations (five so far). Every table that holds user content has
+Schema changes go through Alembic migrations (six so far). Every table that holds user content has
 an `owner_id`, and every repository method takes it, so a query cannot be written without it.
 
 ## 7. Frontend
@@ -237,7 +250,15 @@ React 19 and TypeScript (strict), built with Vite, data fetching and caching wit
 - **Logs.** Structured JSON, with a request id on every line, returned to the client as
   `X-Request-ID` and shown with errors so a support report can be traced.
 - **Errors.** One error envelope with stable codes. Provider problems (busy, timeout, bad key) are
-  separate codes with retry hints, and temporary ones are retried with backoff.
+  separate codes with retry hints, and temporary ones are retried with backoff. After five
+  failed model calls in a row a circuit breaker fails new calls at once for 30 seconds, then lets
+  one trial through, so an outage does not make every request wait out its own timeout.
+- **Repeated requests.** The frontend sends an `Idempotency-Key` with each chat message and
+  resends it with the same key if the connection drops; the server answers a repeat with the first
+  reply (no second model call or charge), or `409` with `Retry-After` while the first is running.
+- **Outbox.** Events are delivered at least once by a relay in the worker; each consumer records
+  the events it applied, so a redelivery does nothing. Dead letters are listed and requeued with
+  `python -m app.cli outbox dead` and `outbox requeue`.
 - **Per-stage timings** are logged for ingestion and for every chat turn.
 - **CI.** On every pull request: lint, format check, type check and the full backend test suite against
   a real Postgres with pgvector; then the frontend type check, tests and production build.
@@ -249,6 +270,8 @@ React 19 and TypeScript (strict), built with Vite, data fetching and caching wit
 - Backend tests run against a real Postgres, with the AI provider replaced by a fake, so the
   pipeline is tested end to end without network calls or cost.
 - Architecture tests enforce the layer rules and the no-hardcoding rule.
+- The frontend's API types are generated from the backend's schemas
+  (`backend/scripts/generate_api_types.py`); a test fails if they are out of date.
 - An evaluation set (`backend/eval/`) measures retrieval quality and message routing against the live
   model on demand.
 - Frontend tests use a fake backend and cover upload, chat, sign-in, limits and error states.

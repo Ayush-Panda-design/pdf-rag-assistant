@@ -1,5 +1,6 @@
 import uuid
 from datetime import datetime
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict
 
@@ -9,7 +10,7 @@ class DocumentView(BaseModel):
 
     id: uuid.UUID
     filename: str
-    status: str
+    status: Literal["processing", "ready", "failed"]
     error: str | None
     page_count: int | None
     created_at: datetime

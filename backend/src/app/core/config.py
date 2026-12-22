@@ -56,6 +56,10 @@ class Settings(BaseSettings):
     claude_model: str | None = None
     llm_timeout_seconds: float = Field(default=60, gt=0)
     llm_max_retries: int = Field(default=2, ge=0)
+    # Consecutive failed model calls (after retries) that open the circuit breaker, and how long
+    # it stays open before one trial call is let through.
+    llm_breaker_failures: int = Field(default=5, gt=0)
+    llm_breaker_reset_seconds: float = Field(default=30.0, gt=0)
     llm_temperature_qa: float = Field(default=0.0, ge=0, le=2)
     llm_temperature_letter: float = Field(default=0.2, ge=0, le=2)
 
@@ -85,6 +89,14 @@ class Settings(BaseSettings):
     worker_poll_seconds: float = Field(default=2.0, gt=0)
     job_max_attempts: int = Field(default=3, gt=0)
     job_stale_seconds: int = Field(default=300, gt=0)
+    # Outbox delivery: attempts before an event is dead-lettered, and how long delivered events
+    # and the consumers' dedup records are kept.
+    outbox_max_attempts: int = Field(default=8, gt=0)
+    outbox_retention_days: int = Field(default=7, gt=0)
+    # Repeated POSTs with the same Idempotency-Key: how long the first result is kept, and how
+    # long a request may run before a retry may take it over.
+    idempotency_ttl_hours: int = Field(default=24, gt=0)
+    idempotency_lease_seconds: int = Field(default=120, gt=0)
 
     @property
     def cors_origin_list(self) -> list[str]:
