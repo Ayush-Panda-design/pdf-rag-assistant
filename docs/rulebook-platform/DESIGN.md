@@ -6,7 +6,8 @@ alternatives for each technique named here. Revised again after a consistency re
 bitemporal constraints and corrections (4.4), assertion states and litigation status (4.8),
 at-least-once outbox and idempotency (4.10a), database role split and RLS (4.3a), authority
 attributes without computed precedence (4.7), classification-aware provider routing (4.12),
-migration chain and test layers (5, 4.15); Odia drafting (4.9a, PR 10a).
+migration chain and test layers (5, 4.15); Odia drafting (4.9a, PR 10a); module boundaries and
+coupling (4.2a).
 Scope: how to turn Evidrion (the current single-user PDF RAG app) into a platform where
 administrators maintain one governed body of government rules, and officers use it to analyse
 their own cases and draft official replies.
@@ -380,6 +381,69 @@ backend/src/app/
 
 `tests/test_architecture.py` gets the new packages in `ALLOWED`, same direction rules.
 
+### 4.2a Module boundaries and coupling
+
+The platform stays **one application and one Postgres database** (a modular monolith), not a
+set of services. That is a deliberate tight coupling: publishing a version, its snapshot and its
+outbox event, or confirming an event and bumping the case revision, must each be one transaction,
+which only one database gives. Splitting services would replace those transactions with
+distributed coordination for no gain at this scale (4.14). Coupling is therefore controlled
+*inside* the application, by four rules.
+
+**1. Modules own their tables and expose a small read interface.**
+
+| Module | Owns | Others may use only |
+| --- | --- | --- |
+| `corpus/` | collections, instruments, versions, provisions, links, amendments, conditions, judicial status, corpus chunks, snapshots | `CorpusReader`: provision by `provision_uri` as on a date and snapshot; provisions linked to one; applicability conditions of one; search through `Retriever` |
+| `cases/` | cases, parties, proceedings, events, proceeding status, case documents, case chunks | `CaseTimeline`: confirmed events and statuses at a case revision, with their assertion state; questions such as "appeal confirmed pending?", "interim relief known?" |
+| `drafting/` | templates, glossary, drafts, draft versions, approvals | `DraftReader` for review and export |
+| `workflow/` | transition tables, job steps, outbox, idempotency keys | `transition()`, `emit()`, `claim_job()` |
+| `llm/` | provider endpoints, usage metering | `LLMClient`, `Embedder` |
+
+Drafting validators ask `CaseTimeline`, never `case_events` directly; analysis asks
+`CorpusReader`, never `provisions` directly. A module can then change its own tables (for
+example the bitemporal layout of `case_events`) without editing another module. The interfaces
+are plain Python protocols with dataclass results, like `Retriever` and `LLMClient` today.
+`tests/test_architecture.py` gains a rule: a module's repositories may be imported only by that
+module's services; other modules import its reader protocol.
+
+**2. Cross-module references use stable identifiers, never derived row ids.** Chunks are
+derived data: they are rebuilt whenever text is re-chunked or re-embedded (4.5), so a chunk id is
+not a durable reference. Anything stored for audit or replay refers to what does not change:
+
+| Reference to | Stored as | Not as |
+| --- | --- | --- |
+| A rule or proviso | `provision_uri` + `version_id` + character offsets of the quoted span in the provision text | `corpus_chunks.id` |
+| A passage of a case document | `case_document_id` + page + character offsets in the DocTree page text | `case_chunks.id` |
+| A case fact | `event_key` / `proceeding_id` + case revision | `case_events.id` (changes on correction) |
+| What a call read | snapshot seq + case revision + the stable references above | a list of chunk ids alone |
+
+`claim_evidence`, `generations` and `draft_versions` follow this. Chunk ids may be stored as well,
+as a convenience for the current index, but nothing relies on them surviving. (PR A records
+chunk ids for the existing personal-upload mode, where chunks are never rebuilt; corpus and case
+records add the stable references.)
+
+**3. Side effects across modules go through the outbox.** A module that changes state and needs
+others to react (publish → cache invalidation and impact analysis; approval → notification and
+audit export) writes an outbox event in its own transaction. It never calls the other module's
+service. Consumers are idempotent (4.10a). Synchronous calls between modules are reads only.
+
+**4. The API contract is generated, not copied.** Today `frontend/src/api/types.ts` repeats the
+Pydantic schemas by hand, so every API change must be made twice and drift is caught only by a
+failing screen. From PR B the TypeScript types are generated from the FastAPI OpenAPI schema by
+`backend/scripts/generate_api_types.py` (a short script rather than `openapi-typescript`, whose
+TypeScript 5 peer dependency conflicts with the project's TypeScript 7), committed as
+`frontend/src/api/schema.gen.ts`, and a backend test fails if regenerating them changes the file.
+
+**Coupling that is accepted and why.**
+
+- One database and shared migrations: needed for the transactions above.
+- `prompt.py` holds all prompts: it imports nothing from the app, so it is a leaf, and keeping
+  prompts together makes versioning and review simpler.
+- `ChatService` coordinates routing, responders and persistence. It may coordinate, but new
+  behaviour (cases, analysis, drafting) goes into its own services that it calls, so it does not
+  grow into the owner of every flow.
+
 ### 4.3 Identity, tenancy and permissions
 
 Tables: `organisations` (a department or a body), `org_units` (section, cell), `memberships`
@@ -612,14 +676,14 @@ paragraph references in the verification clause (computed, not typed).
 | `drafts` | id, case_id, template_id, language (`en`, `or`), paired_draft_id (the other language of a bilingual pair), state (`draft`, `submitted`, `returned`, `approved`, `exported`), risk_tier, current_version | |
 | `draft_versions` | draft_id, n, segments JSONB (tag, text, citations), validator_results JSONB, verifier_results JSONB, created_by (user or `system`), generation_id | |
 | `claims` | id, generation_id or draft_version_id, n, text, tag, risk (`high` for rules, figures, dates) | |
-| `claim_evidence` | claim_id, chunk_id, version_id, span offsets, support (`cited_only`, `states`, `partly`, `not_stated`, `contradicts`), checked_by (`code`, `verifier`, `reviewer`) | The evidence-claim graph: many-to-many, highlights the exact words relied on |
+| `claim_evidence` | claim_id, source reference (`provision_uri` + version_id, or case_document_id + page; 4.2a), span offsets in that source's text, chunk_id (convenience only), support (`cited_only`, `states`, `partly`, `not_stated`, `contradicts`), checked_by (`code`, `verifier`, `reviewer`) | The evidence-claim graph: many-to-many, highlights the exact words relied on |
 | `approvals` | draft_version_id, step (per risk tier), action, by, at, comment | |
 
 **Cross-cutting**
 
 | Table | Key columns | Notes |
 | --- | --- | --- |
-| `generations` | id, case_id (nullable), message_id (nullable), kind, endpoint, data_class, model (pinned id), params, prompt_version, prompt_hash, corpus_snapshot_seq, case_revision, retrieved_ids (chunk ids with version ids), retrieval_confidence, input_ref (stored messages or the inputs to rebuild them), idempotency_key, output JSONB, tokens, cost estimate, latency, validator results | Enough to replay any call with a new prompt or model (4.15) |
+| `generations` | id, case_id (nullable), message_id (nullable), kind, endpoint, data_class, model (pinned id), params, prompt_version, prompt_hash, corpus_snapshot_seq, case_revision, retrieved (stable references per 4.2a, plus chunk ids as a convenience), retrieval_confidence, input_ref (stored messages or the inputs to rebuild them), idempotency_key, output JSONB, tokens, cost estimate, latency, validator results | Enough to replay any call with a new prompt or model (4.15) |
 | `prompt_registry` | version, prompt_hash, schema_hash, model, params, eval_run_id, status (`candidate`, `active`, `retired`) | A prompt edited without a version bump is caught by its hash |
 | `job_steps` | job_id, step, status, attempts, output_key, error, started_at, finished_at | Per-step checkpoints (4.5) |
 | `outbox` | event_id (UUID, generated in the writing transaction), kind (`snapshot_published`, `draft_approved`, …), aggregate_type, aggregate_id, aggregate_seq (snapshot seq, case revision or draft version), payload, created_at, available_at, attempts, last_error, delivered_at, dead_at | Written in the same transaction as the change; delivered **at least once** (4.10a) |
@@ -1153,8 +1217,10 @@ injection flag on a case document. The tiers are policy data (4.9), set by the d
     the event exists if and only if the change committed. `(aggregate_type, aggregate_id,
     aggregate_seq)` orders events of the same aggregate.
   - **Delivery.** A relay claims due rows with `FOR UPDATE SKIP LOCKED` (the queue pattern already
-    used for `jobs`), hands each to its consumers, and sets `delivered_at` only after every
-    consumer has acknowledged. A failure increments `attempts` and sets `available_at` with
+    used for `jobs`) and leases them (pushes `available_at` a minute ahead) in that short
+    transaction, so it does not hold locks while consumers run; it hands each event to its
+    consumers and sets `delivered_at` only after every consumer has acknowledged. A relay that dies
+    leaves its events to come due again when the lease runs out. A failure increments `attempts` and sets `available_at` with
     backoff; after N attempts the row gets `dead_at` and appears on the dead-letter screen.
   - **Deduplication.** Each consumer that writes to the database inserts
     `(consumer, event_id)` into `outbox_consumed` **in the same transaction** as its effect; a
@@ -1416,6 +1482,9 @@ Critical properties and their deterministic tests:
 | Conflicts are surfaced, not resolved | Two fixture sources that disagree: both appear in the output and the panel; no code path drops either | Unit + integration |
 | Citations exist and were supplied | Invented id rejected by schema and by code | Unit |
 | Cited passage supports the claim | **Not deterministic**: verifier agreement with human labels, faithfulness eval | Model-quality |
+| Modules use each other only through their readers | Architecture test: no import of another module's repositories; drafting validators run against a fake `CaseTimeline` | Unit |
+| Audit references survive a re-index | Re-chunk and re-embed a published version; every `claim_evidence` and `generations` reference still resolves to the same quoted text | Integration |
+| Frontend types match the API | Regenerate TypeScript types from OpenAPI in CI; any difference fails | Unit (CI) |
 | Migrations form one chain | `alembic heads` returns one head; upgrade from empty and from the current production revision; downgrade one step | Integration (CI) |
 
 Unit and integration tests keep using the fake LLM against real Postgres, as now.
@@ -1508,13 +1577,20 @@ product as it is today.
 ### PR B. Workflow plumbing: job steps, idempotency, outbox, breaker
 
 - **Implements**: `job_steps` with per-step checkpoints in object-storage keys (once PR 2 lands;
-  local storage until then); `Idempotency-Key` on chat and upload POSTs; `outbox` table and
-  relay with at-least-once delivery and `outbox_consumed` deduplication; circuit breaker in the
-  LLM client; dead-letter listing and requeue as a management command (the admin screen follows
-  in PR 3, once roles exist).
-- **Modifies**: `repositories/jobs.py`, `services/ingestion.py` (steps), `services/worker.py`,
-  `api/middleware.py` (idempotency), `core/retry.py` (breaker), `llm/gemini_client.py`.
-- **New**: `workflow/` (transition tables, step definitions), `repositories/outbox.py`.
+  local storage until then); `Idempotency-Key` on chat POSTs (upload needs none: it is already
+  idempotent by content hash, a repeat returns the same document and job); `outbox` table and
+  relay with at-least-once delivery and `outbox_consumed` deduplication, the first event being
+  `document_ready`; circuit breaker in the LLM client; dead-letter listing and requeue as a
+  management command (`python -m app.cli outbox dead|requeue`; the admin screen follows in PR 3,
+  once roles exist). The frontend resends a chat message once with the same key after a dropped
+  connection, and waits on `409`.
+- **Modifies**: `services/ingestion.py` (steps), `services/worker.py` (relay, housekeeping),
+  `api/chat.py` (idempotency), `llm/gemini_client.py` (breaker), `storage/` (keyed checkpoints),
+  frontend `api/chat.ts`, `api/types.ts`.
+- **New**: `workflow/` (event contract, step definitions), `core/breaker.py`,
+  `services/steps.py`, `services/outbox_relay.py`, `services/idempotency.py`,
+  `repositories/job_steps.py`, `repositories/outbox.py`, `repositories/idempotency.py`, `cli.py`;
+  TypeScript API types generated from the OpenAPI schema with a test for drift (4.2a).
 - **Migration**: `0006_job_steps_outbox_idempotency`.
 - **Tests** (integration): a crash injected after each step resumes at that step; two concurrent
   POSTs with one key make one model call (second gets 409, a later retry the stored result); the
@@ -1561,8 +1637,10 @@ product as it is today.
   counter, `legal_forms`, classification per collection; publish/withdraw in one
   transaction with an outbox event; DocTree written for digital PDFs; admin UI to upload and
   publish; dead-letter admin screen.
-- **New**: `corpus/` (lifecycle and bitemporal rules), `rag/doctree.py`, `repositories/corpus.py`,
-  `services/corpus_admin.py`, `api/admin_corpus.py`, frontend `features/admin/`.
+- **New**: `corpus/` (lifecycle and bitemporal rules, `CorpusReader` protocol), `rag/doctree.py`,
+  `repositories/corpus.py`, `services/corpus_admin.py`, `api/admin_corpus.py`, frontend
+  `features/admin/`; architecture-test rule that other modules use `CorpusReader`, not the corpus
+  repositories (4.2a).
 - **Migration**: `0008_corpus` with RLS policies for collections, two-range exclusion constraints
   (`key =`, `valid &&`, `sys &&`) and the append-only trigger.
 - **API**: `/admin/collections`, `/admin/instruments`, `/admin/versions/{id}/publish`.
@@ -1571,6 +1649,7 @@ product as it is today.
   stays auditable; a correction never changes what an older snapshot returns (property-based);
   overlapping (`valid`, `sys`) rows are refused; content updates and deletes are refused.
   (Security) a user without a share sees nothing even with a raw query.
+  (Unit) the architecture test rejects an import of `repositories/corpus.py` from outside `corpus/`.
 - **Depends on**: PR 1, PR 2, PR B.
 
 ### PR 4. Scanned-document ingestion
@@ -1591,7 +1670,8 @@ product as it is today.
   `instrument_judicial_status`, tables only).
 - **Tests**: golden tests on 20 pages of the manual (spread split, reading order, printed pages,
   R. numbers, amendment notes, a table kept whole), unit tests per parser; re-chunking from a
-  stored DocTree runs no OCR; an unchanged provision is not re-embedded; measured OCR character
+  stored DocTree runs no OCR; an unchanged provision is not re-embedded; references stored as
+  `provision_uri` + offsets still resolve to the same text after a re-chunk; measured OCR character
   error rate and confidence calibration recorded.
 - **Depends on**: PR 3.
 
@@ -1644,7 +1724,9 @@ product as it is today.
   `applicability_conditions` from PR 4; empty until PR 8's editor fills it); analysis report with claim-level citations; entailment
   verifier for high-risk claims; stored analyses reused by later turns; extraction as the only
   model step that reads raw case text (4.11).
-- **New**: `cases/events.py` (schemas, span checks, timeline constraints), `services/case_intake.py`,
+- **New**: `cases/events.py` (schemas, span checks, timeline constraints), `cases/timeline.py`
+  (`CaseTimeline` protocol and its implementation, the only way drafting and analysis read case
+  facts), `services/case_intake.py`,
   `services/analysis.py`, `services/verifier.py`, prompts `extract-v1`, `analysis-v1`,
   `verify-v1`.
 - **Migration**: `0011_proceedings_events_claims` (`proceedings`, `case_events`,
@@ -1654,7 +1736,8 @@ product as it is today.
   deadlines computed for the sample directions; extraction cannot emit `confirmed_absent`; a
   document silent on interim relief yields `not_found_in_documents`, never `no_interim_order`.
   (Integration) `confirmed_absent` without basis and `as_of` refused by the database; an officer's
-  edit keeps the extracted row at the older revision. (Security) an injected instruction in a
+  edit keeps the extracted row at the older revision; `claim_evidence` stores `provision_uri`,
+  version and offsets, and still resolves after the corpus is re-chunked. (Security) an injected instruction in a
   petition does not reach the analysis prompt. (Model-quality) event-extraction eval; analysis
   checklist and faithfulness eval; verifier agreement with human labels.
 - **Depends on**: PR 6.
@@ -1679,7 +1762,8 @@ product as it is today.
 - **Implements**: template library and admin editor (with `applies_when` timeline conditions and
   risk tier); slot-filling generation with tags, slot names and citation ids as enums; new segment
   tags; all deterministic validators in 4.9 as timeline queries; policy data per template and
-  category; officer decision input; verifier on `RULE`/`PRECEDENT` segments; draft language
+  category (validators read case facts through `CaseTimeline` only, 4.2a); officer decision input;
+  verifier on `RULE`/`PRECEDENT` segments; draft language
   taken from the template (English path only in this PR; the schema is already bilingual).
 - **Modifies**: moves `rag/letters.py` to `drafting/` and extends it (existing tests kept and
   adapted); `services/letters.py`; `prompt.py` (`draft-v1`).
