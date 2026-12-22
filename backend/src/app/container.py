@@ -141,15 +141,23 @@ def upload_limits(settings: Settings, *, admin: bool) -> UploadLimits:
 
 
 def gemini_credentials(settings: Settings) -> list[GeminiCredential]:
-    """The keys that share the embedding work: the numbered ones, or else GEMINI_API_KEY."""
-    credentials = [
-        GeminiCredential(
-            name=f"GEMINI_API_KEY_{key.number}",
-            project=key.project or f"project-{key.number}",
-            api_key=key.api_key.get_secret_value(),
-        )
-        for key in settings.gemini_project_keys
-    ]
+    """The keys that share the embedding work: the numbered ones, or else GEMINI_API_KEY.
+
+    A key pasted into two slots is used once, with a warning: counted twice, it would look like
+    two projects with a quota each."""
+    first_use: dict[str, str] = {}
+    credentials: list[GeminiCredential] = []
+    for key in settings.gemini_project_keys:
+        name, api_key = f"GEMINI_API_KEY_{key.number}", key.api_key.get_secret_value()
+        if api_key in first_use:
+            logger.warning(
+                "gemini_key_repeated",
+                extra={"ctx": {"ignored": name, "same_as": first_use[api_key]}},
+            )
+            continue
+        first_use[api_key] = name
+        project = key.project or f"project-{key.number}"
+        credentials.append(GeminiCredential(name=name, project=project, api_key=api_key))
     if not credentials and settings.gemini_api_key is not None:
         credentials = [
             GeminiCredential(
