@@ -1,0 +1,88 @@
+"""Runs a job's steps with checkpoints, so a retried or resumed job skips finished steps.
+
+A step's output is written under a deterministic key (workflow.steps.output_key) before the step
+is marked done, so a repeated step overwrites the same output and a done step always has one.
+If a checkpoint is missing (storage was cleared), the step simply runs again.
+"""
+
+import logging
+from collections.abc import Callable
+from contextlib import AbstractContextManager, nullcontext
+
+from sqlalchemy.orm import Session
+
+from app.repositories.job_steps import JobStepRepository
+from app.storage.ports import FileStorage
+from app.workflow.steps import job_prefix, output_key
+
+logger = logging.getLogger("app.steps")
+
+
+class StepRunner:
+    def __init__(
+        self, *, session_factory: Callable[[], Session], storage: FileStorage, job_id: str
+    ) -> None:
+        self._session_factory = session_factory
+        self._storage = storage
+        self._job_id = job_id
+        self.skipped: list[str] = []
+
+    def run[T](
+        self,
+        step: str,
+        compute: Callable[[], T],
+        *,
+        encode: Callable[[T], bytes],
+        decode: Callable[[bytes], T],
+        timing: Callable[[str], AbstractContextManager[object]] | None = None,
+    ) -> T:
+        saved = self._load(step, decode)
+        if saved is not None:
+            self.skipped.append(step)
+            return saved[0]
+
+        with self._session_factory() as session:
+            JobStepRepository(session).start(job_id=self._job_id, step=step)
+            session.commit()
+        try:
+            with timing(step) if timing is not None else nullcontext():
+                value = compute()
+        except Exception as exc:
+            self._record_failure(step, exc)
+            raise
+
+        key = output_key(self._job_id, step)
+        self._storage.write_bytes(key, encode(value))
+        with self._session_factory() as session:
+            JobStepRepository(session).finish(job_id=self._job_id, step=step, output_key=key)
+            session.commit()
+        return value
+
+    def discard_outputs(self) -> None:
+        """Delete the checkpoints once the job has finished, either way. Best effort."""
+        try:
+            self._storage.delete_prefix(job_prefix(self._job_id))
+        except OSError:
+            logger.warning("job_checkpoints_not_removed", extra={"ctx": {"job_id": self._job_id}})
+
+    def _load[T](self, step: str, decode: Callable[[bytes], T]) -> tuple[T] | None:
+        with self._session_factory() as session:
+            key = JobStepRepository(session).done_output(job_id=self._job_id, step=step)
+        if key is None:
+            return None
+        try:
+            return (decode(self._storage.read_bytes(key)),)
+        except (OSError, ValueError, KeyError, TypeError):
+            logger.warning(
+                "job_checkpoint_unreadable", extra={"ctx": {"job_id": self._job_id, "step": step}}
+            )
+            with self._session_factory() as session:
+                JobStepRepository(session).forget(job_id=self._job_id, step=step)
+                session.commit()
+            return None
+
+    def _record_failure(self, step: str, exc: Exception) -> None:
+        message = getattr(exc, "message", None) or type(exc).__name__
+        with self._session_factory() as session:
+            JobStepRepository(session).fail(job_id=self._job_id, step=step, error=str(message))
+            session.commit()

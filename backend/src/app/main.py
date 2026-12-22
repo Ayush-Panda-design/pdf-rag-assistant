@@ -60,7 +60,7 @@ def create_app(
         allow_credentials=True,  # the sign-in cookie must travel with cross-origin requests
         allow_methods=["*"],
         allow_headers=["*"],
-        expose_headers=["X-Request-ID"],
+        expose_headers=["X-Request-ID", "Idempotent-Replayed", "Retry-After"],
     )
     app.add_middleware(RequestContextMiddleware)
     register_error_handlers(app)

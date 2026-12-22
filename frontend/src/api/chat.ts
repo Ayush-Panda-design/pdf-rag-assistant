@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { authKeys } from "./auth";
-import { postJson, request } from "./client";
+import { ApiError, postJson, request } from "./client";
 import type { ChatHistory, ChatRequest, ChatResponse } from "./types";
 
 /** e.g. "Asia/Kolkata"; undefined if the browser will not say. */
@@ -24,11 +24,54 @@ export function useChatHistory(documentId: string | null, enabled: boolean) {
   });
 }
 
+// A dropped connection is resent once (a server that is down should be reported quickly); a
+// copy still being answered is waited for a few times.
+const MAX_NETWORK_RESENDS = 1;
+const MAX_IN_PROGRESS_WAITS = 5;
+
+function wait(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+interface SendOptions {
+  sleep?: (ms: number) => Promise<void>;
+  newKey?: () => string;
+}
+
+/**
+ * Send one chat message. The message gets one Idempotency-Key, and if the connection drops (or
+ * the server says the first copy is still being answered) it is sent again with the same key, so
+ * the server answers it once: no second AI call, no second charge against the daily limit.
+ */
+export async function sendChat(
+  body: ChatRequest,
+  { sleep = wait, newKey = () => crypto.randomUUID() }: SendOptions = {},
+): Promise<ChatResponse> {
+  const key = newKey();
+  let networkResends = 0;
+  let waits = 0;
+  for (;;) {
+    try {
+      return await postJson<ChatResponse>("/chat", body, { "Idempotency-Key": key });
+    } catch (error) {
+      if (!(error instanceof ApiError)) throw error;
+      if (error.code === "NETWORK_ERROR" && networkResends < MAX_NETWORK_RESENDS) {
+        networkResends += 1;
+        await sleep(1000);
+      } else if (error.code === "REQUEST_IN_PROGRESS" && waits < MAX_IN_PROGRESS_WAITS) {
+        waits += 1;
+        await sleep(Math.min(10, error.retryAfterSeconds ?? 2) * 1000);
+      } else {
+        throw error;
+      }
+    }
+  }
+}
+
 export function useSendMessage() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (body: ChatRequest) =>
-      postJson<ChatResponse>("/chat", { ...body, timezone: browserTimeZone() }),
+    mutationFn: (body: ChatRequest) => sendChat({ ...body, timezone: browserTimeZone() }),
     // Keep the "messages left today" line in the sidebar honest.
     onSettled: () => void queryClient.invalidateQueries({ queryKey: authKeys.usage }),
   });

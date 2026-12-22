@@ -5,7 +5,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from app.core.errors import AppError, RateLimited
+from app.core.errors import AppError, RateLimited, RequestInProgress
 from app.core.request_context import current_request_id
 
 
@@ -29,6 +29,17 @@ def register_error_handlers(app: FastAPI) -> None:
             exc.code,
             exc.message,
             extra={"retry_after_seconds": exc.retry_after_seconds, "limit": exc.limit},
+        )
+        response.headers["Retry-After"] = str(exc.retry_after_seconds)
+        return response
+
+    @app.exception_handler(RequestInProgress)
+    async def _in_progress(_: Request, exc: RequestInProgress) -> JSONResponse:
+        response = error_response(
+            exc.status_code,
+            exc.code,
+            exc.message,
+            extra={"retry_after_seconds": exc.retry_after_seconds},
         )
         response.headers["Retry-After"] = str(exc.retry_after_seconds)
         return response

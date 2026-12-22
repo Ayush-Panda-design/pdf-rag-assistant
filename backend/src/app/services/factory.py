@@ -11,6 +11,7 @@ from app.services.admin import AdminService
 from app.services.auth import AuthService
 from app.services.chat import ChatService
 from app.services.documents import DocumentService
+from app.services.idempotency import IdempotencyService
 from app.services.search import SearchService
 from app.services.upload import UploadService
 from app.services.usage import UsageService
@@ -30,3 +31,5 @@ class ServiceFactory(Protocol):
     def usage_service(self, session: Session) -> UsageService: ...
 
     def admin_service(self, session: Session) -> AdminService: ...
+
+    def idempotency_service(self, session: Session) -> IdempotencyService: ...

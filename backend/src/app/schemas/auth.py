@@ -1,3 +1,5 @@
+from typing import Literal
+
 from pydantic import BaseModel, Field
 
 
@@ -29,7 +31,7 @@ class UserView(BaseModel):
 class AuthConfig(BaseModel):
     """What the sign-in screen needs before anyone is signed in."""
 
-    mode: str
+    mode: Literal["session", "demo"]
     google_client_id: str | None
     password_min_length: int
 
