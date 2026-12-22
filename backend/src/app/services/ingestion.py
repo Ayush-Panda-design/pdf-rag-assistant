@@ -110,11 +110,11 @@ class IngestionProcessor:
             self._run(job)
         except _TRANSIENT as exc:
             if job.attempts < self._max_attempts:
-                self._release(job, exc.message)
+                self._release(job, exc.message, reason=exc.reason)
             else:
-                self._fail(job, exc.message)
+                self._fail(job, exc.message, reason=exc.reason)
         except AppError as exc:
-            self._fail(job, exc.message)
+            self._fail(job, exc.message, reason=exc.reason)
         except JobLost:
             raise
         except Exception:
@@ -222,13 +222,16 @@ class IngestionProcessor:
             },
         )
 
-    def _release(self, job: Job, error: str) -> None:
+    def _release(self, job: Job, error: str, *, reason: str | None = None) -> None:
         with self._session_factory() as session:
             PostgresJobQueue(session).release(job.job_id, error, attempt=job.attempts)
             session.commit()
-        logger.warning("ingestion_retry", extra={"ctx": {"job_id": job.job_id, "error": error}})
+        logger.warning(
+            "ingestion_retry",
+            extra={"ctx": {"job_id": job.job_id, "error": error, "reason": reason}},
+        )
 
-    def _fail(self, job: Job, error: str) -> None:
+    def _fail(self, job: Job, error: str, *, reason: str | None = None) -> None:
         with self._session_factory() as session:
             PostgresJobQueue(session).mark_failed(job.job_id, error, attempt=job.attempts)
             try:
@@ -245,4 +248,7 @@ class IngestionProcessor:
             job_id=job.job_id,
             attempt=job.attempts,
         ).discard_outputs()
-        logger.error("ingestion_failed", extra={"ctx": {"job_id": job.job_id, "error": error}})
+        logger.error(
+            "ingestion_failed",
+            extra={"ctx": {"job_id": job.job_id, "error": error, "reason": reason}},
+        )

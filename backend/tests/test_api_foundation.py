@@ -1,7 +1,12 @@
+import json
+import logging
+
+import pytest
 from fastapi.testclient import TestClient
 
 from app.core.config import Settings
-from app.core.logging import redact
+from app.core.errors import ProviderError
+from app.core.logging import configure_logging, redact
 from app.main import create_app
 from tests.conftest import FAKE_KEY
 
@@ -58,3 +63,33 @@ def test_unhandled_error_hides_details_and_keeps_request_id(settings: Settings) 
 def test_log_redaction_masks_key_patterns() -> None:
     assert FAKE_KEY not in redact(f"calling with {FAKE_KEY}")
     assert "[REDACTED]" in redact(f"calling with {FAKE_KEY}")
+
+
+def test_a_provider_error_logs_its_reason_under_the_request_id(
+    settings: Settings, capsys: pytest.CaptureFixture[str], request: pytest.FixtureRequest
+) -> None:
+    app = create_app(settings)
+    root = logging.getLogger()
+    saved = (root.handlers[:], root.level)
+    configure_logging("INFO")  # JSON lines to the captured stdout
+    request.addfinalizer(lambda: (setattr(root, "handlers", saved[0]), root.setLevel(saved[1])))
+
+    def refused() -> None:
+        raise ProviderError(reason=f"HTTP 403 PERMISSION_DENIED: bad key {FAKE_KEY}")
+
+    app.add_api_route("/refused", refused)
+    response = TestClient(app).get("/refused")
+    assert response.status_code == 502
+    body = response.json()["error"]
+    assert body["code"] == "PROVIDER_ERROR"
+    assert "403" not in response.text  # the reason stays in the logs
+
+    lines = [
+        json.loads(line) for line in capsys.readouterr().out.splitlines() if line.startswith("{")
+    ]
+    failed = [line for line in lines if line["message"] == "request_failed"]
+    assert len(failed) == 1
+    assert failed[0]["request_id"] == body["request_id"]
+    assert failed[0]["code"] == "PROVIDER_ERROR"
+    assert failed[0]["reason"].startswith("HTTP 403 PERMISSION_DENIED")
+    assert FAKE_KEY not in failed[0]["reason"]

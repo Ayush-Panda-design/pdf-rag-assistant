@@ -56,7 +56,7 @@ class CircuitBreaker:
             if self._opened_at is None:
                 return False
             if self._clock() - self._opened_at < self._reset or self._trial_running:
-                raise ProviderUnavailable()
+                raise ProviderUnavailable(reason="circuit breaker open")
             self._trial_running = True
             return True
 

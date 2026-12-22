@@ -6,9 +6,12 @@ class AppError(Exception):
     code = "INTERNAL_ERROR"
     message = "Something went wrong."
 
-    def __init__(self, message: str | None = None) -> None:
+    def __init__(self, message: str | None = None, *, reason: str | None = None) -> None:
         super().__init__(message or self.message)
         self.message = message or self.message
+        # What actually went wrong, for the logs only: the client sees `code` and `message`.
+        # It must never hold secrets or document text.
+        self.reason = reason
 
 
 class NotFoundError(AppError):
@@ -79,10 +82,11 @@ class StorageUnavailable(AppError):
     code = "STORAGE_UNAVAILABLE"
     message = "File storage is not responding. Please try again in a minute."
 
+    reason: str
+
     def __init__(self, *, operation: str, reason: str) -> None:
-        super().__init__()
+        super().__init__(reason=reason)
         self.operation = operation
-        self.reason = reason
 
     def __str__(self) -> str:
         return f"{self.message} ({self.operation}: {self.reason})"
