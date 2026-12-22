@@ -16,7 +16,9 @@ from app.prompt import (
     INTENT_SYSTEM_PROMPT,
     LETTER_SYSTEM_PROMPT,
     QA_SYSTEM_PROMPT,
+    AnswerClaim,
     IntentOutput,
+    QAModelOutput,
 )
 from app.rag.fake_embedder import FakeEmbedder
 from app.services.auth import GoogleVerifier
@@ -133,3 +135,25 @@ def count(engine: Engine, table: str) -> int:
 def _latest_message(messages: Sequence[LLMMessage]) -> str:
     user = next(m.content for m in messages if m.role == "user")
     return user.split("Latest message: ", 1)[-1]
+
+
+def qa_output(
+    *,
+    answer: str = "",
+    citations: Sequence[str] = (),
+    claims: Sequence[AnswerClaim] | None = None,
+    **fields: Any,
+) -> QAModelOutput:
+    """A QA reply. `answer` with `citations` is shorthand for a one-claim answer citing them."""
+    base: dict[str, Any] = {
+        "parts": [],
+        "working": "",
+        "answerable": True,
+        "clarification": "",
+        "options": [],
+    }
+    if claims is None:
+        claims = (
+            [AnswerClaim(kind="fact", text=answer, citations=list(citations))] if answer else []
+        )
+    return QAModelOutput(**{**base, **fields, "claims": list(claims)})

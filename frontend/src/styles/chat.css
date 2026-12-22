@@ -471,3 +471,23 @@
     margin-bottom: 12px;
   }
 }
+
+.cite-refs {
+  margin-left: 2px;
+  color: var(--accent);
+  font-size: 0.7em;
+  font-weight: 600;
+}
+
+.claim-gap {
+  color: var(--muted);
+}
+
+.source-number {
+  display: inline-block;
+  min-width: 1.4em;
+  margin-right: 6px;
+  color: var(--accent);
+  font-size: 0.8rem;
+  font-weight: 600;
+}

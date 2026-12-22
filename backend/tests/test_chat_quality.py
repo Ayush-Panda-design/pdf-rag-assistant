@@ -17,6 +17,7 @@ from tests.helpers import (
     fake_llm,
     intent_calls,
     qa_calls,
+    qa_output,
     ready_document,
     system_of,
 )
@@ -46,7 +47,7 @@ def reply(**fields: object) -> QAModelOutput:
         "clarification": "",
         "options": [],
     }
-    return QAModelOutput(**{**base, **fields})  # type: ignore[arg-type]
+    return qa_output(**{**base, **fields})  # type: ignore[arg-type]
 
 
 def answers(output: QAModelOutput) -> Callable[[Sequence[LLMMessage]], BaseModel]:

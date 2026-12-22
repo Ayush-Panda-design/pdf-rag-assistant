@@ -11,12 +11,13 @@ from app.prompt import (
     LetterModelOutput,
     TranscriptTurn,
     build_letter_messages,
+    letter_output_schema,
     render_questions,
 )
 from app.rag.letters import LetterCheck, check_letter, render_letter
 from app.schemas.chat import CitationView, LetterSegmentView
 from app.services.grounding import ContextProvider, GroundingContext, citation_view
-from app.services.turn import Turn, add_tokens
+from app.services.turn import Turn, add_tokens, generation_record
 
 _QUERY_CHARS = 1000
 _MAX_DRAFTS = 2  # a rejected draft gets one corrected attempt
@@ -103,7 +104,10 @@ class LetterResponder:
             timer = StageTimer()
             with timer.stage("llm"):
                 response = self._llm.generate_structured(
-                    messages=messages, schema=LetterModelOutput, temperature=self._temperature
+                    messages=messages,
+                    schema=LetterModelOutput,
+                    temperature=self._temperature,
+                    constrain=letter_output_schema(context.source_ids()),
                 )
             turn.drafts += 1
             turn.timings_ms["llm"] = turn.timings_ms.get("llm", 0.0) + timer.timings_ms["llm"]
@@ -114,6 +118,19 @@ class LetterResponder:
             # The date line counts as something the user gave: it is the letter's own date.
             known = f"{user_text}\n{today}" if today else user_text
             checked = check_letter(response.parsed, context.items, known)
+            turn.generations.append(
+                generation_record(
+                    kind="letter",
+                    prompt_version=LETTER_PROMPT_VERSION,
+                    messages=messages,
+                    schema=LetterModelOutput,
+                    response=response,
+                    temperature=self._temperature,
+                    latency_ms=timer.timings_ms.get("llm"),
+                    retrieved_chunk_ids=context.chunk_ids(),
+                    outcome=checked.reason,
+                )
+            )
             if (
                 checked.status != "refused"
                 or checked.reason == "not_in_document"

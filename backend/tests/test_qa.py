@@ -15,8 +15,18 @@ from app.api.deps import get_current_owner
 from app.core.errors import ProviderBusy, ProviderError, ProviderTimeout
 from app.llm.base import LLMMessage
 from app.llm.fake import FakeLLM
-from app.prompt import PROMPT_VERSION, REFUSAL_TEXT, QAModelOutput
-from tests.helpers import API, build_app, chat, count, fake_llm, qa_calls, ready_document, upload
+from app.prompt import PROMPT_VERSION, REFUSAL_TEXT
+from tests.helpers import (
+    API,
+    build_app,
+    chat,
+    count,
+    fake_llm,
+    qa_calls,
+    qa_output,
+    ready_document,
+    upload,
+)
 from tests.pdf_fixtures import LEAVE_POLICY, make_pdf
 
 SOURCE = re.compile(r'<source id="([^"]+)"[^>]*>\n(.*?)\n</source>', re.DOTALL)
@@ -27,7 +37,7 @@ def extractive(messages: Sequence[LLMMessage]) -> BaseModel:
     user = next(m.content for m in messages if m.role == "user")
     sources = SOURCE.findall(user)
     source_id, body = sources[0]
-    return QAModelOutput(
+    return qa_output(
         parts=[],
         working="",
         answerable=True,
@@ -48,7 +58,7 @@ def reply(**fields: Any) -> Callable[[Sequence[LLMMessage]], BaseModel]:
         "clarification": "",
         "options": [],
     }
-    output = QAModelOutput(**{**base, **fields})
+    output = qa_output(**{**base, **fields})
     return lambda _messages: output
 
 
@@ -293,7 +303,7 @@ def test_the_private_working_is_never_shown_or_saved(engine: Engine, tmp_path: P
     """Regression: a claim answer opened with a wrong total, then corrected itself in public."""
     notes = "160000 - 5000 = 150000? No, 155000."
     llm = fake_llm(
-        lambda _messages: QAModelOutput(
+        lambda _messages: qa_output(
             parts=[],
             working=notes,
             answerable=True,

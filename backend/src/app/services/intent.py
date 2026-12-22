@@ -4,8 +4,16 @@ into a standalone question so it can be searched without the surrounding convers
 from collections.abc import Sequence
 from dataclasses import dataclass
 
+from app.core.timing import StageTimer
 from app.llm.base import LLMClient, LLMMessage
-from app.prompt import Intent, IntentOutput, TranscriptTurn, build_intent_messages
+from app.prompt import (
+    INTENT_PROMPT_VERSION,
+    Intent,
+    IntentOutput,
+    TranscriptTurn,
+    build_intent_messages,
+)
+from app.services.turn import GenerationRecord, generation_record
 
 _MAX_STANDALONE_CHARS = 400
 
@@ -17,6 +25,7 @@ class IntentResult:
     model: str | None = None  # None when no model was needed
     tokens_in: int | None = None
     tokens_out: int | None = None
+    generation: GenerationRecord | None = None  # None when no model was needed
 
 
 class IntentClassifier:
@@ -41,9 +50,11 @@ class IntentClassifier:
             )
         ]
         # Temperature 0: classification should not vary between identical messages.
-        response = self._llm.generate_structured(
-            messages=messages, schema=IntentOutput, temperature=0.0
-        )
+        timer = StageTimer()
+        with timer.stage("llm"):
+            response = self._llm.generate_structured(
+                messages=messages, schema=IntentOutput, temperature=0.0
+            )
         rewritten = " ".join(response.parsed.standalone_question.split())
         # Never trust the rewrite blindly: empty or runaway output falls back to the user's words.
         if not rewritten or len(rewritten) > _MAX_STANDALONE_CHARS:
@@ -57,4 +68,13 @@ class IntentClassifier:
             model=response.model,
             tokens_in=response.tokens_in,
             tokens_out=response.tokens_out,
+            generation=generation_record(
+                kind="intent",
+                prompt_version=INTENT_PROMPT_VERSION,
+                messages=messages,
+                schema=IntentOutput,
+                response=response,
+                temperature=0.0,
+                latency_ms=timer.timings_ms.get("llm"),
+            ),
         )

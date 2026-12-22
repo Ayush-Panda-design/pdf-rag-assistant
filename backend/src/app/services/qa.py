@@ -2,11 +2,19 @@
 
 from app.core.timing import StageTimer
 from app.llm.base import LLMClient, LLMMessage
-from app.prompt import PROMPT_VERSION, REFUSAL_TEXT, QAModelOutput, build_qa_messages
-from app.rag.citations import check_citations
+from app.prompt import (
+    CLAIMS_DROPPED_NOTE,
+    PROMPT_VERSION,
+    REFUSAL_TEXT,
+    QAModelOutput,
+    build_qa_messages,
+    qa_output_schema,
+)
+from app.rag.citations import check_claims
 from app.rag.clarify import check_clarification
+from app.schemas.chat import ClaimView
 from app.services.grounding import ContextProvider, citation_view
-from app.services.turn import Turn
+from app.services.turn import Turn, generation_record
 
 
 class QAResponder:
@@ -51,7 +59,10 @@ class QAResponder:
         timer = StageTimer()
         with timer.stage("llm"):
             response = self._llm.generate_structured(
-                messages=messages, schema=QAModelOutput, temperature=self._temperature
+                messages=messages,
+                schema=QAModelOutput,
+                temperature=self._temperature,
+                constrain=qa_output_schema(context.source_ids()),
             )
         turn.timings_ms.update(timer.timings_ms)
         turn.model = response.model
@@ -59,6 +70,22 @@ class QAResponder:
         turn.tokens_out = response.tokens_out
 
         parsed = response.parsed
+
+        def record(outcome: str) -> None:
+            turn.generations.append(
+                generation_record(
+                    kind="qa",
+                    prompt_version=PROMPT_VERSION,
+                    messages=messages,
+                    schema=QAModelOutput,
+                    response=response,
+                    temperature=self._temperature,
+                    latency_ms=timer.timings_ms.get("llm"),
+                    retrieved_chunk_ids=context.chunk_ids(),
+                    outcome=outcome,
+                )
+            )
+
         if allow_clarification:
             clarification = check_clarification(
                 answerable=parsed.answerable,
@@ -70,18 +97,28 @@ class QAResponder:
                 turn.text = clarification.question
                 turn.options = clarification.options
                 turn.reason = "clarification"
+                record("clarification")
                 return turn
 
-        checked = check_citations(
-            answerable=parsed.answerable,
-            answer=parsed.answer,
-            cited_ids=parsed.citations,
-            context=context.items,
+        checked = check_claims(
+            answerable=parsed.answerable, claims=parsed.claims, context=context.items
         )
         turn.reason = checked.reason
         turn.unknown_citations = len(checked.unknown_ids)
+        turn.dropped_claims = checked.dropped
+        record(checked.reason)
         if checked.accepted:
             turn.kind = "answer"
             turn.text = checked.answer
+            if checked.dropped:
+                turn.text += "\n\n" + CLAIMS_DROPPED_NOTE
             turn.citations = [citation_view(item) for item in checked.sources]
+            turn.claims = [
+                ClaimView(
+                    kind=claim.kind,
+                    text=claim.text,
+                    source_ids=[item.source_id for item in claim.sources],
+                )
+                for claim in checked.claims
+            ]
         return turn

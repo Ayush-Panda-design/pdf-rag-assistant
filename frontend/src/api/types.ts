@@ -24,6 +24,14 @@ export interface Citation {
   excerpt: string;
 }
 
+/** One sentence or list item of an answer, with the ids of the sources it cites. A citation shows
+ * where the sentence was taken from; it is not a check that the passage supports it. */
+export interface Claim {
+  kind: "fact" | "not_stated";
+  text: string;
+  source_ids: string[];
+}
+
 export type LetterTag = "DOC" | "USER" | "FORMAL";
 
 export interface LetterSegment {
@@ -55,6 +63,10 @@ export interface ChatResponse {
   /** The answer, the full letter, the questions to ask, or the refusal text. */
   answer: string;
   citations: Citation[];
+  /** Answers: the sentences, each with its own sources. Empty for older saved answers. */
+  claims: Claim[];
+  /** Answers: sentences left out because they did not cite the document. */
+  dropped_claims: number;
   questions: string[];
   letter: LetterSegment[] | null;
   /** Choices offered by a clarifying question, or topics offered with a chat reply. */

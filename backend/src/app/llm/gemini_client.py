@@ -33,6 +33,7 @@ class GeminiLLMClient:
         messages: Sequence[LLMMessage],
         schema: type[T],
         temperature: float,
+        constrain: type[BaseModel] | None = None,
     ) -> LLMResponse[T]:
         system = "\n\n".join(m.content for m in messages if m.role == "system") or None
         contents = [
@@ -47,7 +48,8 @@ class GeminiLLMClient:
             system_instruction=system,
             temperature=temperature,
             response_mime_type="application/json",
-            response_schema=schema,
+            # Gemini enforces enums in the response schema, so the stricter one goes to it.
+            response_schema=constrain or schema,
         )
 
         def call() -> types.GenerateContentResponse:

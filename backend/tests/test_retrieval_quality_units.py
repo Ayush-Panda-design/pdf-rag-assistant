@@ -25,6 +25,7 @@ from app.services.grounding import ContextProvider
 from app.services.intent import IntentClassifier
 from app.services.qa import QAResponder
 from app.services.transcript import HistoryItem, last_was_clarification, recent_turns
+from tests.helpers import qa_output
 
 
 def chunk(index: int | None, text: str = "text", *, score: float = 0.5, sim: float = 0.8):
@@ -192,7 +193,7 @@ def out(**fields: Any) -> QAModelOutput:
         "clarification": "",
         "options": [],
     }
-    return QAModelOutput(**{**base, **fields})
+    return qa_output(**{**base, **fields})
 
 
 ASK = out(clarification="Which subject do you mean?", options=["Operating Systems", "Networks"])

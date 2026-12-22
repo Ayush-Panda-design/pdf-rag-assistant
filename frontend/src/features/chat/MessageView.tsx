@@ -1,5 +1,6 @@
 import type { ChatResponse } from "../../api/types";
 import { Avatar } from "../../components/Icon";
+import { AnswerText } from "./AnswerText";
 import { CitationList } from "./CitationList";
 import { CopyButton } from "./CopyButton";
 import { LetterView } from "./LetterView";
@@ -41,8 +42,8 @@ function AssistantContent({ response, canChoose, onChoose }: ContentProps) {
     case "answer":
       return (
         <>
-          <p className="prose">{response.answer}</p>
-          <CitationList citations={response.citations} />
+          <AnswerText response={response} />
+          <CitationList citations={response.citations} numbered={response.claims.length > 0} />
           <CopyButton text={response.answer} label="Copy" />
         </>
       );

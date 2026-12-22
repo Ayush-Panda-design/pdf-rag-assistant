@@ -12,6 +12,7 @@ from app.rag.ports import Embedder
 from app.repositories.chunks import ChunkRepository
 from app.repositories.conversations import ConversationRepository
 from app.repositories.documents import DocumentRepository
+from app.repositories.generations import GenerationRepository
 from app.schemas.chat import ChatHistory, ChatHistoryItem, ChatResponse, CitationView, Kind
 from app.services.intent import IntentClassifier, IntentResult
 from app.services.letters import LetterResponder
@@ -30,7 +31,7 @@ from app.services.transcript import (
     recent_turns,
     without_small_talk,
 )
-from app.services.turn import Turn, add_tokens
+from app.services.turn import GenerationRecord, Turn, add_tokens
 
 logger = logging.getLogger("app.chat")
 
@@ -55,6 +56,7 @@ class ChatService:
         self._documents = DocumentRepository(session)
         self._chunks = ChunkRepository(session)
         self._conversations = ConversationRepository(session)
+        self._generations = GenerationRepository(session)
         self._embedder = embedder
         self._classifier = classifier
         self._qa = qa
@@ -89,6 +91,8 @@ class ChatService:
                         kind=kind,
                         answer=message.content,
                         citations=[CitationView(**c) for c in message.citations or []],
+                        claims=saved.get("claims") or [],
+                        dropped_claims=saved.get("dropped_claims", 0),
                         questions=questions or [],
                         letter=saved.get("letter"),
                         options=saved.get("options", []),
@@ -165,6 +169,7 @@ class ChatService:
                 turn.tokens_in, turn.tokens_out = refusal.tokens_in, refusal.tokens_out
                 turn.retrieved, turn.expanded = refusal.retrieved, refusal.expanded
                 turn.timings_ms = refusal.timings_ms
+                turn.generations = refusal.generations
             elif not picked_topic and _normalise(intent.standalone_question) != _normalise(message):
                 interpreted_as = intent.standalone_question
         else:
@@ -175,6 +180,7 @@ class ChatService:
         tokens_in = add_tokens(intent.tokens_in, turn.tokens_in)
         tokens_out = add_tokens(intent.tokens_out, turn.tokens_out)
         reply = self._save(
+            owner_id,
             conversation.id,
             message,
             turn,
@@ -183,6 +189,7 @@ class ChatService:
             tokens_out,
             message_kind=LETTER_EDIT if editing else None,
             interpreted_as=interpreted_as,
+            generations=[intent.generation, *turn.generations],
         )
         self._session.commit()
 
@@ -200,6 +207,7 @@ class ChatService:
                     "drafts": turn.drafts,
                     "rewritten": interpreted_as is not None,
                     "cited": len(turn.citations),
+                    "dropped_claims": turn.dropped_claims,
                     "unknown_citations": turn.unknown_citations,
                     "tokens_in": tokens_in,
                     "tokens_out": tokens_out,
@@ -211,6 +219,8 @@ class ChatService:
             kind=turn.kind,
             answer=turn.text,
             citations=turn.citations,
+            claims=turn.claims,
+            dropped_claims=turn.dropped_claims if turn.kind == "answer" else 0,
             questions=turn.questions,
             letter=turn.letter,
             options=turn.options,
@@ -249,6 +259,7 @@ class ChatService:
 
     def _save(
         self,
+        owner_id: str,
         conversation_id: uuid.UUID,
         message: str,
         turn: Turn,
@@ -258,6 +269,7 @@ class ChatService:
         *,
         message_kind: str | None = None,
         interpreted_as: str | None = None,
+        generations: Sequence[GenerationRecord | None] = (),
     ) -> uuid.UUID:
         self._conversations.add_message(
             conversation_id=conversation_id, role="user", content=message, kind=message_kind
@@ -280,6 +292,8 @@ class ChatService:
             payload={
                 "questions": turn.questions,
                 "letter": [s.model_dump(mode="json") for s in turn.letter] if turn.letter else None,
+                "claims": [c.model_dump(mode="json") for c in turn.claims],
+                "dropped_claims": turn.dropped_claims if turn.kind == "answer" else 0,
                 "options": turn.options,
                 "issues": turn.issues,
                 "interpreted_as": interpreted_as,
@@ -290,5 +304,11 @@ class ChatService:
             tokens_in=tokens_in,
             tokens_out=tokens_out,
             latency_ms=round(sum(turn.timings_ms.values())),
+        )
+        self._generations.add_many(
+            owner_id=owner_id,
+            conversation_id=conversation_id,
+            message_id=saved.id,
+            records=[g.as_row() for g in generations if g is not None],
         )
         return saved.id
