@@ -28,7 +28,9 @@ from app.workflow.events import DOCUMENT_DELETED, Event
 logger = logging.getLogger("app.storage")
 
 _DOCUMENT_KEY = re.compile(r"^[0-9a-f]{16}/[0-9a-f-]{36}\.pdf$")
-_CHECKPOINT_KEY = re.compile(r"^jobs/([0-9a-f-]{36})/[a-z_]+\.json$")
+# jobs/<job id>/<attempt>/<step>.json (and jobs/<job id>/<step>.json, written before attempts
+# were part of the key).
+_CHECKPOINT_KEY = re.compile(r"^jobs/([0-9a-f-]{36})/(?:[0-9]+/)?[a-z_]+\.json$")
 _BATCH = 500
 
 

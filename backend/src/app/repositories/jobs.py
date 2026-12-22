@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 
 from app.db.models import Document
 from app.db.models import Job as JobRow
-from app.jobs.ports import Job
+from app.jobs.ports import Job, JobLost
 
 
 class PostgresJobQueue:
@@ -81,35 +81,54 @@ class PostgresJobQueue:
             or 0
         )
 
-    def heartbeat(self, job_id: str) -> None:
+    def _owned(self, job_id: str, attempt: int):  # type: ignore[no-untyped-def]
+        # The attempt number is the fencing token: claiming a job increments it, so a worker
+        # whose job was recovered and claimed again holds an old number and matches nothing.
+        return (
+            JobRow.id == uuid.UUID(job_id),
+            JobRow.status == "running",
+            JobRow.attempts == attempt,
+        )
+
+    def hold(self, job_id: str, *, attempt: int) -> None:
+        found = self._session.scalar(
+            select(JobRow.id).where(*self._owned(job_id, attempt)).with_for_update()
+        )
+        if found is None:
+            raise JobLost(job_id)
+
+    def heartbeat(self, job_id: str, *, attempt: int) -> bool:
         """Show the job is still being worked on, so recovery does not take it from a live
         worker. Long documents run far longer than JOB_STALE_SECONDS."""
-        self._session.execute(
-            update(JobRow)
-            .where(JobRow.id == uuid.UUID(job_id), JobRow.status == "running")
-            .values(locked_at=func.now())
+        result = self._session.execute(
+            update(JobRow).where(*self._owned(job_id, attempt)).values(locked_at=func.now())
+        )
+        return bool(result.rowcount)  # type: ignore[attr-defined]
+
+    def _fenced(self, job_id: str, attempt: int, **values: object) -> None:
+        result = self._session.execute(
+            update(JobRow).where(*self._owned(job_id, attempt)).values(**values)
+        )
+        if not result.rowcount:  # type: ignore[attr-defined]
+            raise JobLost(job_id)
+
+    def mark_done(
+        self, job_id: str, *, attempt: int, timings: dict[str, float] | None = None
+    ) -> None:
+        self._fenced(
+            job_id,
+            attempt,
+            status="done",
+            finished_at=func.now(),
+            timings=timings,
+            last_error=None,
         )
 
-    def mark_done(self, job_id: str, *, timings: dict[str, float] | None = None) -> None:
-        self._session.execute(
-            update(JobRow)
-            .where(JobRow.id == uuid.UUID(job_id))
-            .values(status="done", finished_at=func.now(), timings=timings, last_error=None)
-        )
+    def mark_failed(self, job_id: str, error: str, *, attempt: int) -> None:
+        self._fenced(job_id, attempt, status="failed", finished_at=func.now(), last_error=error)
 
-    def mark_failed(self, job_id: str, error: str) -> None:
-        self._session.execute(
-            update(JobRow)
-            .where(JobRow.id == uuid.UUID(job_id))
-            .values(status="failed", finished_at=func.now(), last_error=error)
-        )
-
-    def release(self, job_id: str, error: str) -> None:
-        self._session.execute(
-            update(JobRow)
-            .where(JobRow.id == uuid.UUID(job_id))
-            .values(status="queued", locked_at=None, last_error=error)
-        )
+    def release(self, job_id: str, error: str, *, attempt: int) -> None:
+        self._fenced(job_id, attempt, status="queued", locked_at=None, last_error=error)
 
     def recover_stale(self, *, older_than_seconds: int, max_attempts: int) -> int:
         stale = self._session.scalars(

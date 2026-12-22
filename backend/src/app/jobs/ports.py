@@ -7,6 +7,11 @@ from dataclasses import dataclass
 from typing import Protocol
 
 
+class JobLost(Exception):
+    """This worker no longer owns the job: it was recovered as stale and claimed again (a new
+    attempt), or finished by another worker. The holder must stop without writing anything."""
+
+
 @dataclass(frozen=True)
 class Job:
     job_id: str
@@ -29,15 +34,22 @@ class JobQueue(Protocol):
 
     def queued_ahead(self, job_id: str) -> int: ...
 
-    def heartbeat(self, job_id: str) -> None:
-        """Refresh a running job's lock time so it is not recovered as stale."""
+    def hold(self, job_id: str, *, attempt: int) -> None:
+        """Lock the job row for this transaction if this attempt still owns it; else JobLost.
+        Every write a worker makes about its job goes through this check (a fencing token)."""
         ...
 
-    def mark_done(self, job_id: str, *, timings: dict[str, float] | None = None) -> None: ...
+    def heartbeat(self, job_id: str, *, attempt: int) -> bool:
+        """Refresh a running job's lock time; False if this attempt no longer owns it."""
+        ...
 
-    def mark_failed(self, job_id: str, error: str) -> None: ...
+    def mark_done(
+        self, job_id: str, *, attempt: int, timings: dict[str, float] | None = None
+    ) -> None: ...
 
-    def release(self, job_id: str, error: str) -> None:
+    def mark_failed(self, job_id: str, error: str, *, attempt: int) -> None: ...
+
+    def release(self, job_id: str, error: str, *, attempt: int) -> None:
         """Return a running job to the queue for another attempt."""
         ...
 

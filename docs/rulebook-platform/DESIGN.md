@@ -1712,6 +1712,10 @@ product as it is today.
     OCR lane. A heartbeat keeps a long job's claim fresh, which the 555-page manual needs.
   - Render's free plan has no background workers, so `render.yaml` keeps the worker in the API
     and documents the separate service; `docker-compose.yml` runs it apart.
+  - Stale-worker fencing: every job and step write checks `attempts` (the claim counter), so a
+    worker whose job was recovered and claimed again cannot mark it done, failed or queued,
+    overwrite a newer attempt's checkpoints, or delete them; checkpoint keys include the
+    attempt. This was a gap from PR B on every backend; PR 2's long jobs made it likely.
   - Hardening before merge: deleting a document removes its file through a `document_deleted`
     outbox consumer (so a store outage defers the removal instead of losing it); a sweep
     removes unreferenced objects, limited to this app's key shapes, a grace period and a cap;

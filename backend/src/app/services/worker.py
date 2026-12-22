@@ -114,22 +114,29 @@ class IngestionWorker:
             session.commit()
         if job is None:
             return False
-        with self._heartbeat(job.job_id):
+        with self._heartbeat(job.job_id, job.attempts):
             self._processor.process(job)
         return True
 
     @contextmanager
-    def _heartbeat(self, job_id: str) -> Iterator[None]:
+    def _heartbeat(self, job_id: str, attempt: int) -> Iterator[None]:
         done = threading.Event()
 
         def beat() -> None:
             while not done.wait(self._heartbeat_seconds):
                 try:
                     with self._session_factory() as session:
-                        PostgresJobQueue(session).heartbeat(job_id)
+                        owned = PostgresJobQueue(session).heartbeat(job_id, attempt=attempt)
                         session.commit()
                 except Exception:
                     logger.warning("job_heartbeat_failed", extra={"ctx": {"job_id": job_id}})
+                    continue
+                if not owned:
+                    # Taken over by a newer attempt; this worker's writes will be refused.
+                    logger.warning(
+                        "job_heartbeat_lost", extra={"ctx": {"job_id": job_id, "attempt": attempt}}
+                    )
+                    return
 
         thread = threading.Thread(target=beat, name=f"heartbeat-{job_id[:8]}", daemon=True)
         thread.start()

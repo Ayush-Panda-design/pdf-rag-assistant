@@ -118,7 +118,10 @@ sequenceDiagram
   returned to the queue up to three attempts. A job left "running" by a crashed worker is
   recovered. Processing is safe to repeat, because chunk replacement is idempotent. A running job
   refreshes its claim (a heartbeat every quarter of `JOB_STALE_SECONDS`), so a long document is
-  never taken from a live worker.
+  never taken from a live worker. If heartbeats stop getting through and the job is claimed
+  again, the attempt number acts as a fencing token: every job and step write by the old
+  worker matches no row and it stops (`job_lost`), and its checkpoints go under its own
+  attempt (`jobs/<job>/<attempt>/<step>.json`), which nothing reads.
 - **Lanes.** Interactive threads take only documents below `BULK_MIN_PAGES` (100); bulk threads
   take any, oldest first. A long rulebook therefore never holds up a short upload. A person with
   `JOB_MAX_RUNNING_PER_OWNER` jobs running is skipped until one finishes, so one batch of uploads
