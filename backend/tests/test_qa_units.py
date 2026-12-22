@@ -104,7 +104,7 @@ def test_claims_render_list_items_on_their_own_lines() -> None:
 def test_constrained_schema_rejects_ids_that_were_not_supplied() -> None:
     schema = qa_output_schema(["S1", "S2"])
     good = {
-        "parts": [{"asked": "leave", "source": ""}],
+        "parts": [{"asked": "leave", "source": "none"}],
         "working": "",
         "answerable": True,
         "claims": [{"kind": "fact", "text": "x", "citations": ["S2"]}],
