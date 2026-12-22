@@ -181,13 +181,17 @@ class Generation(Base):
 
     id: Mapped[uuid.UUID] = _uuid_pk()
     owner_id: Mapped[str] = mapped_column(Text, index=True)
-    conversation_id: Mapped[uuid.UUID] = mapped_column(
+    conversation_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("conversations.id", ondelete="CASCADE")
     )
     message_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("messages.id", ondelete="CASCADE"), index=True
     )
-    kind: Mapped[str] = mapped_column(Text)  # intent | qa | letter
+    # Set instead of conversation_id for a model call made for a draft.
+    draft_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("drafts.id", ondelete="CASCADE"), index=True
+    )
+    kind: Mapped[str] = mapped_column(Text)  # intent | qa | letter | draft_extract
     model: Mapped[str] = mapped_column(Text)
     prompt_version: Mapped[str] = mapped_column(Text)
     prompt_hash: Mapped[str] = mapped_column(Text)
@@ -279,3 +283,44 @@ class IdempotencyKey(Base):
     locked_until: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = _created_at()
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class DocumentPage(Base):
+    """The cleaned text of one page, kept so drafts can quote and check the source exactly."""
+
+    __tablename__ = "document_pages"
+
+    document_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("documents.id", ondelete="CASCADE"), primary_key=True
+    )
+    page_number: Mapped[int] = mapped_column(Integer, primary_key=True)
+    text: Mapped[str] = mapped_column(Text)
+
+
+class OfficerProfile(Base):
+    """The details a deponent paragraph needs, saved by the officer for their next draft."""
+
+    __tablename__ = "officer_profiles"
+
+    owner_id: Mapped[str] = mapped_column(Text, primary_key=True)
+    data: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class Draft(Base):
+    """A court document being prepared from an uploaded order. `facts` is app.drafting's
+    Facts.to_json(); `revision` rises on every save, so two tabs cannot overwrite each other."""
+
+    __tablename__ = "drafts"
+
+    id: Mapped[uuid.UUID] = _uuid_pk()
+    owner_id: Mapped[str] = mapped_column(Text)
+    document_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("documents.id", ondelete="CASCADE"))
+    template: Mapped[str] = mapped_column(Text)
+    template_version: Mapped[int] = mapped_column(Integer)
+    facts: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    revision: Mapped[int] = mapped_column(Integer, default=1)
+    created_at: Mapped[datetime] = _created_at()
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    exported_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    export_count: Mapped[int] = mapped_column(Integer, default=0)

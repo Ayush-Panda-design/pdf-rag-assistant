@@ -27,9 +27,11 @@ interface Props {
   draft: string;
   setDraft: (text: string) => void;
   inputRef: RefObject<HTMLTextAreaElement | null>;
+  /** Opens the court-document drafts for this PDF. */
+  onDraft?: () => void;
 }
 
-export function ChatWindow({ document, session, update, draft, setDraft, inputRef }: Props) {
+export function ChatWindow({ document, session, update, draft, setDraft, inputRef, onDraft }: Props) {
   const send = useSendMessage();
   const endRef = useRef<HTMLDivElement>(null);
   // Messages already here when the chat is opened again appear at once; only later ones animate.
@@ -106,6 +108,12 @@ export function ChatWindow({ document, session, update, draft, setDraft, inputRe
       <header className="chat-header">
         <h1>{document.filename}</h1>
         {document.page_count !== null && <span className="hint">{document.page_count} pages</span>}
+        {onDraft && ready && (
+          <button type="button" className="button pill chat-draft" onClick={onDraft}>
+            <Icon name="file" />
+            Draft affidavit
+          </button>
+        )}
         {session.items.length > 0 && (
           <button
             type="button"

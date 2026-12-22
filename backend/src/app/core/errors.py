@@ -228,3 +228,25 @@ class IdempotencyKeyReused(AppError):
     status_code = 422
     code = "IDEMPOTENCY_KEY_REUSED"
     message = "This request key was already used for a different request."
+
+
+class DocumentNeedsReprocessing(AppError):
+    status_code = 409
+    code = "DOCUMENT_NEEDS_REPROCESSING"
+    message = (
+        "This PDF was read before drafting was available, so its page text was not kept. "
+        "Ask the administrator to run `python -m app.cli documents reprocess`, or delete the "
+        "PDF and upload it again."
+    )
+
+
+class DraftChanged(AppError):
+    status_code = 409
+    code = "DRAFT_CHANGED"
+    message = "This draft was changed in another window. Reload it to see the latest version."
+
+
+class DraftHasIssues(AppError):
+    status_code = 409
+    code = "DRAFT_HAS_ISSUES"
+    message = "Fix the points marked on the draft before downloading it."

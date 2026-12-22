@@ -32,6 +32,7 @@ from app.rag.cleaner import clean_pages
 from app.rag.ports import Chunk, Chunker, Embedder, ExtractedPage, PdfLoader
 from app.repositories.chunks import ChunkRepository
 from app.repositories.documents import DocumentRepository
+from app.repositories.drafts import DocumentPageRepository
 from app.repositories.jobs import PostgresJobQueue
 from app.repositories.outbox import OutboxRepository
 from app.services.steps import StepRunner
@@ -184,6 +185,11 @@ class IngestionProcessor:
                     document_id=document_id,
                     chunks=chunks,
                     embeddings=vectors,
+                )
+                # The page text, kept so a draft can quote and check the order word for word.
+                DocumentPageRepository(session).replace_for_document(
+                    document_id=document_id,
+                    pages=[(page.page_number, page.text) for page in pages],
                 )
                 DocumentRepository(session).mark_ready(
                     owner_id=job.owner_id,

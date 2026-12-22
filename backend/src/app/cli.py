@@ -6,6 +6,8 @@
   storage check               write, read and delete a probe; check the bucket is not public
   storage orphans             list stored objects no document or unfinished job refers to
   storage orphans --delete    ...and delete them (add --force past the safety limit)
+  documents reprocess         read again every ready PDF whose page text drafting needs
+                              (processed before drafting existed); --dry-run only lists
 
 Requeueing is safe: consumers record each event they applied and skip a repeat.
 """
@@ -22,6 +24,8 @@ from app.container import build_storage, checkable
 from app.core.config import get_settings
 from app.core.errors import StorageUnavailable
 from app.db.session import create_db_engine, create_session_factory
+from app.repositories.drafts import DocumentPageRepository
+from app.repositories.jobs import PostgresJobQueue
 from app.repositories.outbox import OutboxRepository
 from app.services.storage_cleanup import StorageReconciler
 from app.storage.ports import FileStorage
@@ -46,6 +50,13 @@ def _parser() -> argparse.ArgumentParser:
     orphans.add_argument("--delete", action="store_true")
     orphans.add_argument("--force", action="store_true", help="ignore the safety limit")
     orphans.add_argument("--grace-hours", type=float, default=None)
+    documents = groups.add_parser("documents", help="uploaded documents").add_subparsers(
+        dest="command", required=True
+    )
+    reprocess = documents.add_parser(
+        "reprocess", help="queue documents without page text to be read again"
+    )
+    reprocess.add_argument("--dry-run", action="store_true")
     return parser
 
 
@@ -62,6 +73,16 @@ def run(
         if storage is None:
             raise ValueError("storage commands need the file store")
         return _storage(args, session, storage, out, grace_hours)
+    if args.group == "documents":
+        missing = DocumentPageRepository(session).documents_without_pages()
+        for document_id in missing:
+            out.write(f"{document_id}\n")
+            if not args.dry_run:
+                PostgresJobQueue(session).enqueue(document_id=str(document_id), kind="ingest")
+        session.commit()
+        verb = "would queue" if args.dry_run else "queued"
+        out.write(f"{verb} {len(missing)} document(s); the worker reads them again\n")
+        return 0
     outbox = OutboxRepository(session)
     if args.command == "dead":
         rows = outbox.dead()

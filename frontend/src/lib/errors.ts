@@ -30,7 +30,13 @@ const MESSAGES: Record<string, string> = {
 };
 
 /** Codes whose own server wording is already written for people. */
-const SERVER_WORDING = new Set(["LIMIT_REACHED", "WEAK_PASSWORD"]);
+const SERVER_WORDING = new Set([
+  "LIMIT_REACHED",
+  "WEAK_PASSWORD",
+  "DRAFT_CHANGED",
+  "DRAFT_HAS_ISSUES",
+  "DOCUMENT_NEEDS_REPROCESSING",
+]);
 
 /** "45 seconds", "3 minutes", "2 hours". */
 export function formatWait(seconds: number): string {

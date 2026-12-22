@@ -18,17 +18,20 @@ class GenerationRepository:
         self,
         *,
         owner_id: str,
-        conversation_id: uuid.UUID,
+        conversation_id: uuid.UUID | None,
         message_id: uuid.UUID | None,
         records: Sequence[Mapping[str, Any]],
+        draft_id: uuid.UUID | None = None,
     ) -> None:
-        """Save one row per model call and register each prompt the first time it is seen."""
+        """Save one row per model call and register each prompt the first time it is seen.
+        A call belongs to a conversation (chat) or to a draft."""
         for record in records:
             self._session.add(
                 Generation(
                     owner_id=owner_id,
                     conversation_id=conversation_id,
                     message_id=message_id,
+                    draft_id=draft_id,
                     **record,
                 )
             )

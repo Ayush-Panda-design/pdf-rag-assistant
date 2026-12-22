@@ -16,6 +16,7 @@ ALLOWED: dict[str, set[str]] = {
     "storage": {"core"},
     "jobs": {"core"},
     "workflow": {"core"},
+    "drafting": {"core"},
     "identity": {"core", "services"},
     "repositories": {"core", "db", "rag", "jobs", "workflow"},
     "schemas": {"core"},
@@ -29,6 +30,7 @@ ALLOWED: dict[str, set[str]] = {
         "repositories",
         "prompt",
         "schemas",
+        "drafting",
     },
     "api": {"core", "services", "schemas"},
 }

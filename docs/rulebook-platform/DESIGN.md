@@ -1579,20 +1579,21 @@ are made; the order respects dependencies.
 | --- | --- | --- | --- |
 | 0005 | `generations_prompt_registry` | A | `generations` (no case or snapshot columns yet), `prompt_registry`; a reply's calls are found by `generations.message_id` |
 | 0006 | `job_steps_outbox_idempotency` | B | `job_steps`, `outbox`, `outbox_consumed`, `idempotency_keys` |
-| 0007 | `orgs_roles_audit_rls` | 1 | `organisations`, `org_units`, `memberships`, `audit_events` (the existing `admin_audit` rows are copied in), `usage_counters`; grants for `app_api`/`app_worker`; RLS on `documents`, `chunks`, `conversations`, `messages`, `idempotency_keys`, `generations` |
-| 0008 | `corpus` | 3 | `collections` (with `classification`), `collection_shares`, `instruments`, `instrument_versions`, `legal_forms`, `corpus_chunks`, `corpus_snapshots`; `btree_gist`; append-only trigger; `generations.corpus_snapshot_seq` |
-| 0009 | `provisions_links_amendments` | 4 | `provisions`, `provision_links`, `amendments`, `applicability_conditions` (table only; editor in PR 8), `instrument_judicial_status`; `chunks`/`corpus_chunks` `tsv_simple` and `identifiers` |
-| 0010 | `cases` | 6 | `cases` (with `revision`, `classification`), `case_assignments`, `case_documents`, `case_chunks`, `case_parties`; `conversations.case_id`; `generations.case_id`, `generations.case_revision` |
-| 0011 | `proceedings_events_claims` | 7 | `proceedings`, `case_events`, `proceeding_status`, `claims`, `claim_evidence` |
-| 0012 | `precedents` | 8 | `precedents`, `precedent_status` |
-| 0013 | `templates_drafts` | 9 | `templates` (with `template_group`, `language`, `numeral_style`, `font_profile`), `template_blocks`, `template_annexures`, `officer_profiles`, `drafts` (with `language`, `paired_draft_id`, `batch_id`), `draft_versions`, `draft_annexures`, `draft_batches`, `approvals`, `glossary_terms`; `case_parties.name_or`, `designation_or` |
+| 0007 | `drafts_document_pages` | 2c | `document_pages` (each PDF's page text), `officer_profiles`, `drafts` (facts as JSONB, `revision`); `generations.draft_id`, `generations.conversation_id` nullable, a check that a call belongs to a chat or a draft |
+| 0008 | `orgs_roles_audit_rls` | 1 | `organisations`, `org_units`, `memberships`, `audit_events` (the existing `admin_audit` rows are copied in), `usage_counters`; grants for `app_api`/`app_worker`; RLS on `documents`, `chunks`, `conversations`, `messages`, `idempotency_keys`, `generations` |
+| 0009 | `corpus` | 3 | `collections` (with `classification`), `collection_shares`, `instruments`, `instrument_versions`, `legal_forms`, `corpus_chunks`, `corpus_snapshots`; `btree_gist`; append-only trigger; `generations.corpus_snapshot_seq` |
+| 0010 | `provisions_links_amendments` | 4 | `provisions`, `provision_links`, `amendments`, `applicability_conditions` (table only; editor in PR 8), `instrument_judicial_status`; `chunks`/`corpus_chunks` `tsv_simple` and `identifiers` |
+| 0011 | `cases` | 6 | `cases` (with `revision`, `classification`), `case_assignments`, `case_documents`, `case_chunks`, `case_parties`; `conversations.case_id`; `generations.case_id`, `generations.case_revision` |
+| 0012 | `proceedings_events_claims` | 7 | `proceedings`, `case_events`, `proceeding_status`, `claims`, `claim_evidence` |
+| 0013 | `precedents` | 8 | `precedents`, `precedent_status` |
+| 0014 | `templates_drafts` | 9 | `templates` (with `template_group`, `language`, `numeral_style`, `font_profile`), `template_blocks`, `template_annexures`, `officer_profiles`, `drafts` (with `language`, `paired_draft_id`, `batch_id`), `draft_versions`, `draft_annexures`, `draft_batches`, `approvals`, `glossary_terms`; `case_parties.name_or`, `designation_or` |
 
 Changes from the previous plan, and why:
 
 - `generations` and `prompt_registry` move from PR 7 to PR A. Replay, the regression gate and the
   provider-routing audit all need them, and PR A already changes prompts. PR 5 then needs no
   migration: a message's snapshot and retrieval confidence live on its `generations` row (the
-  earlier "fold into 0008 or not" note is removed).
+  earlier "fold into 0009 or not" note is removed).
 - `applicability_conditions` moves to PR 4's migration (it is keyed on `provision_uri`), so PR 7's
   analysis can read it without depending on PR 8.
 - RLS starts in PR 1 on the legacy tables, together with the role split, instead of first
@@ -1669,7 +1670,7 @@ product as it is today.
 - **Modifies**: `api/deps.py` (current user carries memberships), `services/auth.py`,
   `db/models.py`, `tests/test_architecture.py`.
 - **New**: `services/authorization.py`, `repositories/orgs.py`, `repositories/audit.py`.
-- **Migration**: `0007_orgs_roles_audit_rls`.
+- **Migration**: `0008_orgs_roles_audit_rls`.
 - **API**: `/api/v1/admin/orgs`, `/admin/members`, `/me` returns roles.
 - **Tests**: (unit) role matrix; audit chain verification. (Security) raw SQL as `app_api` without
   `app.user_id` returns no rows; two users alternating on one pooled connection never see each
@@ -1753,6 +1754,36 @@ product as it is today.
   - Real-GCS behaviour (permissions, soft delete, billing of interrupted uploads) must be
     checked on a real bucket; the emulator implements neither permissions nor soft delete.
 
+### PR 2c. First drafting format: the show-cause affidavit (contempt, writ appeal pending)
+
+Built ahead of the roadmap at the department's request: attach the court's order, get the
+department's show-cause affidavit in its own format. One format, done end to end, before
+templates, cases and roles (PR 1, 6, 9).
+
+- **Implements**: `POST /drafts` reads the attached order once with the model
+  (`draft-extract-v1`), which may only copy facts, each with its page and the words it was taken
+  from. Code checks each one: a fact counts as read from the order only if its quote is on that
+  page and its value is in the quote; anything else, and every paraphrase, is shown as "check
+  this". The court's directions are found word for word or marked the same way. The officer
+  completes what the order does not say (the W.A., the deponent), confirms what is doubtful, and
+  downloads a Word file in the samples' layout (A4, Times New Roman 14, 1.5 spacing, 5 cm side
+  margins, bold paragraph numbers, page numbers from page 2, index page). The wording is the
+  department's, fixed in the template; the verification clause counts its own paragraphs.
+- **Checks that block the download**: anything missing or unconfirmed; dates out of order
+  (order before its petition, contempt or appeal before the order, a stay before the order or
+  appeal); dates and years in the future. Warnings: no stay (Finance circular), an old saved age,
+  a relief that does not read on from "for", a long PDF read only in part.
+- **New**: `drafting/` (pure: evidence matching, fields, the template, the document model, Word
+  export), `services/drafting.py`, `api/drafts.py`, `repositories/drafts.py`,
+  `schemas/drafts.py`; the frontend's draft screen (fields with their source, the checks, a
+  preview drawn from the same blocks as the Word file).
+- **Modifies**: ingestion keeps each page's text (`document_pages`) so quotes can be checked;
+  `python -m app.cli documents reprocess` reads again PDFs processed before that.
+- **Migration**: `0007_drafts_document_pages` (the later migrations move up by one).
+- **Not yet**: other formats, the officer's choice of template by case state, review and
+  approval, Odia, scanned orders (the page text must be extractable). Drafts are per user until
+  PR 1 brings organisations.
+
 ### PR 3. Corpus model and admin publishing (digital PDFs only)
 
 - **Implements**: collections, shares, instruments (work URIs), versions (expressions) with both
@@ -1764,7 +1795,7 @@ product as it is today.
   `repositories/corpus.py`, `services/corpus_admin.py`, `api/admin_corpus.py`, frontend
   `features/admin/`; architecture-test rule that other modules use `CorpusReader`, not the corpus
   repositories (4.2a).
-- **Migration**: `0008_corpus` with RLS policies for collections, two-range exclusion constraints
+- **Migration**: `0009_corpus` with RLS policies for collections, two-range exclusion constraints
   (`key =`, `valid &&`, `sys &&`) and the append-only trigger.
 - **API**: `/admin/collections`, `/admin/instruments`, `/admin/versions/{id}/publish`.
 - **Tests**: (unit) lifecycle transitions. (Integration) only published is searchable; a new
@@ -1789,7 +1820,7 @@ product as it is today.
   `services/ingestion.py`.
 - **New**: `rag/ocr.py`, `rag/layout.py`, `rag/normalise.py`, `rag/provisions.py`,
   `rag/references.py`, `rag/amendments.py`, `rag/identifiers.py`.
-- **Migration**: `0009_provisions_links_amendments` (also `applicability_conditions` and
+- **Migration**: `0010_provisions_links_amendments` (also `applicability_conditions` and
   `instrument_judicial_status`, tables only).
 - **Tests**: golden tests on 20 pages of the manual (spread split, reading order, printed pages,
   R. numbers, amendment notes, a table kept whole), unit tests per parser; re-chunking from a
@@ -1831,7 +1862,7 @@ product as it is today.
 - **Modifies**: `services/chat.py` (case instead of document), `repositories/conversations.py`,
   frontend chat and sidebar (case list instead of document list).
 - **New**: `repositories/cases.py`, `services/cases.py`, `api/cases.py`, `features/cases/`.
-- **Migration**: `0010_cases` with RLS and `FORCE` on case tables; `cases.revision` and
+- **Migration**: `0011_cases` with RLS and `FORCE` on case tables; `cases.revision` and
   `classification`; `conversations.case_id`; `generations.case_id` and `case_revision`; case state
   column with its transitions in `workflow/`.
 - **Tests**: (security) isolation suite (user A vs B on every endpoint, and a test that bypasses
@@ -1856,7 +1887,7 @@ product as it is today.
   facts), `services/case_intake.py`,
   `services/analysis.py`, `services/verifier.py`, prompts `extract-v1`, `analysis-v1`,
   `verify-v1`.
-- **Migration**: `0011_proceedings_events_claims` (`proceedings`, `case_events`,
+- **Migration**: `0012_proceedings_events_claims` (`proceedings`, `case_events`,
   `proceeding_status`, `claims`, `claim_evidence`).
 - **API**: `/cases/{id}/events` (GET, PATCH confirm), `/cases/{id}/analysis` (POST, GET),
   `/cases/due` (the due list: each officer's cases by nearest hearing, response or compliance
@@ -1880,7 +1911,7 @@ product as it is today.
   `applicability_conditions` admin editor; conflict panel showing the six authority attributes
   (4.7), with no winner computed; officer's resolution recorded as an `OFFICER` input;
   `conflict` field in QA and analysis outputs; admin screens for precedent status and links.
-- **Migration**: `0012_precedents`.
+- **Migration**: `0013_precedents`.
 - **Tests**: (unit) no code path removes or reorders away a conflicting source; `legal_forms.level`
   affects display order only. (Integration) status always comes from `precedent_status` and
   follows the snapshot; a precedent with no status shows "status not recorded". (Model-quality)
@@ -1902,7 +1933,8 @@ product as it is today.
   adapted); `services/letters.py`; `prompt.py` (`draft-v1`).
 - **New**: `drafting/templates.py`, `drafting/validators.py`, `drafting/policy.py`,
   `services/drafting.py`, `api/drafts.py`.
-- **Migration**: `0013_templates_drafts`.
+- **Migration**: `0014_templates_drafts`. It extends `officer_profiles` and `drafts` from
+  PR 2c (template, version and facts already exist) rather than creating them again.
 - **Tests**: (unit) each validator against the real errors found in the samples (dates out of
   order, year mismatch, paragraph references, blank fields); a `CASE` sentence resting on an
   `unknown` row is blocked; "no stay" allowed only with a confirmed, non-stale absence; the right
@@ -1943,7 +1975,7 @@ product as it is today.
 - **Modifies**: `drafting/` (language-aware rendering and validators), `drafting/export.py`
   (fonts, language tags), worker image (Odia fonts), frontend (message catalogue, Odia web font,
   `lang` attribute, side-by-side bilingual review), `prompt.py` (`draft-or-v1`).
-- **Migration**: none (columns and `glossary_terms` arrive in `0013`).
+- **Migration**: none (columns and `glossary_terms` arrive in `0014`).
 - **Tests**: (unit) every formatter round-trips (render then parse equals the confirmed value) for
   both digit systems; NFC and code-point checks reject legacy-font output and stray Latin words;
   a glossary-rejected variant raises an issue; the date and number validators catch the sample

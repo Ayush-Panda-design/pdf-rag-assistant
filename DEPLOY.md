@@ -276,6 +276,20 @@ same settings. The commented worker at the end of `render.yaml` does this (not o
 plan). Locally, `docker compose --profile api up -d --build` starts the database, the API and a
 worker sharing one uploads volume.
 
+### After upgrading: documents uploaded before drafting
+
+Drafting checks every fact against the order's page text, which the app keeps from this version
+on. A PDF processed before has none, and starting a draft from it says to process it again.
+Once, after deploying, queue them all (the worker reads them again; nothing else changes):
+
+```
+python -m app.cli documents reprocess --dry-run   # list them
+python -m app.cli documents reprocess
+```
+
+Drafting sends the order's text to the configured model. Court papers are confidential: use a
+paid Gemini or Vertex AI key, not the free tier, which may use what it is sent.
+
 ### Before relying on a real bucket
 The automated tests run against Moto (an S3 emulator) and fake-gcs-server (a GCS emulator), so
 they prove the app's handling, not a provider's behaviour. Neither emulator enforces
