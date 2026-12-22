@@ -11,6 +11,7 @@ import { Home } from "./features/chat/Home";
 import { sessionFromHistory, useChatSessions } from "./features/chat/useChatSessions";
 import { AdminUsers } from "./features/admin/AdminUsers";
 import { DocumentList } from "./features/documents/DocumentList";
+import { DraftWorkspace } from "./features/drafting/DraftWorkspace";
 import { Sidebar } from "./features/layout/Sidebar";
 import type { View } from "./features/layout/Sidebar";
 import { Onboarding } from "./features/onboarding/Onboarding";
@@ -28,6 +29,8 @@ export default function App() {
   const selectedId = isGuest ? null : storedId;
   const document = useDocument(selectedId);
   const sessions = useChatSessions();
+  // The PDF whose drafts are open in place of its chat.
+  const [draftingFor, setDraftingFor] = useState<string | null>(null);
   const opened = selectedId !== null && sessions.has(selectedId);
   const history = useChatHistory(selectedId, !isGuest && !opened);
   const { hydrate } = sessions;
@@ -147,8 +150,15 @@ export default function App() {
               onOpen={openChat}
               inputRef={inputRef}
             />
+          ) : document.data && opened && draftingFor === document.data.id ? (
+            <DraftWorkspace
+              key={document.data.id}
+              document={document.data}
+              onBack={() => setDraftingFor(null)}
+            />
           ) : document.data && opened ? (
             <ChatWindow
+              onDraft={() => setDraftingFor(document.data?.id ?? null)}
               key={document.data.id}
               document={document.data}
               session={sessions.get(document.data.id)}

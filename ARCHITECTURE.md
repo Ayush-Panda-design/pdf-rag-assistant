@@ -192,6 +192,30 @@ a letter. Missing details are asked for, never invented.
 
 Every turn stores the model, the prompt version, token counts and timings per stage.
 
+### Drafting a court document from an order
+
+For formats the department files often, the letter pipeline is not enough: the wording must be
+the department's own, every fact checkable, and a wrong date never reach the court. The first
+such format is the show-cause affidavit in a contempt case with the writ appeal pending.
+
+1. The officer opens a ready PDF (the court's order) and starts a draft. The model reads the
+   order's pages once (`draft-extract-v1`, the pages wrapped in `<page>` tags as data) and may
+   only copy facts: case numbers, the order date, the petitioner, the relief, the operative
+   paragraphs, each with its page and the words it came from.
+2. `app.drafting` checks every proposal against the stored page text (`document_pages`): a fact
+   is marked as read from the order only if its quote is on that page and its value is in the
+   quote. Otherwise it is marked "check this", as is every paraphrase. Nothing is inferred.
+3. The officer fills in what the order cannot say (the writ appeal, the deponent; saved to an
+   officer profile for next time) and confirms what is doubtful. Each save carries the draft's
+   revision, so a second window cannot overwrite it silently.
+4. The template's checks run on every view: missing or unconfirmed facts, dates out of order
+   and dates in the future block the download; others warn. The wording comes from the template,
+   with the verification clause counting its own paragraphs.
+5. The Word file is rendered from the same layout blocks the preview shows, in the samples'
+   layout. It has no author in its properties and its name carries only the case number.
+
+The model call is recorded in `generations` against the draft (`draft_id`), like a chat's.
+
 ## 6. Data model
 
 | Table | Holds |
@@ -208,8 +232,11 @@ Every turn stores the model, the prompt version, token counts and timings per st
 | `idempotency_keys` | the first result of a chat POST sent with an `Idempotency-Key`, returned for repeats for 24 hours |
 | `generations` | one row per model call: model, prompt version, hashes of the prompt and schema, chunks retrieved, output, tokens, latency; deleted with its conversation |
 | `prompt_registry` | every prompt version, prompt hash and schema hash combination ever sent |
+| `document_pages` | each PDF's text, page by page, so a draft's quotes can be checked against it |
+| `drafts` | a court document being drafted: its template and version, the facts with where each came from, a revision number, when it was downloaded |
+| `officer_profiles` | the deponent details an officer saved, and when the age was recorded |
 
-Schema changes go through Alembic migrations (six so far). Every table that holds user content has
+Schema changes go through Alembic migrations (seven so far). Every table that holds user content has
 an `owner_id`, and every repository method takes it, so a query cannot be written without it.
 
 ## 7. Frontend
@@ -309,4 +336,6 @@ React 19 and TypeScript (strict), built with Vite, data fetching and caching wit
   so documents that finished processing keep working.
 - The free Gemini tier has low limits and may use submitted content. Use non-confidential files.
 - Only English full-text search is configured.
+- Drafting has one format so far, reads only PDFs with a text layer (not scans), and keeps
+  drafts per user (no sharing or approval yet).
 - No metrics or tracing, only logs.

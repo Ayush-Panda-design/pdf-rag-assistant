@@ -95,3 +95,15 @@ def test_failed_chunk_insert_leaves_no_partial_rows(engine: Engine) -> None:
             conn.scalar(text("SELECT count(*) FROM documents WHERE id = :i"), {"i": document_id})
             == 0
         )
+
+
+def test_a_model_call_record_must_belong_to_a_chat_or_a_draft(engine: Engine) -> None:
+    with pytest.raises(IntegrityError, match="ck_generations_parent"), engine.begin() as conn:
+        conn.execute(
+            text(
+                "INSERT INTO generations (id, owner_id, kind, model, prompt_version, prompt_hash,"
+                " schema_hash, temperature, retrieved_chunk_ids, outcome, output, created_at)"
+                " VALUES (:id, 'o', 'qa', 'm', 'v', 'h', 'h', 0, '[]', 'ok', '{}', now())"
+            ),
+            {"id": uuid.uuid4()},
+        )

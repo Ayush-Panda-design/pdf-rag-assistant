@@ -59,3 +59,20 @@ export type ChatHistoryItem = Api.ChatHistoryItem;
 
 /** The latest saved chat about a document. `conversation_id` is null before the first message. */
 export type ChatHistory = Api.ChatHistory;
+
+/**
+ * A court document being drafted from an uploaded order. Each field says where its value came
+ * from: `found` (read from the order and checked against the PDF, with `page` and `quote`),
+ * `check` (proposed from the order but not confirmed; blocks the download until the officer
+ * confirms or corrects it), `entered` (typed or confirmed by the officer), `profile` (the
+ * officer's saved details) or `default` (the department's usual wording). `can_export` is
+ * false while any `issues` entry is blocking.
+ */
+export type DraftView = Api.DraftView;
+export type DraftField = Api.FieldView;
+export type DraftFieldStatus = NonNullable<DraftField["status"]>;
+export type DraftIssue = Api.IssueView;
+export type DraftDirection = Api.DirectionView;
+export type DraftSummary = Api.DraftSummary;
+export type PreviewBlock = Api.PreviewBlock;
+export type UpdateDraftRequest = Api.UpdateDraftRequest;

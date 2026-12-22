@@ -1,5 +1,7 @@
 """Uniform JSON error bodies: {"error": {"code", "message", "request_id"}}."""
 
+import logging
+
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
@@ -7,6 +9,8 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.core.errors import AppError, RateLimited, RetryLater
 from app.core.request_context import current_request_id
+
+logger = logging.getLogger("app.errors")
 
 
 def error_response(
@@ -46,6 +50,13 @@ def register_error_handlers(app: FastAPI) -> None:
 
     @app.exception_handler(AppError)
     async def _app_error(_: Request, exc: AppError) -> JSONResponse:
+        if exc.status_code >= 500:
+            # The client sees only the code and the request id; this line, keyed by the same
+            # request id, says what went wrong.
+            logger.warning(
+                "request_failed",
+                extra={"ctx": {"code": exc.code, "reason": exc.reason or exc.message}},
+            )
         return error_response(exc.status_code, exc.code, exc.message)
 
     @app.exception_handler(RequestValidationError)

@@ -79,12 +79,21 @@ class GeminiLLMClient:
         # retried: the same prompt would most likely fail the same way.
         text = response.text
         if not text:
-            raise ProviderError("The provider returned an empty response.")
+            raise ProviderError(
+                "The provider returned an empty response.",
+                reason=f"empty reply ({_finish(response)})",
+            )
         try:
             parsed = schema.model_validate_json(text)
         except ValidationError as exc:
+            # The counts and the finish reason tell a cut-off reply from a wrong shape; the
+            # reply itself is not logged, since it quotes the document.
             raise ProviderError(
-                "The provider returned a response in an unexpected format."
+                "The provider returned a response in an unexpected format.",
+                reason=(
+                    f"reply did not match {schema.__name__}: {exc.error_count()} errors, "
+                    f"{len(text)} chars ({_finish(response)})"
+                ),
             ) from exc
 
         usage = response.usage_metadata
@@ -94,3 +103,17 @@ class GeminiLLMClient:
             tokens_in=usage.prompt_token_count if usage else None,
             tokens_out=usage.candidates_token_count if usage else None,
         )
+
+
+def _finish(response: types.GenerateContentResponse) -> str:
+    """Why Gemini stopped, e.g. "finish_reason=MAX_TOKENS" or "block_reason=SAFETY"."""
+    parts: list[str] = []
+    feedback = getattr(response, "prompt_feedback", None)
+    block = getattr(feedback, "block_reason", None)
+    if block:
+        parts.append(f"block_reason={getattr(block, 'name', block)}")
+    candidates = getattr(response, "candidates", None) or []
+    finish = getattr(candidates[0], "finish_reason", None) if candidates else None
+    if finish:
+        parts.append(f"finish_reason={getattr(finish, 'name', finish)}")
+    return ", ".join(parts) or "no finish reason"

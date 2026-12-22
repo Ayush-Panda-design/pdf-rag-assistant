@@ -262,3 +262,43 @@ def test_a_per_minute_limit_is_still_just_busy_and_retried() -> None:
 
     minute = translate_provider_error(quota_error("Rate limit: requests per minute exceeded"))
     assert isinstance(minute, ProviderBusy) and is_retryable(minute)
+
+
+# --- the log-only reason behind a provider error -----------------------------------------------
+
+
+def test_a_refused_request_keeps_googles_status_and_message_as_the_reason() -> None:
+    refused = genai_errors.APIError(
+        403, {"error": {"code": 403, "status": "PERMISSION_DENIED", "message": "API key revoked."}}
+    )
+    with pytest.raises(ProviderError) as caught:
+        call(gemini([refused]))
+    assert caught.value.reason == "HTTP 403 PERMISSION_DENIED: API key revoked."
+    assert caught.value.message == ProviderError.message  # the client still sees the generic text
+    assert FAKE_KEY not in (caught.value.reason or "")
+
+
+def test_an_empty_reply_records_why_gemini_stopped() -> None:
+    blocked = SimpleNamespace(
+        text=None,
+        usage_metadata=None,
+        prompt_feedback=SimpleNamespace(block_reason=SimpleNamespace(name="SAFETY")),
+        candidates=[],
+    )
+    with pytest.raises(ProviderError) as caught:
+        call(gemini([blocked]))
+    assert caught.value.reason == "empty reply (block_reason=SAFETY)"
+
+
+def test_a_malformed_reply_is_described_without_its_text() -> None:
+    cut_off = SimpleNamespace(
+        text='{"answerable": true, "claims": [{"kind": "fact", "text": "Secret clause',
+        usage_metadata=None,
+        candidates=[SimpleNamespace(finish_reason=SimpleNamespace(name="MAX_TOKENS"))],
+    )
+    with pytest.raises(ProviderError) as caught:
+        call(gemini([cut_off]))
+    reason = caught.value.reason or ""
+    assert reason.startswith("reply did not match QAModelOutput:")
+    assert "finish_reason=MAX_TOKENS" in reason
+    assert "Secret clause" not in reason

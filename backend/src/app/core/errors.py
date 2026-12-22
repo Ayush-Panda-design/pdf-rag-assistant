@@ -6,9 +6,12 @@ class AppError(Exception):
     code = "INTERNAL_ERROR"
     message = "Something went wrong."
 
-    def __init__(self, message: str | None = None) -> None:
+    def __init__(self, message: str | None = None, *, reason: str | None = None) -> None:
         super().__init__(message or self.message)
         self.message = message or self.message
+        # What actually went wrong, for the logs only: the client sees `code` and `message`.
+        # It must never hold secrets or document text.
+        self.reason = reason
 
 
 class NotFoundError(AppError):
@@ -79,10 +82,11 @@ class StorageUnavailable(AppError):
     code = "STORAGE_UNAVAILABLE"
     message = "File storage is not responding. Please try again in a minute."
 
+    reason: str
+
     def __init__(self, *, operation: str, reason: str) -> None:
-        super().__init__()
+        super().__init__(reason=reason)
         self.operation = operation
-        self.reason = reason
 
     def __str__(self) -> str:
         return f"{self.message} ({self.operation}: {self.reason})"
@@ -228,3 +232,25 @@ class IdempotencyKeyReused(AppError):
     status_code = 422
     code = "IDEMPOTENCY_KEY_REUSED"
     message = "This request key was already used for a different request."
+
+
+class DocumentNeedsReprocessing(AppError):
+    status_code = 409
+    code = "DOCUMENT_NEEDS_REPROCESSING"
+    message = (
+        "This PDF was read before drafting was available, so its page text was not kept. "
+        "Ask the administrator to run `python -m app.cli documents reprocess`, or delete the "
+        "PDF and upload it again."
+    )
+
+
+class DraftChanged(AppError):
+    status_code = 409
+    code = "DRAFT_CHANGED"
+    message = "This draft was changed in another window. Reload it to see the latest version."
+
+
+class DraftHasIssues(AppError):
+    status_code = 409
+    code = "DRAFT_HAS_ISSUES"
+    message = "Fix the points marked on the draft before downloading it."

@@ -146,6 +146,17 @@ export interface ClaimView {
   source_ids: string[];
 }
 
+export interface CreateDraftRequest {
+  document_id: string;
+  template?: string;
+}
+
+export interface DirectionView {
+  text: string;
+  page: number | null;
+  status: "found" | "check" | "entered" | "profile" | "default";
+}
+
 export interface DocumentView {
   id: string;
   filename: string;
@@ -155,8 +166,57 @@ export interface DocumentView {
   created_at: string;
 }
 
+export interface DraftSummary {
+  id: string;
+  template: string;
+  title: string;
+  created_at: string;
+  updated_at: string;
+  exported_at: string | null;
+}
+
+export interface DraftView {
+  id: string;
+  document_id: string;
+  template: string;
+  title: string;
+  revision: number;
+  fields: FieldView[];
+  directions: DirectionView[];
+  issues: IssueView[];
+  can_export: boolean;
+  preview: PreviewBlock[];
+  pages_read: number | null;
+  pages_total: number | null;
+  created_at: string;
+  updated_at: string;
+  exported_at: string | null;
+}
+
+export interface FieldView {
+  name: string;
+  label: string;
+  group: string;
+  kind: "number" | "year" | "date" | "text" | "longtext" | "choice";
+  required: boolean;
+  options: string[];
+  help: string;
+  profile: boolean;
+  value: string | null;
+  status: "found" | "check" | "entered" | "profile" | "default" | null;
+  page: number | null;
+  quote: string | null;
+}
+
 export interface GoogleLoginRequest {
   credential: string;
+}
+
+export interface IssueView {
+  code: string;
+  severity: "blocking" | "warning" | "info";
+  message: string;
+  fields: string[];
 }
 
 export interface LetterSegmentView {
@@ -168,6 +228,37 @@ export interface LetterSegmentView {
 export interface LoginRequest {
   email: string;
   password: string;
+}
+
+/** One block of the rendered document, drawn by the preview as the Word file lays it out. */
+export interface PreviewBlock {
+  type: "paragraph" | "table" | "page_break";
+  align: "left" | "center" | "right" | "justify" | null;
+  style: "body" | "quote" | "heading" | "caption" | null;
+  number: number | null;
+  indent_first: boolean;
+  runs: PreviewRun[];
+  rows: string[][];
+}
+
+export interface PreviewRun {
+  text: string;
+  bold: boolean;
+  underline: boolean;
+  italic: boolean;
+}
+
+export interface ProfileUpdate {
+  fields: Record<string, string | null>;
+}
+
+export interface ProfileView {
+  fields: Record<string, string | null>;
+  age_recorded_on: string | null;
+}
+
+export interface RereadRequest {
+  revision: number;
 }
 
 export interface SearchHit {
@@ -198,8 +289,21 @@ export interface SignupRequest {
   name?: string;
 }
 
+export interface TemplateView {
+  id: string;
+  title: string;
+}
+
 export interface TopicsView {
   topics: string[];
+}
+
+export interface UpdateDraftRequest {
+  revision: number;
+  fields?: Record<string, string | null>;
+  confirm?: string[];
+  directions?: string[] | null;
+  save_profile?: boolean;
 }
 
 export interface UploadResponse {

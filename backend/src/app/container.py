@@ -26,6 +26,7 @@ from app.services.admin import AdminService
 from app.services.auth import AuthPolicy, AuthService, GoogleVerifier
 from app.services.chat import ChatService
 from app.services.documents import DocumentService
+from app.services.drafting import DraftingService
 from app.services.grounding import ContextProvider
 from app.services.idempotency import IdempotencyService
 from app.services.ingestion import IngestionProcessor
@@ -283,6 +284,10 @@ class Container:
             lease_seconds=self._settings.idempotency_lease_seconds,
             ttl_hours=self._settings.idempotency_ttl_hours,
         )
+
+    def drafting_service(self, session: Session) -> DraftingService:
+        # Extraction copies facts; it must not vary between runs.
+        return DraftingService(session=session, llm=self.llm, temperature=0.0)
 
     def document_service(self, session: Session) -> DocumentService:
         return DocumentService(session, self.storage)

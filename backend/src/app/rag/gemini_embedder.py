@@ -65,7 +65,10 @@ class GeminiEmbedder:
                 raise translate_provider_error(exc) from exc
             vectors = [list(e.values or []) for e in response.embeddings or []]
             if len(vectors) != len(batch) or any(len(v) != self._dimension for v in vectors):
-                raise ProviderError("The provider returned embeddings of an unexpected shape.")
+                raise ProviderError(
+                    "The provider returned embeddings of an unexpected shape.",
+                    reason=f"{len(vectors)} vectors for {len(batch)} texts",
+                )
             return vectors
 
         return retry_call(

@@ -221,3 +221,342 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+
+/* --- Drafting a court document from an uploaded order -------------------------------------- */
+
+.chat-draft {
+  margin-left: auto;
+}
+
+.chat-draft + .chat-restart {
+  margin-left: 0;
+}
+
+.draft {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  width: 100%;
+  max-width: 1280px;
+  margin: 0 auto;
+  padding: 20px 24px 48px;
+  overflow-y: auto;
+  height: 100%;
+}
+
+.draft-header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.draft-header h1 {
+  font-size: 1.25rem;
+  margin: 0;
+}
+
+.draft-start,
+.draft-issues,
+.draft-group {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 16px 18px;
+}
+
+.draft-start h2,
+.draft-issues h2 {
+  font-size: 1rem;
+  margin: 0 0 6px;
+}
+
+.draft-issues ul {
+  margin: 0;
+  padding-left: 20px;
+}
+
+.draft-issues li {
+  margin: 4px 0;
+}
+
+.draft-issues a {
+  color: inherit;
+}
+
+.issue-blocking {
+  color: var(--error-text);
+}
+
+.issue-warning {
+  color: var(--info-text);
+}
+
+.issue-info {
+  color: var(--muted);
+}
+
+.draft-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  gap: 8px;
+}
+
+.draft-list li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.draft-columns {
+  display: grid;
+  grid-template-columns: minmax(320px, 1fr) minmax(360px, 1.1fr);
+  gap: 20px;
+  align-items: start;
+}
+
+@media (max-width: 1000px) {
+  .draft-columns {
+    grid-template-columns: 1fr;
+  }
+}
+
+.draft-form {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.draft-group {
+  margin: 0;
+  display: grid;
+  gap: 14px;
+}
+
+.draft-group legend {
+  font-weight: 600;
+  padding: 0 6px;
+}
+
+.draft-field {
+  display: grid;
+  gap: 4px;
+  padding-left: 10px;
+  border-left: 3px solid transparent;
+}
+
+.draft-field label {
+  font-weight: 500;
+  font-size: 0.92rem;
+}
+
+.draft-field input,
+.draft-field select,
+.draft-field textarea,
+.draft-group textarea {
+  font: inherit;
+  padding: 7px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  width: 100%;
+}
+
+.draft-check,
+.draft-missing,
+.draft-problem {
+  border-left-color: var(--accent);
+}
+
+.draft-source {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  font-size: 0.82rem;
+}
+
+.draft-source details summary {
+  cursor: pointer;
+  color: var(--muted);
+}
+
+.draft-source q {
+  display: block;
+  margin-top: 4px;
+  padding: 6px 8px;
+  background: var(--surface-2);
+  border-radius: 6px;
+  font-family: var(--serif);
+}
+
+.draft-badge {
+  border-radius: 999px;
+  padding: 1px 8px;
+  background: var(--surface-2);
+  color: var(--muted);
+}
+
+.badge-found {
+  background: #e3f1e6;
+  color: #24593a;
+}
+
+.badge-check,
+.badge-missing {
+  background: var(--error-bg);
+  color: var(--error-text);
+}
+
+.badge-entered,
+.badge-profile {
+  background: var(--info-bg);
+  color: var(--info-text);
+}
+
+.draft-confirm {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.88rem;
+  font-weight: 400;
+}
+
+.draft-help {
+  margin: 0;
+  font-size: 0.8rem;
+}
+
+.draft-error {
+  color: var(--error-text);
+  margin: 0;
+  font-size: 0.88rem;
+}
+
+.draft-quote {
+  margin: 0;
+  padding: 8px 12px;
+  border-left: 3px solid var(--border);
+  background: var(--surface-2);
+  border-radius: 6px;
+  font-family: var(--serif);
+}
+
+.draft-quote.draft-check {
+  border-left-color: var(--accent);
+}
+
+.draft-quote p {
+  margin: 0 0 6px;
+  white-space: pre-wrap;
+}
+
+.draft-row,
+.draft-actions {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.draft-side {
+  position: sticky;
+  top: 0;
+  display: grid;
+  gap: 12px;
+}
+
+.draft-download {
+  display: grid;
+  gap: 8px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 14px 16px;
+}
+
+/* The preview imitates the Word page: Times New Roman, wide side margins, 1.5 spacing. */
+.draft-paper {
+  background: #fff;
+  border: 1px solid var(--border);
+  box-shadow: 0 2px 10px rgb(0 0 0 / 0.06);
+  padding: 32px 18%;
+  max-height: 70vh;
+  overflow-y: auto;
+  font-family: "Times New Roman", Times, serif;
+  font-size: 15px;
+  line-height: 1.5;
+  color: #111;
+}
+
+.pv {
+  margin: 0 0 8px;
+}
+
+.pv-center {
+  text-align: center;
+}
+
+.pv-right {
+  text-align: right;
+}
+
+.pv-justify {
+  text-align: justify;
+}
+
+.pv-quote {
+  margin-left: 1.5em;
+  text-indent: 2em;
+  font-style: italic;
+  font-weight: 700;
+}
+
+.pv-italic {
+  font-style: italic;
+}
+
+.pv-indent {
+  text-indent: 2.5em;
+}
+
+.pv-num {
+  display: inline-block;
+  min-width: 2em;
+}
+
+.pv-bold {
+  font-weight: 700;
+}
+
+.pv-under {
+  text-decoration: underline;
+}
+
+.pv-gap {
+  background: #fde2db;
+  color: #8f2415;
+  font-family: Inter, system-ui, sans-serif;
+  font-size: 0.8em;
+  padding: 0 3px;
+  border-radius: 3px;
+}
+
+.pv-break {
+  border: 0;
+  border-top: 2px dashed var(--border);
+  margin: 24px -20%;
+}
+
+.pv-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.pv-table th,
+.pv-table td {
+  border: 1px solid #333;
+  padding: 4px 6px;
+  vertical-align: top;
+}
