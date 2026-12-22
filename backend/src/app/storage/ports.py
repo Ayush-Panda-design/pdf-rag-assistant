@@ -50,6 +50,27 @@ class FileStorage(Protocol):
         ...
 
 
+@dataclass(frozen=True)
+class StorageCheck:
+    """What `python -m app.cli storage check` and the production start-up check report."""
+
+    read_write: bool
+    publicly_readable: bool | None  # None: the store did not give an answer either way
+    # Days a deleted or overwritten object stays recoverable (GCS soft delete); None when the
+    # store has no such setting or it could not be read.
+    soft_delete_days: float | None = None
+
+    @property
+    def ok(self) -> bool:
+        return self.read_write and self.publicly_readable is False
+
+
+class CheckableStorage(Protocol):
+    """A cloud store that can check its own access and privacy."""
+
+    def check(self) -> StorageCheck: ...
+
+
 def check_key(key: str) -> str:
     """Refuse keys that could escape the storage area or collide with folder semantics."""
     parts = key.split("/")

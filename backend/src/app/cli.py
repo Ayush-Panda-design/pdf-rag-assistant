@@ -18,14 +18,13 @@ from typing import TextIO
 
 from sqlalchemy.orm import Session, sessionmaker
 
-from app.container import build_storage
+from app.container import build_storage, checkable
 from app.core.config import get_settings
 from app.core.errors import StorageUnavailable
 from app.db.session import create_db_engine, create_session_factory
 from app.repositories.outbox import OutboxRepository
 from app.services.storage_cleanup import StorageReconciler
 from app.storage.ports import FileStorage
-from app.storage.s3 import S3FileStorage
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -88,17 +87,22 @@ def _storage(
     grace_hours: float,
 ) -> int:
     if args.command == "check":
-        if not isinstance(storage, S3FileStorage):
+        store = checkable(storage)
+        if store is None:
             out.write("local storage: nothing to check\n")
             return 0
         try:
-            result = storage.check()
+            result = store.check()
         except StorageUnavailable as exc:
             out.write(f"FAILED: {exc.operation}: {exc.reason}\n")
             return 1
         public = {True: "PUBLIC (make the bucket private)", False: "private", None: "unknown"}
         out.write(f"read/write: {'ok' if result.read_write else 'FAILED'}\n")
         out.write(f"anonymous read: {public[result.publicly_readable]}\n")
+        if result.soft_delete_days is not None:
+            days = result.soft_delete_days
+            note = "deletes are final" if days == 0 else "deleted files stay recoverable and billed"
+            out.write(f"soft delete: {days:g} days ({note})\n")
         return 0 if result.ok else 1
 
     reconciler = StorageReconciler(

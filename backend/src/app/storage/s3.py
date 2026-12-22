@@ -26,7 +26,7 @@ from botocore.config import Config
 from botocore.exceptions import BotoCoreError, ClientError
 
 from app.core.errors import StorageUnavailable
-from app.storage.ports import StoredObject, check_key, owner_folder
+from app.storage.ports import StorageCheck, StoredObject, check_key, owner_folder
 
 logger = logging.getLogger("app.storage")
 
@@ -224,7 +224,7 @@ class S3FileStorage:
                 codes = sorted({str(e.get("Code", "")) for e in response["Errors"]})
                 raise self._unavailable("delete", prefix, ",".join(codes))
 
-    def check(self) -> "StorageCheck":
+    def check(self) -> StorageCheck:
         """Write, read and delete a probe object, and try to read it with no credentials."""
         key = "healthcheck/probe.txt"
         self.write_bytes(key, b"probe")
@@ -248,16 +248,6 @@ class S3FileStorage:
         except BotoCoreError:
             return None
         return True
-
-
-class StorageCheck:
-    def __init__(self, *, read_write: bool, publicly_readable: bool | None) -> None:
-        self.read_write = read_write
-        self.publicly_readable = publicly_readable
-
-    @property
-    def ok(self) -> bool:
-        return self.read_write and self.publicly_readable is False
 
 
 def _code(exc: ClientError) -> str:

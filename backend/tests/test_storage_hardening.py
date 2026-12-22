@@ -283,7 +283,9 @@ def test_production_refuses_to_start_on_a_public_bucket(monkeypatch: pytest.Monk
         )
         with pytest.raises(RuntimeError, match="publicly readable"):
             check_storage_on_start(settings, storage)
-        check_storage_on_start(settings.model_copy(update={"s3_require_private": False}), storage)
+        check_storage_on_start(
+            settings.model_copy(update={"storage_require_private": False}), storage
+        )
 
 
 def test_an_unreachable_store_at_startup_only_warns(caplog: pytest.LogCaptureFixture) -> None:

@@ -1727,6 +1727,32 @@ product as it is today.
     and after a crash in embedding resumes without extracting again (`EDUCATION_MANUAL_PDF`
     test, skipped where the file is absent).
 
+### PR 2b. Google Cloud Storage
+
+- **Implements**: `STORAGE_BACKEND=gcs`, a `FileStorage` on Google's own client library, next
+  to local disk and S3, which stay as they are. One store per deployment, chosen by setting.
+- **Modifies**: `storage/gcs.py` (new), `storage/ports.py` (the privacy check is shared),
+  `container.py`, `core/config.py`, `cli.py`, CI (a GCS emulator), DEPLOY.md.
+- **Migration**: none. Keys are the same on every store, so moving between stores is a bucket
+  copy and a settings change.
+- **Tests**: the storage contract also runs against fake-gcs-server; GCS-specific tests cover
+  error mapping without provider text, explicit upload retries and timeouts, an upload cut off
+  partway (no object), the privacy check, the soft-delete report, and one document end to end
+  (upload, process, sweep, delete). CI fails rather than skips if the emulator is missing.
+- **Depends on**: PR 2 (the storage interface, outbox cleanup and sweep).
+- **Built** (decisions made while implementing):
+  - Google's client, not GCS's S3-compatible endpoint: that endpoint needs HMAC keys, cannot
+    use Cloud Run's own identity, and does not support the batch delete the S3 adapter uses.
+  - Uploads pass a retry policy explicitly, because the library does not retry an upload
+    unless told to. Repeating one is safe: a key always receives the same bytes. Writes are not
+    create-only (`if_generation_match=0`): retrying a failed document rewrites its PDF under the
+    same key, and stale workers are already fenced by attempt (PR 2).
+  - Soft delete (on by default, 7 days) keeps deleted and overwritten objects recoverable and
+    billed, invisible to the app and the sweep. It is a bucket setting the department chooses;
+    DEPLOY.md recommends turning it off, and the start-up check warns when it is on.
+  - Real-GCS behaviour (permissions, soft delete, billing of interrupted uploads) must be
+    checked on a real bucket; the emulator implements neither permissions nor soft delete.
+
 ### PR 3. Corpus model and admin publishing (digital PDFs only)
 
 - **Implements**: collections, shares, instruments (work URIs), versions (expressions) with both

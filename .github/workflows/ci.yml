@@ -51,7 +51,18 @@ jobs:
       - name: Type check
         run: uv run mypy
 
-      - name: Tests (real Postgres with pgvector)
+      # Google Cloud Storage emulator. Started here rather than as a service container,
+      # because it needs command-line flags (plain http on a fixed port).
+      - name: Start the GCS emulator
+        run: |
+          docker run -d --name fake-gcs -p 4443:4443 fsouza/fake-gcs-server:1.52.2 \
+            -scheme http -port 4443 -external-url http://localhost:4443
+          for i in $(seq 30); do curl -sf http://localhost:4443/storage/v1/b && break; sleep 1; done
+
+      - name: Tests (real Postgres with pgvector, S3 and GCS emulators)
+        env:
+          TEST_GCS_ENDPOINT: http://localhost:4443
+          REQUIRE_GCS_TESTS: "1"
         run: uv run pytest -q
 
   frontend:
