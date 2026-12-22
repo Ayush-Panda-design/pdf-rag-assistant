@@ -21,6 +21,13 @@ class Job:
     attempts: int
 
 
+@dataclass(frozen=True)
+class JobProgress:
+    done: int
+    total: int  # 0: not known yet, or a short document that is done in one go
+    paused: bool
+
+
 class JobQueue(Protocol):
     def enqueue(self, *, document_id: str, kind: str) -> str: ...
 
@@ -51,6 +58,15 @@ class JobQueue(Protocol):
 
     def release(self, job_id: str, error: str, *, attempt: int) -> None:
         """Return a running job to the queue for another attempt."""
+        ...
+
+    def pause(self, job_id: str, error: str, *, attempt: int, seconds: int) -> None:
+        """Return a running job to the queue, not to be claimed for this long. Unlike release,
+        it does not count as a failed try."""
+        ...
+
+    def record_progress(self, job_id: str, *, attempt: int, done: int, total: int) -> None:
+        """Note that part of a long job was saved; earlier failed tries no longer count."""
         ...
 
     def recover_stale(self, *, older_than_seconds: int, max_attempts: int) -> int:

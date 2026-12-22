@@ -1580,13 +1580,14 @@ are made; the order respects dependencies.
 | 0005 | `generations_prompt_registry` | A | `generations` (no case or snapshot columns yet), `prompt_registry`; a reply's calls are found by `generations.message_id` |
 | 0006 | `job_steps_outbox_idempotency` | B | `job_steps`, `outbox`, `outbox_consumed`, `idempotency_keys` |
 | 0007 | `drafts_document_pages` | 2c | `document_pages` (each PDF's page text), `officer_profiles`, `drafts` (facts as JSONB, `revision`); `generations.draft_id`, `generations.conversation_id` nullable, a check that a call belongs to a chat or a draft |
-| 0008 | `orgs_roles_audit_rls` | 1 | `organisations`, `org_units`, `memberships`, `audit_events` (the existing `admin_audit` rows are copied in), `usage_counters`; grants for `app_api`/`app_worker`; RLS on `documents`, `chunks`, `conversations`, `messages`, `idempotency_keys`, `generations` |
-| 0009 | `corpus` | 3 | `collections` (with `classification`), `collection_shares`, `instruments`, `instrument_versions`, `legal_forms`, `corpus_chunks`, `corpus_snapshots`; `btree_gist`; append-only trigger; `generations.corpus_snapshot_seq` |
-| 0010 | `provisions_links_amendments` | 4 | `provisions`, `provision_links`, `amendments`, `applicability_conditions` (table only; editor in PR 8), `instrument_judicial_status`; `chunks`/`corpus_chunks` `tsv_simple` and `identifiers` |
-| 0011 | `cases` | 6 | `cases` (with `revision`, `classification`), `case_assignments`, `case_documents`, `case_chunks`, `case_parties`; `conversations.case_id`; `generations.case_id`, `generations.case_revision` |
-| 0012 | `proceedings_events_claims` | 7 | `proceedings`, `case_events`, `proceeding_status`, `claims`, `claim_evidence` |
-| 0013 | `precedents` | 8 | `precedents`, `precedent_status` |
-| 0014 | `templates_drafts` | 9 | `templates` (with `template_group`, `language`, `numeral_style`, `font_profile`), `template_blocks`, `template_annexures`, `officer_profiles`, `drafts` (with `language`, `paired_draft_id`, `batch_id`), `draft_versions`, `draft_annexures`, `draft_batches`, `approvals`, `glossary_terms`; `case_parties.name_or`, `designation_or` |
+| 0008 | `job_pause_progress` | 2c | `jobs`: `available_at`, `progress_attempt`, `progress_at`, `progress_done`, `progress_total`, so a long document can pause for a daily AI quota and resume |
+| 0009 | `orgs_roles_audit_rls` | 1 | `organisations`, `org_units`, `memberships`, `audit_events` (the existing `admin_audit` rows are copied in), `usage_counters`; grants for `app_api`/`app_worker`; RLS on `documents`, `chunks`, `conversations`, `messages`, `idempotency_keys`, `generations` |
+| 0010 | `corpus` | 3 | `collections` (with `classification`), `collection_shares`, `instruments`, `instrument_versions`, `legal_forms`, `corpus_chunks`, `corpus_snapshots`; `btree_gist`; append-only trigger; `generations.corpus_snapshot_seq` |
+| 0011 | `provisions_links_amendments` | 4 | `provisions`, `provision_links`, `amendments`, `applicability_conditions` (table only; editor in PR 8), `instrument_judicial_status`; `chunks`/`corpus_chunks` `tsv_simple` and `identifiers` |
+| 0012 | `cases` | 6 | `cases` (with `revision`, `classification`), `case_assignments`, `case_documents`, `case_chunks`, `case_parties`; `conversations.case_id`; `generations.case_id`, `generations.case_revision` |
+| 0013 | `proceedings_events_claims` | 7 | `proceedings`, `case_events`, `proceeding_status`, `claims`, `claim_evidence` |
+| 0014 | `precedents` | 8 | `precedents`, `precedent_status` |
+| 0015 | `templates_drafts` | 9 | `templates` (with `template_group`, `language`, `numeral_style`, `font_profile`), `template_blocks`, `template_annexures`, `officer_profiles`, `drafts` (with `language`, `paired_draft_id`, `batch_id`), `draft_versions`, `draft_annexures`, `draft_batches`, `approvals`, `glossary_terms`; `case_parties.name_or`, `designation_or` |
 
 Changes from the previous plan, and why:
 
@@ -1975,7 +1976,7 @@ templates, cases and roles (PR 1, 6, 9).
 - **Modifies**: `drafting/` (language-aware rendering and validators), `drafting/export.py`
   (fonts, language tags), worker image (Odia fonts), frontend (message catalogue, Odia web font,
   `lang` attribute, side-by-side bilingual review), `prompt.py` (`draft-or-v1`).
-- **Migration**: none (columns and `glossary_terms` arrive in `0014`).
+- **Migration**: none (columns and `glossary_terms` arrive in `0015`).
 - **Tests**: (unit) every formatter round-trips (render then parse equals the confirmed value) for
   both digit systems; NFC and code-point checks reject legacy-font output and stray Latin words;
   a glossary-rejected variant raises an issue; the date and number validators catch the sample

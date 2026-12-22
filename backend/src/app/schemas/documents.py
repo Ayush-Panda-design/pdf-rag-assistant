@@ -5,6 +5,12 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict
 
 
+class DocumentProgress(BaseModel):
+    percent: int
+    # The AI provider's daily limit is spent; processing continues by itself later.
+    paused: bool
+
+
 class DocumentView(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -14,6 +20,8 @@ class DocumentView(BaseModel):
     error: str | None
     page_count: int | None
     created_at: datetime
+    # Only while a document is processing, once there is something to report.
+    progress: DocumentProgress | None = None
 
 
 class UploadResponse(DocumentView):

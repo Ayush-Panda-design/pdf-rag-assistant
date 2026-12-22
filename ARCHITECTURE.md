@@ -131,6 +131,15 @@ sequenceDiagram
   that failed instead of starting over; the checkpoints are deleted when the job ends. Storing the
   chunks, marking the document ready and writing a `document_ready` event to the outbox happen in
   one transaction.
+- **Long documents on a limited AI key.** Gemini counts each chunk as a request. Sending is paced
+  below the per-minute limit (`core/pacing.py`), and a refused batch waits as long as Google
+  asks. A document with more chunks than one batch is embedded in parts, each its own step
+  (`embed_000030`), saved as it finishes. When the daily quota is spent the job is paused
+  (`jobs.available_at`), other documents go ahead, and it later resumes from the last part.
+  Failed tries are counted since a part was last saved, so a job that keeps moving is not given
+  up on; one with no progress for `JOB_QUOTA_GIVE_UP_DAYS` fails. The document's `progress` shows
+  the percentage and whether it is paused. Resuming after a restart needs storage that outlives
+  the process, so not a host's temporary disk.
 - **Embedding model is recorded** on each document. A question against a document embedded with a
   different model or size is refused (`409 EMBEDDING_MISMATCH`), because vectors from different
   models cannot be compared.
@@ -223,7 +232,7 @@ The model call is recorded in `generations` against the draft (`draft_id`), like
 | `users`, `auth_sessions` | accounts (password hash or Google id) and hashed session tokens |
 | `documents` | one row per PDF: owner, file name, status, page count, embedding model and size |
 | `chunks` | text, section, pages, the vector (HNSW index) and a full-text column (index) |
-| `jobs` | the processing queue: status, attempts, timings |
+| `jobs` | the processing queue: status, attempts, timings, progress, when a paused job may resume |
 | `conversations`, `messages` | saved chats; each message keeps its full reply as JSON so a chat reopens exactly as it was |
 | `rate_events` | one row per limited action, used for sliding-window limits |
 | `admin_audit` | one row each time an administrator opens a user's data |
@@ -236,7 +245,7 @@ The model call is recorded in `generations` against the draft (`draft_id`), like
 | `drafts` | a court document being drafted: its template and version, the facts with where each came from, a revision number, when it was downloaded |
 | `officer_profiles` | the deponent details an officer saved, and when the age was recorded |
 
-Schema changes go through Alembic migrations (seven so far). Every table that holds user content has
+Schema changes go through Alembic migrations (eight so far). Every table that holds user content has
 an `owner_id`, and every repository method takes it, so a query cannot be written without it.
 
 ## 7. Frontend

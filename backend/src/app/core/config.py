@@ -67,7 +67,10 @@ class Settings(BaseSettings):
     embedding_provider: Literal["gemini", "local"] = "gemini"
     gemini_embedding_model: str | None = None
     embedding_dim: int | None = Field(default=None, gt=0)
-    embedding_batch_size: int = Field(default=32, gt=0)
+    embedding_batch_size: int = Field(default=30, gt=0)
+    # Texts per minute sent while processing documents; 0 = no limit. Gemini counts each text as
+    # a request and the free tier allows about 100 a minute; 90 leaves room for questions.
+    embedding_texts_per_minute: int = Field(default=90, ge=0)
     # Embedding quotas are per minute, so waits must be long enough to span a reset.
     embedding_max_retries: int = Field(default=6, ge=0)
     embedding_retry_base_seconds: float = Field(default=5.0, gt=0)
@@ -145,6 +148,10 @@ class Settings(BaseSettings):
     db_pool_size: int = Field(default=5, gt=0)
     job_max_attempts: int = Field(default=3, gt=0)
     job_stale_seconds: int = Field(default=300, gt=0)
+    # When the AI provider's daily quota is spent, a document waits this long before trying
+    # again, and is given up on after this many days without any progress.
+    job_quota_pause_minutes: int = Field(default=60, gt=0)
+    job_quota_give_up_days: int = Field(default=14, gt=0)
     # Outbox delivery: attempts before an event is dead-lettered, and how long delivered events
     # and the consumers' dedup records are kept.
     outbox_max_attempts: int = Field(default=8, gt=0)

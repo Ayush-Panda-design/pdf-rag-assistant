@@ -8,8 +8,9 @@ from sqlalchemy.orm import Session
 from app.core.errors import StorageUnavailable
 from app.repositories.chunks import ChunkRepository
 from app.repositories.documents import DocumentRepository
+from app.repositories.jobs import PostgresJobQueue
 from app.repositories.outbox import OutboxRepository
-from app.schemas.documents import DocumentView
+from app.schemas.documents import DocumentProgress, DocumentView
 from app.services.suggestions import suggest_topics
 from app.storage.ports import FileStorage
 from app.workflow.events import DOCUMENT_DELETED
@@ -25,14 +26,34 @@ class DocumentService:
         self._storage = storage
 
     def get(self, *, owner_id: str, document_id: uuid.UUID) -> DocumentView:
-        return DocumentView.model_validate(
+        document = DocumentView.model_validate(
             self._documents.get(owner_id=owner_id, document_id=document_id)
         )
+        return self._with_progress([document])[0]
 
     def list_documents(self, *, owner_id: str) -> list[DocumentView]:
+        return self._with_progress(
+            [
+                DocumentView.model_validate(d)
+                for d in self._documents.list_for_owner(owner_id=owner_id)
+            ]
+        )
+
+    def _with_progress(self, documents: list[DocumentView]) -> list[DocumentView]:
+        progress = PostgresJobQueue(self._session).progress_of(
+            [d.id for d in documents if d.status == "processing"]
+        )
         return [
-            DocumentView.model_validate(d)
-            for d in self._documents.list_for_owner(owner_id=owner_id)
+            d.model_copy(
+                update={
+                    "progress": DocumentProgress(
+                        percent=p.done * 100 // p.total if p.total else 0, paused=p.paused
+                    )
+                }
+            )
+            if (p := progress.get(d.id)) is not None and (p.total or p.paused)
+            else d
+            for d in documents
         ]
 
     def topics(self, *, owner_id: str, document_id: uuid.UUID) -> list[str]:

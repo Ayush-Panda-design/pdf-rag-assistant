@@ -64,6 +64,13 @@ class Job(Base):
     last_error: Mapped[str | None] = mapped_column(Text)
     timings: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
     locked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # A queued job is not claimed before this time (a paused job); None means at once.
+    available_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # The attempt that last saved some work, and when: failed tries are counted from it.
+    progress_attempt: Mapped[int] = mapped_column(Integer, default=0)
+    progress_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    progress_done: Mapped[int | None] = mapped_column(Integer)
+    progress_total: Mapped[int | None] = mapped_column(Integer)
     created_at: Mapped[datetime] = _created_at()
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 

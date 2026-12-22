@@ -4,14 +4,22 @@ The work runs as checkpointed steps (extract, chunk, embed): a job retried after
 failure, or resumed after a crash, reuses the output of every step that finished. The final
 transaction stores the chunks, marks the document ready and emits a `document_ready` event
 together. Safe to re-run: chunk replacement is idempotent.
+
+A long document is embedded in parts, each saved as it finishes, because a free AI quota can
+stretch it over hours or days. When the daily quota runs out the job pauses and later carries on
+from the last saved part.
 """
 
+import base64
+import hashlib
 import json
 import logging
 import uuid
-from collections.abc import Callable
+from array import array
+from collections.abc import Callable, Sequence
 from contextlib import AbstractContextManager
 from dataclasses import asdict
+from functools import partial
 from pathlib import Path
 
 from sqlalchemy.orm import Session
@@ -22,6 +30,7 @@ from app.core.errors import (
     NotFoundError,
     ProviderBusy,
     ProviderError,
+    ProviderQuotaExhausted,
     ProviderTimeout,
     StorageUnavailable,
     StoredFileMissing,
@@ -76,6 +85,19 @@ def _decode_vectors(data: bytes) -> list[list[float]]:
     return [[float(x) for x in v] for v in json.loads(data)]
 
 
+def _encode_part(vectors: list[list[float]], *, made_from: str) -> bytes:
+    # Single precision, as pgvector stores them: a rulebook's parts would be 70 MB as text.
+    packed = [base64.b64encode(array("f", v).tobytes()).decode("ascii") for v in vectors]
+    return _dump({"made_from": made_from, "vectors": packed})
+
+
+def _decode_part(data: bytes, *, made_from: str) -> list[list[float]]:
+    saved = json.loads(data)
+    if saved["made_from"] != made_from:
+        raise ValueError("The saved part is from other text or another embedding model.")
+    return [array("f", base64.b64decode(v)).tolist() for v in saved["vectors"]]
+
+
 class IngestionProcessor:
     def __init__(
         self,
@@ -86,7 +108,13 @@ class IngestionProcessor:
         chunker: Chunker,
         embedder: Embedder,
         max_attempts: int,
+        embed_part_size: int = 30,
+        quota_pause_seconds: int = 3600,
+        quota_give_up_seconds: int = 14 * 86400,
     ) -> None:
+        self._embed_part_size = embed_part_size
+        self._quota_pause = quota_pause_seconds
+        self._quota_give_up = quota_give_up_seconds
         self._session_factory = session_factory
         self._storage = storage
         self._loader = loader
@@ -108,8 +136,10 @@ class IngestionProcessor:
     def _process(self, job: Job) -> None:
         try:
             self._run(job)
+        except ProviderQuotaExhausted as exc:
+            self._pause(job, exc)
         except _TRANSIENT as exc:
-            if job.attempts < self._max_attempts:
+            if self._tries(job) < self._max_attempts:
                 self._release(job, exc.message, reason=exc.reason)
             else:
                 self._fail(job, exc.message, reason=exc.reason)
@@ -167,13 +197,18 @@ class IngestionProcessor:
         )
         if not chunks:
             raise NoExtractableText()
-        vectors = runner.run(
-            steps.EMBED,
-            lambda: self._embedder.embed_documents([c.indexed_text for c in chunks]),
-            encode=_encode_vectors,
-            decode=_decode_vectors,
-            timing=timing,
-        )
+        texts = [c.indexed_text for c in chunks]
+        if len(texts) <= self._embed_part_size:
+            vectors = runner.run(
+                steps.EMBED,
+                lambda: self._embedder.embed_documents(texts),
+                encode=_encode_vectors,
+                decode=_decode_vectors,
+                timing=timing,
+            )
+        else:
+            with timing(steps.EMBED):
+                vectors = self._embed_in_parts(job, runner, texts)
 
         with self._session_factory() as session:
             # Locks the job row first: a worker that lost the job stops here, before touching
@@ -216,8 +251,63 @@ class IngestionProcessor:
                     "job_id": job.job_id,
                     "document_id": job.document_id,
                     "chunks": len(chunks),
-                    "resumed_steps": runner.skipped,
+                    "resumed_steps": len(runner.skipped),
                     "timings_ms": timer.timings_ms,
+                }
+            },
+        )
+
+    def _embed_in_parts(
+        self, job: Job, runner: StepRunner, texts: Sequence[str]
+    ) -> list[list[float]]:
+        vectors: list[list[float]] = []
+        for start in range(0, len(texts), self._embed_part_size):
+            part = texts[start : start + self._embed_part_size]
+            made_from = hashlib.sha256(
+                _dump([self._embedder.model_name, self._embedder.dimension, *part])
+            ).hexdigest()
+            already_saved = len(runner.skipped)
+            vectors.extend(
+                runner.run(
+                    steps.embed_part(start),
+                    partial(self._embedder.embed_documents, part),
+                    encode=partial(_encode_part, made_from=made_from),
+                    decode=partial(_decode_part, made_from=made_from),
+                )
+            )
+            if len(runner.skipped) == already_saved:
+                with self._session_factory() as session:
+                    PostgresJobQueue(session).record_progress(
+                        job.job_id, attempt=job.attempts, done=len(vectors), total=len(texts)
+                    )
+                    session.commit()
+        return vectors
+
+    def _tries(self, job: Job) -> int:
+        """Tries since the job last saved some work, so a long one is not given up on while it
+        is still moving."""
+        with self._session_factory() as session:
+            return PostgresJobQueue(session).failed_tries(job.job_id)
+
+    def _pause(self, job: Job, exc: ProviderQuotaExhausted) -> None:
+        with self._session_factory() as session:
+            queue = PostgresJobQueue(session)
+            waited = queue.seconds_without_progress(job.job_id)
+            if waited < self._quota_give_up:
+                queue.pause(
+                    job.job_id, exc.message, attempt=job.attempts, seconds=self._quota_pause
+                )
+                session.commit()
+        if waited >= self._quota_give_up:
+            self._fail(job, exc.message, reason=exc.reason)
+            return
+        logger.warning(
+            "ingestion_paused",
+            extra={
+                "ctx": {
+                    "job_id": job.job_id,
+                    "resume_in_seconds": self._quota_pause,
+                    "reason": exc.reason,
                 }
             },
         )

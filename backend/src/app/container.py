@@ -12,6 +12,7 @@ from app.core.breaker import CircuitBreaker
 from app.core.config import Settings
 from app.core.errors import ProviderNotConfigured, StorageUnavailable
 from app.core.logging import register_secret
+from app.core.pacing import MinutePacer
 from app.identity.google import GoogleIdTokenVerifier
 from app.llm.base import LLMClient
 from app.llm.gemini_client import GeminiLLMClient
@@ -157,6 +158,7 @@ def build_embedder(settings: Settings) -> Embedder:
             retry_base_delay=settings.embedding_retry_base_seconds,
             retry_max_delay=settings.embedding_retry_max_seconds,
             base_url=settings.gemini_api_base_url,
+            pacer=MinutePacer(settings.embedding_texts_per_minute),
         )
     raise ProviderNotConfigured("The local embedding provider is not implemented yet.")
 
@@ -214,6 +216,9 @@ class Container:
             chunker=self.chunker,
             embedder=self.embedder,
             max_attempts=settings.job_max_attempts,
+            embed_part_size=settings.embedding_batch_size,
+            quota_pause_seconds=settings.job_quota_pause_minutes * 60,
+            quota_give_up_seconds=settings.job_quota_give_up_days * 86400,
         )
         self.worker = IngestionWorker(
             session_factory=session_factory,
