@@ -18,7 +18,8 @@ _NUMBERED_KEY = re.compile(r"gemini_api_key_(\d+)", re.IGNORECASE)
 
 
 class GeminiProjectKey(BaseModel):
-    """One GEMINI_API_KEY_<n> with the Google project it belongs to, GEMINI_PROJECT_<n>."""
+    """One GEMINI_API_KEY_<n>. Each counts as its own Google project unless GEMINI_PROJECT_<n>
+    says otherwise."""
 
     number: int
     api_key: SecretStr
@@ -97,9 +98,10 @@ class Settings(BaseSettings):
 
     llm_provider: Literal["gemini", "claude"] = "gemini"
     gemini_api_key: SecretStr | None = None
-    # GEMINI_API_KEY_<n> with GEMINI_PROJECT_<n>: keys of different Google projects that share
-    # the embedding work. Without them GEMINI_API_KEY does it. Chat uses GEMINI_API_KEY, or the
-    # first numbered key when that is not set.
+    # GEMINI_API_KEY_<n>: keys of different Google projects that share the embedding work.
+    # GEMINI_PROJECT_<n> is optional; the same name on two keys makes them share one quota.
+    # Without numbered keys GEMINI_API_KEY does it. Chat uses GEMINI_API_KEY, or the first
+    # numbered key when that is not set.
     gemini_project_keys: list[GeminiProjectKey] = Field(default_factory=list)
     gemini_api_base_url: str | None = None
     gemini_model: str | None = None
@@ -273,12 +275,6 @@ class Settings(BaseSettings):
     def _check_gemini_project_keys(self) -> None:
         seen: set[str] = set()
         for key in self.gemini_project_keys:
-            if not key.project:
-                raise ValueError(
-                    f"GEMINI_API_KEY_{key.number} needs GEMINI_PROJECT_{key.number}: the Google "
-                    "project the key belongs to. Keys of one project share its quota, so give "
-                    "them the same name."
-                )
             if key.api_key.get_secret_value() in seen:
                 raise ValueError(f"GEMINI_API_KEY_{key.number} repeats an earlier key")
             seen.add(key.api_key.get_secret_value())

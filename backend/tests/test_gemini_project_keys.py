@@ -357,6 +357,13 @@ def test_numbered_keys_are_read_from_the_env_file_and_the_environment(
     assert isinstance(build_embedder(settings), GeminiEmbedder)
 
 
+def test_ten_keys_need_no_project_names_and_empty_slots_are_skipped(tmp_path: Path) -> None:
+    lines = [f"GEMINI_API_KEY_{n}={'' if n == 4 else f'key-{n}'}\n" for n in range(1, 11)]
+    credentials = gemini_credentials(settings_from(tmp_path, BASE_ENV + "".join(lines)))
+    assert [c.api_key for c in credentials] == [f"key-{n}" for n in range(1, 11) if n != 4]
+    assert len({c.project for c in credentials}) == 9  # each its own project
+
+
 def test_a_single_key_works_as_before() -> None:
     [credential] = gemini_credentials(make_settings())
     assert credential.name == "GEMINI_API_KEY"
@@ -365,7 +372,6 @@ def test_a_single_key_works_as_before() -> None:
 @pytest.mark.parametrize(
     ("lines", "message"),
     [
-        ("GEMINI_API_KEY_1=secret-one\n", "GEMINI_PROJECT_1"),
         (
             "GEMINI_API_KEY_1=secret-one\nGEMINI_PROJECT_1=a\n"
             "GEMINI_API_KEY_2=secret-one\nGEMINI_PROJECT_2=b\n",
@@ -373,7 +379,7 @@ def test_a_single_key_works_as_before() -> None:
         ),
     ],
 )
-def test_a_key_must_name_its_project_and_errors_never_show_keys(
+def test_a_repeated_key_is_refused_and_errors_never_show_keys(
     tmp_path: Path, lines: str, message: str
 ) -> None:
     with pytest.raises(ValidationError) as caught:

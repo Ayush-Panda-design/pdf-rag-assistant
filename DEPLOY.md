@@ -299,8 +299,8 @@ pauses when the daily limit is spent, trying again every `JOB_QUOTA_PAUSE_MINUTE
 - On a paid key, raise `EMBEDDING_TEXTS_PER_MINUTE` to the project's limit, or set 0 for none.
 - Limits belong to the Google Cloud project, not the key: a second key from it adds nothing.
 - To share the work between projects you are entitled to use, set `GEMINI_API_KEY_1`,
-  `GEMINI_PROJECT_1`, `GEMINI_API_KEY_2`, `GEMINI_PROJECT_2` and so on. The app refuses to start
-  if a numbered key does not name its project. All projects use the same embedding model, so the
+  `GEMINI_API_KEY_2` and so on, one key per project. If two keys belong to the same project, give
+  both the same `GEMINI_PROJECT_<n>` name so they share one pace. All projects use the same embedding model, so the
   stored vectors stay comparable.
 - Google's API terms forbid circumventing its limits. Creating free projects only to get more
   free quota may break them and get the projects restricted; use projects with billing, or

@@ -141,7 +141,7 @@ sequenceDiagram
   the percentage and whether it is paused. Resuming after a restart needs storage that outlives
   the process, so not a host's temporary disk.
 - **Several Google projects can share the embedding work** (`rag/gemini_keys.py`), with numbered
-  keys and the project each belongs to. `GeminiKeyManager` takes turns between projects and keeps
+  keys. Each key counts as its own project unless `GEMINI_PROJECT_<n>` groups them. `GeminiKeyManager` takes turns between projects and keeps
   pace, cooldowns and counts per project, since Google's quotas belong to the project, not the key.
   A 429 moves on to another project only if it names a project quota; otherwise Google may be
   short of capacity, so it waits. A refused key (401, 403, or Gemini's 400 "API key not valid")

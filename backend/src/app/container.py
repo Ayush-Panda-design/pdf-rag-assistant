@@ -145,7 +145,7 @@ def gemini_credentials(settings: Settings) -> list[GeminiCredential]:
     credentials = [
         GeminiCredential(
             name=f"GEMINI_API_KEY_{key.number}",
-            project=key.project or "",  # Settings requires it
+            project=key.project or f"project-{key.number}",
             api_key=key.api_key.get_secret_value(),
         )
         for key in settings.gemini_project_keys
