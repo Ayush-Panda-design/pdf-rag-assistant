@@ -25,7 +25,7 @@ from app.prompt import (
 )
 
 PINNED = {
-    "qa-v8": "1a6cd55661a9ac12e165d22aced0e59510959dffa4872980f6a36e00eb44861d",
+    "qa-v9": "a14ac9a45ea2a24ca8a52ca9eb854ce28c64cbc46159c72d7ca1d242c8f63267",
     "letter-v7": "58808a6228dd6f25c7d78d0329d23ecb071b8f84d4ed11f85c45483ebc79c601",
     "intent-v5": "17c1c2d3540d942b32f7bc161f653537f0dd075de7eb5134798931ef9cc9eff6",
 }
