@@ -1,13 +1,14 @@
 # Shared rulebook platform: requirement, architecture and roadmap
 
-Status: proposal, no code written yet. Date: 22 December 2026. Revised the same day to take in the
+Status: proposal; PR A is merged and PR B is in review. Date: 22 December 2026. Revised the same day to take in the
 technique review in [TECHNIQUES.md](TECHNIQUES.md), which gives the reasoning and rejected
 alternatives for each technique named here. Revised again after a consistency review:
 bitemporal constraints and corrections (4.4), assertion states and litigation status (4.8),
 at-least-once outbox and idempotency (4.10a), database role split and RLS (4.3a), authority
 attributes without computed precedence (4.7), classification-aware provider routing (4.12),
 migration chain and test layers (5, 4.15); Odia drafting (4.9a, PR 10a); module boundaries and
-coupling (4.2a).
+coupling (4.2a); annexures, deponent profiles and contempt dates (4.9), batches of similar cases
+(4.9b), and the real manual as a pass condition for PR 2 and PR 4.
 Scope: how to turn Evidrion (the current single-user PDF RAG app) into a platform where
 administrators maintain one governed body of government rules, and officers use it to analyse
 their own cases and draft official replies.
@@ -655,6 +656,8 @@ structured, so it is always shown and never guessed.
 | `templates` | id, org_id, template_group (one document kind across languages), language (`en`, `or`), kind (`speaking_order`, `show_cause_affidavit`, …), name, status, version, risk_tier, applies_when (timeline condition, e.g. "appeal filed, no stay"), numeral_style (`western`, `odia`), font_profile | |
 | `glossary_terms` | org_id (null = platform-wide), english_term, odia_term, variants_rejected[], domain (`litigation`, `service`, `education`, …), approved_by, status | Approved Odia legal and administrative terms (4.9a) |
 | `template_blocks` | template_id, order, block_kind (`fixed`, `slot`), text (fixed wording) or slot spec (name, source: `case_event` / `officer` / `rule` / `generated` / `computed`, required, constraints) | |
+| `template_annexures` | template_id, order, label_pattern ("Annexure-A/{n}"), document_kind, required_when (timeline condition), description | Annexures a template needs (4.9) |
+| `officer_profiles` | id, user_id, name, name_or, parent_name, date_of_birth, designation, office_address, post_joined_on, valid (daterange of holding that post) | Source of the deponent paragraph (4.9); personal data, readable only by the officer and drafting |
 
 Samples C–F become one template ("show-cause affidavit, appeal pending") with slots for case
 numbers, dates, the quoted direction, the rules relied on, the appeal number and status, and the
@@ -674,6 +677,8 @@ paragraph references in the verification clause (computed, not typed).
 | `proceeding_status` **(BT)** key: `proceeding_id`, `status_kind` | proceeding_id, status_kind (`disposition`, `interim_relief`), value (see 4.8: `pending`, `disposed_allowed`, `disposed_dismissed`, `dismissed_on_delay`, `withdrawn`, `remanded`, `set_aside`; `stay_of_operation`, `status_quo`, `no_interim_order`, `interim_relief_refused`, `stay_vacated`), applies_to_order (event id), assertion, as_of, basis_document_id or basis_note, confirmed_by, valid, sys | Appeal, stay, status quo and remand modelled explicitly, never inferred from absence |
 | `conversations` | add nullable `case_id`; keep `document_id` for the legacy mode | |
 | `drafts` | id, case_id, template_id, language (`en`, `or`), paired_draft_id (the other language of a bilingual pair), state (`draft`, `submitted`, `returned`, `approved`, `exported`), risk_tier, current_version | |
+| `draft_annexures` | draft_id, n, case_document_id, label (assigned from n), pages | Annexed documents, in order; the index is built from them at export |
+| `draft_batches` | id, template_id, criteria (timeline condition), as_on, created_by, created_at; `drafts.batch_id` | One batch of similar cases (4.9b) |
 | `draft_versions` | draft_id, n, segments JSONB (tag, text, citations), validator_results JSONB, verifier_results JSONB, created_by (user or `system`), generation_id | |
 | `claims` | id, generation_id or draft_version_id, n, text, tag, risk (`high` for rules, figures, dates) | |
 | `claim_evidence` | claim_id, source reference (`provision_uri` + version_id, or case_document_id + page; 4.2a), span offsets in that source's text, chunk_id (convenience only), support (`cited_only`, `states`, `partly`, `not_stated`, `contradicts`), checked_by (`code`, `verifier`, `reviewer`) | The evidence-claim graph: many-to-many, highlights the exact words relied on |
@@ -1079,6 +1084,62 @@ shown next to the draft, as `issues` are today.
 
 Export: DOCX built from the segments with the department's styles. Until approved, every page
 carries "Draft prepared with AI assistance, not approved".
+
+**Annexures and the index.** Every sample affidavit annexes a document (the writ appeal's status
+report as "Annexure-A/1") and opens with an index listing the affidavit and each annexure with
+page ranges. Both are structure, not text:
+
+- A template declares the annexures it needs (`template_annexures`): a label pattern, the kind of
+  case document (`status_report`, `court_order`, …), and when it is required, as a timeline
+  condition ("required when the draft relies on an appeal being pending").
+- A draft records the case documents actually annexed (`draft_annexures`), in order; labels are
+  assigned from that order, never typed.
+- Validators: every annexure the text refers to ("annexed herewith as Annexure-A/1") is in the
+  list, and every listed annexure is referred to; a required annexure that is missing blocks; a
+  status report annexed to support "appeal pending" must be the `basis_document_id` of that
+  `proceeding_status` row and within its staleness limit.
+- The index is generated at export with page ranges counted from the rendered affidavit and the
+  annexed files, so it cannot disagree with the bundle.
+
+**The deponent comes from a profile.** The deponent paragraph (name, parent's name, age, post,
+office address, date of joining the post) is the same for every affidavit an officer swears, yet
+the samples give the same officer two ages and two spellings of the surname. It is filled from
+`officer_profiles`, not typed or generated: the age is computed on the affidavit's date, the
+joining date is the one recorded for the post the officer holds on that date, and the spelling
+is the profile's. When the officer changes post, a new profile row starts, so old drafts keep
+the details true on their date. A deponent paragraph that differs from the profile blocks.
+
+**Contempt dates.** A contempt case is driven by dates the timeline must hold, not only the
+original direction's deadline: notice issued, next hearing date, the date by which the show-cause
+affidavit or compliance report is due, and the date the affidavit was filed. These are
+`case_events` (`notice_issued`, `hearing_listed`, `response_due`, `affidavit_filed`), confirmed
+like any other event, and a **due list** shows each officer's cases by the nearest of these dates,
+with the state of the draft for each. A draft may not state a hearing or due date that is not a
+confirmed event.
+
+### 4.9b Batches of similar cases
+
+The samples are one batch: many petitioners claiming pension or leave benefits under the same
+rules, relying on the same two judgments, answered the same way ("the State's writ appeal is
+pending"). Drafting them one by one is where officer time goes, so drafting supports a batch:
+
+- **Forming a batch.** The officer picks a template and a timeline condition (for example
+  "contempt of an order relying on judgment X; State's appeal pending"); the system lists matching
+  cases and the officer includes or excludes each. A case with an unconfirmed fact the template
+  needs is listed as not ready, with what is missing.
+- **Nothing case-specific is shared.** Each draft is filled from its own case's confirmed events,
+  parties and annexures. What may be shared is text that depends only on the template, the
+  `as_on` date and the corpus snapshot (the paragraph on the rules relied on, the status of a
+  precedent): it is generated and verified once and reused, recorded as reused in each draft's
+  `generations` row. Shared text depending on a precedent's status is shared only between drafts
+  whose `as_on` date gives the same status.
+- **Each draft is still validated and approved on its own.** The batch screen lists every draft
+  with its validator results; blocked drafts drop out of the batch until fixed. Approval stays one
+  action per draft, because each is sworn separately; the screen makes the action quick, not
+  collective.
+- **A change reaches the whole batch.** When a shared fact changes (the writ appeal is decided, a
+  precedent's status is updated), the outbox event marks every unexported draft in batches that
+  relied on it as needing review, and the due list shows them.
 
 ### 4.9a Odia drafting
 
@@ -1524,7 +1585,7 @@ are made; the order respects dependencies.
 | 0010 | `cases` | 6 | `cases` (with `revision`, `classification`), `case_assignments`, `case_documents`, `case_chunks`, `case_parties`; `conversations.case_id`; `generations.case_id`, `generations.case_revision` |
 | 0011 | `proceedings_events_claims` | 7 | `proceedings`, `case_events`, `proceeding_status`, `claims`, `claim_evidence` |
 | 0012 | `precedents` | 8 | `precedents`, `precedent_status` |
-| 0013 | `templates_drafts` | 9 | `templates` (with `template_group`, `language`, `numeral_style`, `font_profile`), `template_blocks`, `drafts` (with `language`, `paired_draft_id`), `draft_versions`, `approvals`, `glossary_terms`; `case_parties.name_or`, `designation_or` |
+| 0013 | `templates_drafts` | 9 | `templates` (with `template_group`, `language`, `numeral_style`, `font_profile`), `template_blocks`, `template_annexures`, `officer_profiles`, `drafts` (with `language`, `paired_draft_id`, `batch_id`), `draft_versions`, `draft_annexures`, `draft_batches`, `approvals`, `glossary_terms`; `case_parties.name_or`, `designation_or` |
 
 Changes from the previous plan, and why:
 
@@ -1628,6 +1689,9 @@ product as it is today.
 - **Migration**: none (file keys already abstract).
 - **Tests**: storage contract tests run against local and MinIO; upload of a 100 MB fixture; a
   long OCR job does not delay an interactive job; uploads above the cap are held, not lost.
+- **Pass condition**: the Education Manual itself (94 MB, 555 PDF pages) uploads to a rulebook
+  collection through the admin path without hitting a size or page limit, and its processing
+  job survives a worker restart. Today's limits (20 MB, 300 pages) refuse it.
 - **Depends on**: PR B (job steps); can run in parallel with PR 1.
 
 ### PR 3. Corpus model and admin publishing (digital PDFs only)
@@ -1673,6 +1737,10 @@ product as it is today.
   stored DocTree runs no OCR; an unchanged provision is not re-embedded; references stored as
   `provision_uri` + offsets still resolve to the same text after a re-chunk; measured OCR character
   error rate and confidence calibration recorded.
+- **Pass condition**: the whole manual ingests end to end. Every one of the 555 spreads is split
+  into its two printed pages, and searching for the rules the samples rely on (Rule 3 of the 1981
+  Retirement Benefit Rules and its proviso, the 1977 Leave Rules, the 1994 and 2008 Grant-in-aid
+  Orders) returns the right provision, cited by printed page and rule number, in the top five.
 - **Depends on**: PR 3.
 
 ### PR 5. Scoped retrieval
@@ -1731,9 +1799,13 @@ product as it is today.
   `verify-v1`.
 - **Migration**: `0011_proceedings_events_claims` (`proceedings`, `case_events`,
   `proceeding_status`, `claims`, `claim_evidence`).
-- **API**: `/cases/{id}/events` (GET, PATCH confirm), `/cases/{id}/analysis` (POST, GET).
+- **API**: `/cases/{id}/events` (GET, PATCH confirm), `/cases/{id}/analysis` (POST, GET),
+  `/cases/due` (the due list: each officer's cases by nearest hearing, response or compliance
+  date, with draft state).
 - **Tests**: (unit) span checks reject invented values; an out-of-order timeline is refused;
-  deadlines computed for the sample directions; extraction cannot emit `confirmed_absent`; a
+  deadlines computed for the sample directions; contempt events (`notice_issued`,
+  `hearing_listed`, `response_due`, `affidavit_filed`) extracted and confirmed, and the due list
+  ordered by the nearest of them; extraction cannot emit `confirmed_absent`; a
   document silent on interim relief yields `not_found_in_documents`, never `no_interim_order`.
   (Integration) `confirmed_absent` without basis and `as_of` refused by the database; an officer's
   edit keeps the extracted row at the older revision; `claim_evidence` stores `provision_uri`,
@@ -1764,7 +1836,9 @@ product as it is today.
   tags; all deterministic validators in 4.9 as timeline queries; policy data per template and
   category (validators read case facts through `CaseTimeline` only, 4.2a); officer decision input;
   verifier on `RULE`/`PRECEDENT` segments; draft language
-  taken from the template (English path only in this PR; the schema is already bilingual).
+  taken from the template (English path only in this PR; the schema is already bilingual);
+  required annexures and the annexure validators; the deponent paragraph from `officer_profiles`;
+  batches of similar cases with shared, once-verified rule and precedent text (4.9b).
 - **Modifies**: moves `rag/letters.py` to `drafting/` and extends it (existing tests kept and
   adapted); `services/letters.py`; `prompt.py` (`draft-v1`).
 - **New**: `drafting/templates.py`, `drafting/validators.py`, `drafting/policy.py`,
@@ -1773,22 +1847,29 @@ product as it is today.
 - **Tests**: (unit) each validator against the real errors found in the samples (dates out of
   order, year mismatch, paragraph references, blank fields); a `CASE` sentence resting on an
   `unknown` row is blocked; "no stay" allowed only with a confirmed, non-stale absence; the right
-  template chosen from the timeline state; `mutmut` on the validators. (Model-quality)
-  data-mutation set (injected errors in good drafts) with validator recall reported; drafts eval
-  on the six samples as templates.
+  template chosen from the timeline state; a missing required annexure blocks, and an annexure
+  referred to but not listed (or listed but not referred to) blocks; a deponent age or spelling
+  that differs from the profile blocks (the samples' 43/44 and two spellings); a batch never
+  copies a case fact from one draft into another, and a shared paragraph is reused only between
+  drafts with the same `as_on` status; a precedent status change marks the batch's drafts for
+  review; `mutmut` on the validators. (Model-quality) data-mutation set (injected errors in good
+  drafts) with validator recall reported; drafts eval on the six samples as templates.
 - **Depends on**: PR 7, PR 8.
 
 ### PR 10. Review, approval and export
 
 - **Implements**: explicit draft state machine; draft versions, submit/approve/return, diff view;
   risk-tier gates (legal-cell step for high tier, automatic escalation on risk signals);
-  source highlighting on page images; DOCX export with marking until approved; audit and outbox
-  events for every transition.
+  source highlighting on page images; DOCX export with marking until approved, the index page
+  generated with page ranges and the annexures bundled after the affidavit; a batch review
+  screen (each draft's validator results, one approval per draft); audit and outbox events for
+  every transition.
 - **New**: `services/review.py`, DOCX renderer (python-docx) in `drafting/export.py`.
 - **API**: `/drafts/{id}/submit`, `/approve`, `/return`, `/export`.
 - **Tests**: state machine (no illegal transition is possible); only the right roles approve each
-  tier; a risk signal raises the tier; export marking; provenance query reconstructs a draft's
-  history.
+  tier; a risk signal raises the tier; export marking; the exported index's page ranges match the
+  bundle; batch approval cannot approve a blocked draft or more than one draft per action;
+  provenance query reconstructs a draft's history.
 - **Depends on**: PR 9.
 
 ### PR 10a. Odia drafting and Odia interface
@@ -1892,6 +1973,8 @@ Having the components above does not make the system ready. Before officers rely
 | 7 | Languages: which document kinds must be issued in Odia, in which font and digit style? | Index Odia from the start; Odia drafting (PR 10a) for correspondence; court pleadings stay in English unless the department says otherwise |
 | 8 | Retention period for case data? | Follow the department's record retention schedule |
 | 9 | Does export need e-Office integration? | DOCX export for the pilot |
+| 10 | Who maintains officer profiles (date of birth, date of joining a post), and may the system store a date of birth? | Each officer confirms their own profile; HR records later. Store only what the deponent paragraph needs |
+| 11 | How many cases does a typical batch have, and who forms it: the section officer or the legal cell? | Section officer forms it; the legal cell approves the batch's shared paragraphs once |
 
 ---
 
