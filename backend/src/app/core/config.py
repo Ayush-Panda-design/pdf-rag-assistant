@@ -2,6 +2,7 @@
 
 from functools import lru_cache
 from typing import Literal
+from urllib.parse import urlparse
 
 from pydantic import Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -82,6 +83,21 @@ class Settings(BaseSettings):
     s3_region: str | None = None
     s3_access_key_id: str | None = None
     s3_secret_access_key: SecretStr | None = None
+    # "auto" is virtual-hosted addresses for AWS; MinIO usually needs "path".
+    s3_addressing_style: Literal["auto", "path", "virtual"] = "auto"
+    # Upload checksums: "auto" sends them on AWS and only where required elsewhere, since
+    # some S3-compatible stores reject the CRC checksums newer clients send by default.
+    s3_checksums: Literal["auto", "when_supported", "when_required"] = "auto"
+    s3_connect_timeout_seconds: float = Field(default=5.0, gt=0)
+    s3_read_timeout_seconds: float = Field(default=60.0, gt=0)
+    s3_max_attempts: int = Field(default=5, ge=1)
+    # In production the API and worker refuse to start if an unsigned request can read a
+    # stored object (the bucket is public).
+    s3_require_private: bool = True
+    # The worker compares stored objects with the database this often and removes objects no
+    # document or running job refers to, if older than the grace period. 0 turns it off.
+    storage_reconcile_hours: float = Field(default=24.0, ge=0)
+    storage_orphan_grace_hours: float = Field(default=6.0, gt=0)
     # Upload limits for everyone, and the larger ones for administrators (ADMIN_EMAILS), who
     # upload the rulebooks: a scanned manual is hundreds of pages and close to 100 MB.
     max_upload_mb: int = Field(default=20, gt=0)
@@ -155,6 +171,12 @@ class Settings(BaseSettings):
             raise ValueError("Missing required configuration: " + ", ".join(missing))
         if self.storage_backend == "s3" and not self.s3_bucket:
             raise ValueError("STORAGE_BACKEND=s3 requires S3_BUCKET")
+        if self.s3_endpoint_url:
+            endpoint = urlparse(self.s3_endpoint_url)
+            if endpoint.scheme not in ("https", "http") or not endpoint.netloc:
+                raise ValueError("S3_ENDPOINT_URL must be a full address starting with https")
+            if self.environment == "production" and endpoint.scheme != "https":
+                raise ValueError("S3_ENDPOINT_URL must use https when ENVIRONMENT=production")
         if self.admin_max_upload_mb < self.max_upload_mb:
             raise ValueError("ADMIN_MAX_UPLOAD_MB must not be smaller than MAX_UPLOAD_MB")
         if self.admin_max_pdf_pages < self.max_pdf_pages:

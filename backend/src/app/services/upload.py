@@ -1,6 +1,7 @@
 """Accepts a PDF upload: validates it, stores it, and queues ingestion."""
 
 import hashlib
+import logging
 import re
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -11,12 +12,14 @@ from typing import BinaryIO
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.core.errors import FileTooLarge, InvalidPdf, QueueFull
+from app.core.errors import FileTooLarge, InvalidPdf, QueueFull, StorageUnavailable
 from app.jobs.ports import JobQueue
 from app.rag.ports import PdfInspector
 from app.repositories.documents import DocumentRepository
 from app.schemas.documents import UploadResponse
 from app.storage.ports import FileStorage
+
+logger = logging.getLogger("app.upload")
 
 _CHUNK = 1024 * 1024
 _UNSAFE = re.compile(r"[^\w .()\-]")
@@ -78,6 +81,7 @@ class UploadService:
             self._check_queue()
             if admit is not None:
                 admit()
+            key: str | None = None
             try:
                 if existing is not None:  # a previous attempt failed: reuse the row and retry
                     document_id = existing.id
@@ -101,15 +105,30 @@ class UploadService:
             except IntegrityError:
                 # Two identical uploads raced; the other one won, so return its document.
                 self._session.rollback()
+                self._discard(key)
                 winner = self._documents.find_by_sha256(owner_id=owner_id, sha256=sha256)
                 if winner is None:
                     raise
                 return UploadResponse.model_validate(winner).model_copy(update={"duplicate": True})
+            except BaseException:
+                # The file was stored but the records were not: remove it now, or the
+                # reconciliation sweep will. (A failed store raises before key is set.)
+                self._session.rollback()
+                self._discard(key)
+                raise
 
             document = self._documents.get(owner_id=owner_id, document_id=document_id)
             return UploadResponse.model_validate(document).model_copy(
                 update={"queued_ahead": self._queue.queued_ahead(job_id)}
             )
+
+    def _discard(self, key: str | None) -> None:
+        if key is None:
+            return
+        try:
+            self._storage.delete(key)
+        except (OSError, StorageUnavailable):
+            logger.warning("upload_file_not_removed", extra={"ctx": {"key": key}})
 
     def _check_queue(self) -> None:
         """Refuse before storing anything when the queue is full: the person keeps the file and

@@ -239,7 +239,7 @@ React 19 and TypeScript (strict), built with Vite, data fetching and caching wit
 | API instances | Stateless: sessions, limits and jobs live in Postgres, so more copies can run behind a load balancer | Add instances |
 | Background work | Worker threads inside the API process on the free deploy; `python -m app.worker` runs them as their own service (in `docker-compose.yml`) | Run more worker copies; claiming uses `SKIP LOCKED`. Separate OCR pools come with scanned documents |
 | Queue | Postgres table | Implement the `JobQueue` interface on Redis or SQS if volume demands it |
-| File storage | Local disk by default; `STORAGE_BACKEND=s3` uses any S3-compatible store (S3, R2, B2, MinIO), streaming in parts | Required once the API and worker run on different machines |
+| File storage | Local disk by default; `STORAGE_BACKEND=s3` uses any S3-compatible store (S3, R2, B2, MinIO), streaming in parts, with timeouts and bounded retries. A deleted document's file is removed through the outbox, so a store outage cannot leave it behind; a periodic sweep removes anything else unreferenced | Required once the API and worker run on different machines. Setup, permissions and lifecycle rules: DEPLOY.md |
 | Vector search | pgvector with an HNSW index, in the same database | Fine into the millions of chunks. A dedicated vector store would be one new retriever |
 | AI provider | Gemini for both generation and embeddings | The interfaces allow others. A Claude generation client and local embeddings are declared in settings but not implemented |
 | Rate limits | Postgres sliding window | Move to Redis if limit checks become a hot path |
@@ -273,6 +273,14 @@ React 19 and TypeScript (strict), built with Vite, data fetching and caching wit
 - **Outbox.** Events are delivered at least once by a relay in the worker; each consumer records
   the events it applied, so a redelivery does nothing. Dead letters are listed and requeued with
   `python -m app.cli outbox dead` and `outbox requeue`.
+- **Storage consistency.** Storage failures are typed (`StorageUnavailable`, carrying only the
+  provider's error code): uploads answer 503 and store no records, processing jobs are retried.
+  Deleting a document writes a `document_deleted` event in the same transaction; its consumer
+  removes the file and retries while the store is down. An upload whose transaction fails
+  removes the file it stored. A sweep (`STORAGE_RECONCILE_HOURS`, or `python -m app.cli storage
+  orphans`) removes old objects nothing refers to, and refuses when most files would go. In
+  production the API and worker refuse to start on a publicly readable bucket
+  (`python -m app.cli storage check`).
 - **Per-stage timings** are logged for ingestion and for every chat turn.
 - **CI.** On every pull request: lint, format check, type check and the full backend test suite against
   a real Postgres with pgvector; then the frontend type check, tests and production build.

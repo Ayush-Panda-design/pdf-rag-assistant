@@ -11,6 +11,7 @@ from contextlib import AbstractContextManager, nullcontext
 
 from sqlalchemy.orm import Session
 
+from app.core.errors import StorageUnavailable
 from app.repositories.job_steps import JobStepRepository
 from app.storage.ports import FileStorage
 from app.workflow.steps import job_prefix, output_key
@@ -62,7 +63,9 @@ class StepRunner:
         """Delete the checkpoints once the job has finished, either way. Best effort."""
         try:
             self._storage.delete_prefix(job_prefix(self._job_id))
-        except OSError:
+        except (OSError, StorageUnavailable):
+            # Logged, not raised: the job's outcome is already recorded, and the storage
+            # reconciliation sweep removes checkpoints of finished jobs.
             logger.warning("job_checkpoints_not_removed", extra={"ctx": {"job_id": self._job_id}})
 
     def _load[T](self, step: str, decode: Callable[[bytes], T]) -> tuple[T] | None:

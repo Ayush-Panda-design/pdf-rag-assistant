@@ -108,3 +108,20 @@ def test_the_temporary_download_is_removed_afterwards(storage: FileStorage) -> N
         assert not seen.exists()
     else:  # local storage hands out the stored file itself, which must stay
         assert seen.exists()
+
+
+def test_list_keys_returns_every_object_with_a_time(storage: FileStorage) -> None:
+    storage.write_bytes("jobs/a/extract.json", b"1")
+    key = storage.save(owner_id="o", document_id="d", stream=io.BytesIO(b"x"))
+    listed = {o.key: o.modified for o in storage.list_keys()}
+    assert set(listed) == {"jobs/a/extract.json", key}  # the bucket prefix is not shown
+    assert all(m.tzinfo is not None for m in listed.values())
+    assert [o.key for o in storage.list_keys("jobs/")] == ["jobs/a/extract.json"]
+
+
+def test_list_keys_pages_past_a_thousand(storage: FileStorage) -> None:
+    for n in range(1005):
+        storage.write_bytes(f"jobs/many/{n:04d}.json", b"")
+    assert sum(1 for _ in storage.list_keys("jobs/many/")) == 1005
+    storage.delete_prefix("jobs/many/")
+    assert list(storage.list_keys("jobs/many/")) == []

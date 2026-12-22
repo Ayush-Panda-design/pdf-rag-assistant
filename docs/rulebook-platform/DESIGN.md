@@ -1712,6 +1712,13 @@ product as it is today.
     OCR lane. A heartbeat keeps a long job's claim fresh, which the 555-page manual needs.
   - Render's free plan has no background workers, so `render.yaml` keeps the worker in the API
     and documents the separate service; `docker-compose.yml` runs it apart.
+  - Hardening before merge: deleting a document removes its file through a `document_deleted`
+    outbox consumer (so a store outage defers the removal instead of losing it); a sweep
+    removes unreferenced objects, limited to this app's key shapes, a grace period and a cap;
+    storage errors carry only provider codes; production refuses a publicly readable bucket.
+    DEPLOY.md gives least-privilege keys and lifecycle rules for AWS, R2 and B2. Real-provider
+    behaviour (R2 `auto` region, B2 hidden versions, checksum support) is documented and must be
+    checked on a real bucket; the tests use Moto.
   - Pass condition met locally: the manual (94 MB, 555 pages) uploads through the admin path,
     and after a crash in embedding resumes without extracting again (`EDUCATION_MANUAL_PDF`
     test, skipped where the file is absent).

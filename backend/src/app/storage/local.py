@@ -6,10 +6,11 @@ Only for one host: an API and a worker on different machines must share an objec
 import shutil
 from collections.abc import Iterator
 from contextlib import contextmanager
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import BinaryIO
 
-from app.storage.ports import check_key, owner_folder
+from app.storage.ports import StoredObject, check_key, owner_folder
 
 
 class LocalFileStorage:
@@ -40,6 +41,15 @@ class LocalFileStorage:
 
     def delete(self, key: str) -> None:
         self.local_path(key).unlink(missing_ok=True)
+
+    def list_keys(self, prefix: str = "") -> Iterator[StoredObject]:
+        for path in sorted(self._base.rglob("*")):
+            if not path.is_file():
+                continue
+            key = path.relative_to(self._base).as_posix()
+            if key.startswith(prefix):
+                modified = datetime.fromtimestamp(path.stat().st_mtime, tz=UTC)
+                yield StoredObject(key=key, modified=modified)
 
     def write_bytes(self, key: str, data: bytes) -> None:
         target = self.local_path(key)

@@ -19,6 +19,7 @@ from app.repositories.jobs import PostgresJobQueue
 from app.repositories.outbox import OutboxRepository
 from app.services.ingestion import IngestionProcessor
 from app.services.outbox_relay import OutboxRelay
+from app.services.storage_cleanup import StorageReconciler
 
 logger = logging.getLogger("app.worker")
 
@@ -46,7 +47,12 @@ class IngestionWorker:
         bulk_threads: int = 0,
         bulk_min_pages: int = 100,
         max_running_per_owner: int | None = None,
+        reconciler: StorageReconciler | None = None,
+        reconcile_hours: float = 0,
     ) -> None:
+        self._reconciler = reconciler
+        self._reconcile_seconds = reconcile_hours * 3600
+        self._last_reconcile: float | None = None
         self._session_factory = session_factory
         self._processor = processor
         self._poll = poll_seconds
@@ -81,6 +87,22 @@ class IngestionWorker:
             session.commit()
         if events or keys:
             logger.info("housekeeping", extra={"ctx": {"events": events, "keys": keys}})
+        self._reconcile_if_due()
+
+    def _reconcile_if_due(self) -> None:
+        if self._reconciler is None or not self._reconcile_seconds:
+            return
+        now = time.monotonic()
+        if self._last_reconcile is None:
+            self._last_reconcile = now  # not at startup: give in-flight uploads time to commit
+            return
+        if now - self._last_reconcile < self._reconcile_seconds:
+            return
+        self._last_reconcile = now
+        try:
+            self._reconciler.run(delete=True)
+        except Exception:
+            logger.exception("storage_reconcile_failed")
 
     def run_once(self, lane: Lane | None = None) -> bool:
         """Process one job if any is queued (in the lane, if given). Returns whether one ran."""

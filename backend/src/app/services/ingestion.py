@@ -23,6 +23,8 @@ from app.core.errors import (
     ProviderBusy,
     ProviderError,
     ProviderTimeout,
+    StorageUnavailable,
+    StoredFileMissing,
 )
 from app.core.timing import StageTimer
 from app.jobs.ports import Job
@@ -39,7 +41,7 @@ from app.workflow.events import DOCUMENT_READY
 
 logger = logging.getLogger("app.ingestion")
 
-_TRANSIENT = (ProviderBusy, ProviderTimeout, ProviderError)
+_TRANSIENT = (ProviderBusy, ProviderTimeout, ProviderError, StorageUnavailable)
 
 # Stage names in jobs.timings, kept from before the steps were checkpointed.
 _TIMING = {steps.EXTRACT: "extraction", steps.CHUNK: "chunking", steps.EMBED: "embedding"}
@@ -119,8 +121,11 @@ class IngestionProcessor:
 
         def extract() -> list[ExtractedPage]:
             # Fetched only when this step runs: a resumed job never downloads the PDF again.
-            with self._storage.open_local(key) as pdf_path:
-                return clean_pages(self._loader.load(pdf_path))
+            try:
+                with self._storage.open_local(key) as pdf_path:
+                    return clean_pages(self._loader.load(pdf_path))
+            except FileNotFoundError:
+                raise StoredFileMissing() from None
 
         runner = StepRunner(
             session_factory=self._session_factory, storage=self._storage, job_id=job.job_id

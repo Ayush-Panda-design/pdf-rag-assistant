@@ -71,6 +71,29 @@ class DocumentNotReady(AppError):
     message = "The document is still being processed or failed to process."
 
 
+class StorageUnavailable(AppError):
+    """The file store refused or did not answer. `reason` is the provider's error code or the
+    kind of network failure, never a message that could carry credentials or a signature."""
+
+    status_code = 503
+    code = "STORAGE_UNAVAILABLE"
+    message = "File storage is not responding. Please try again in a minute."
+
+    def __init__(self, *, operation: str, reason: str) -> None:
+        super().__init__()
+        self.operation = operation
+        self.reason = reason
+
+    def __str__(self) -> str:
+        return f"{self.message} ({self.operation}: {self.reason})"
+
+
+class StoredFileMissing(AppError):
+    status_code = 422
+    code = "STORED_FILE_MISSING"
+    message = "The uploaded file is no longer stored. Delete this document and upload it again."
+
+
 class ProviderBusy(AppError):
     status_code = 503
     code = "LLM_BUSY"

@@ -12,7 +12,7 @@ import signal
 import threading
 from types import FrameType
 
-from app.container import Container
+from app.container import Container, check_storage_on_start
 from app.core.config import get_settings
 from app.core.logging import configure_logging
 from app.db.session import create_db_engine, create_session_factory
@@ -25,6 +25,7 @@ def main() -> int:
     configure_logging(settings.log_level)
     engine = create_db_engine(settings.database_url, pool_size=settings.db_pool_size)
     container = Container(settings, create_session_factory(engine))
+    check_storage_on_start(settings, container.storage)
     stop = threading.Event()
 
     def request_stop(signum: int, _frame: FrameType | None) -> None:

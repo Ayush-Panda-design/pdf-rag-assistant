@@ -2,12 +2,24 @@
 object store (AWS S3, Cloudflare R2, Backblaze B2, MinIO) when the API and worker run apart."""
 
 import hashlib
+from collections.abc import Iterator
 from contextlib import AbstractContextManager
+from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 from typing import BinaryIO, Protocol
 
 
+@dataclass(frozen=True)
+class StoredObject:
+    key: str
+    modified: datetime  # timezone-aware
+
+
 class FileStorage(Protocol):
+    """Every operation is safe to repeat. A missing key raises FileNotFoundError where the
+    content is needed; a store that refuses or does not answer raises StorageUnavailable."""
+
     def save(self, *, owner_id: str, document_id: str, stream: BinaryIO) -> str:
         """Persist the stream (read in pieces, never whole into memory) and return its key."""
         ...
@@ -19,6 +31,10 @@ class FileStorage(Protocol):
 
     def delete(self, key: str) -> None:
         """Delete the object. Deleting a key that does not exist is not an error."""
+        ...
+
+    def list_keys(self, prefix: str = "") -> Iterator[StoredObject]:
+        """Every stored object under prefix, for reconciliation with the database."""
         ...
 
     def write_bytes(self, key: str, data: bytes) -> None:
