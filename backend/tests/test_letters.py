@@ -18,7 +18,6 @@ from app.prompt import (
     LETTER_REJECTED_TEXT,
     LetterModelOutput,
     LetterSegmentOutput,
-    QAModelOutput,
 )
 from tests.helpers import (
     build_app,
@@ -28,6 +27,7 @@ from tests.helpers import (
     intent_calls,
     letter_calls,
     qa_calls,
+    qa_output,
     ready_document,
 )
 
@@ -206,7 +206,7 @@ def test_a_new_question_while_a_letter_is_pending_is_answered_as_a_question(
     choices = iter(["letter", "question"])
     llm = fake_llm(
         qa=always(
-            QAModelOutput(
+            qa_output(
                 parts=[],
                 working="",
                 answerable=True,

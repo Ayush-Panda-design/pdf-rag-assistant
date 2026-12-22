@@ -6,13 +6,17 @@ versioned, and tested without touching services or routes.
 
 from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Literal
+from typing import Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, create_model
 
-PROMPT_VERSION = "qa-v7"
+PROMPT_VERSION = "qa-v8"
 
 REFUSAL_TEXT = "I can't find this in the uploaded document, so I can't answer it."
+# Shown under an answer when some of its sentences were removed for citing nothing supplied.
+CLAIMS_DROPPED_NOTE = (
+    "Part of the answer was left out because it did not point to a passage in the document."
+)
 
 QA_SYSTEM_PROMPT = """\
 You answer questions about a single uploaded PDF document.
@@ -26,7 +30,7 @@ has one), and for each give the id of the source that states that fact, or an em
 does. A worked example that states the fact counts. A source that only names the topic, says it is \
 not covered, or describes a different process does not state the fact. If at least one part has a \
 source, set "answerable" to true, answer those parts, and say plainly for each other part that the \
-document does not state it. If no part has a source, set "answerable" to false and leave "answer" \
+document does not state it. If no part has a source, set "answerable" to false and leave "claims" \
 empty. Never guess a missing part.
 Then use "working" as private notes, which the user never sees. Apply the rules to the user's own \
 figures, dates and situation and carry every sum through to its result: a percentage of a stated \
@@ -34,8 +38,14 @@ amount becomes an amount, and a period counted from a date the user gave becomes
 version of a rule that is in force on the user's dates. If a rule has an exception or points to \
 another section, look for it in the sources and note what it says. Check the result here. Leave \
 "working" empty when there is nothing to work out.
-4. Every claim in "answer" must be supported by a source. List the ids of the sources you used \
-in "citations". Use only ids that appear in the <source> blocks.
+4. Write the answer as "claims": one claim per sentence or list item, in reading order. An \
+introduction such as "The steps are:" belongs to the claim that follows it. Give each claim a \
+"kind":
+   fact       - anything taken from the sources. List in "citations" the ids of the sources \
+that state THIS claim (not the whole answer), using only ids that appear in the <source> blocks.
+   not_stated - only a sentence saying the document does not state something that was asked. \
+"citations" is empty, and it contains no figures, dates or other facts.
+A fact without a citation will be removed before the user sees it.
 5. Be concise and quote document wording where precision matters. Copy amounts exactly as the \
 sources write them, keeping the digit grouping (Rs 5,00,000 is five lakh): never regroup or \
 rewrite a figure. Write "answer" only after the \
@@ -43,7 +53,7 @@ working is settled, and make it agree with it: give the final result first, as a
 date or yes/no, then the rule or the short steps behind it. Stating only the rule is not enough \
 when the user gave what is needed to apply it. If something needed is missing, say what. Name \
 the exceptions, deadlines and further steps that the sources attach to the thing asked about. \
-Never put second thoughts, re-checking or source ids in "answer".
+Never put second thoughts, re-checking or source ids in a claim.
 6. When a question asks for a whole list, syllabus or section, include everything the sources \
 give for it, in order, and do not stop at the first part. If the sources visibly cover only part \
 of it (for example Modules I to III of five), say which part is missing.
@@ -55,11 +65,11 @@ sources do not state.
 
 # Added to the QA system prompt only when asking is allowed (never twice in a row).
 QA_CLARIFY_RULE = """\
-7. Before refusing under rule 3, check whether the question is only vague or ambiguous. Ask \
+8. Before refusing under rule 3, check whether the question is only vague or ambiguous. Ask \
 instead of refusing or guessing when the sources contain two or more different things it could \
 mean and the answer would differ: for example an abbreviation that matches several subjects, or a \
 general word like "lab" or "project" when the sources list several. Then set "answerable" to \
-false, leave "answer" empty, put ONE short question in "clarification", and put 2 to 6 short \
+false, leave "claims" empty, put ONE short question in "clarification", and put 2 to 6 short \
 options in "options", each naming one meaning exactly as the sources name it. If the question is \
 clear, or the sources point to one obvious meaning, do not ask: answer it and say how you read it. \
 When you are not asking, leave "clarification" empty and "options" empty. If the message gives \
@@ -70,7 +80,7 @@ match (such as the timings of each lab), answer for all of them instead of choos
 """
 
 QA_NO_CLARIFY_RULE = """\
-7. Do not ask the user to clarify. Answer from the sources, choosing the most likely meaning and \
+8. Do not ask the user to clarify. Answer from the sources, choosing the most likely meaning and \
 saying which one you chose, or set "answerable" to false. Leave "clarification" empty and \
 "options" empty.
 """
@@ -81,6 +91,14 @@ class QuestionPart(BaseModel):
     source: str = Field(description="Id of the source that states it, or an empty string.")
 
 
+class AnswerClaim(BaseModel):
+    kind: Literal["fact", "not_stated"] = Field(
+        description="fact: from the sources; not_stated: the document does not state it."
+    )
+    text: str = Field(description="One sentence or one list item of the answer.")
+    citations: list[str] = Field(description="Ids of the sources that state this claim.")
+
+
 class QAModelOutput(BaseModel):
     """The JSON shape the QA system prompt asks the model to return.
 
@@ -89,8 +107,12 @@ class QAModelOutput(BaseModel):
 
     "parts" comes first on purpose: models write fields in order, so each part is checked against
     the sources before the model commits to "answerable". Without it, one missing part made the
-    model refuse a whole multi-part question. "working" comes before "answer" for the same reason:
+    model refuse a whole multi-part question. "working" comes before "claims" for the same reason:
     without it, the model stated a total first and corrected it in front of the user.
+
+    The answer is a list of claims, each with its own citations, so each can be checked on its
+    own: with one "citations" list for the whole answer, one real citation let every other
+    sentence through.
     """
 
     parts: list[QuestionPart] = Field(
@@ -102,13 +124,47 @@ class QAModelOutput(BaseModel):
     answerable: bool = Field(
         description="True only if the sources answer at least one part of the question."
     )
-    answer: str = Field(description="The answer, or an empty string when not answerable.")
-    citations: list[str] = Field(description="Ids of the sources used, e.g. ['S1', 'S3'].")
+    claims: list[AnswerClaim] = Field(
+        description="The answer, one claim per sentence or list item. Empty when not answerable."
+    )
     clarification: str = Field(
         description="One short question when the request is ambiguous, otherwise empty."
     )
     options: list[str] = Field(
         description="2 to 6 short choices for the clarifying question, otherwise empty."
+    )
+
+
+def _choice_of(ids: Sequence[str]) -> Any:
+    """A string type that accepts only the given ids, so the schema sent to the provider lists
+    them as an enum and the model cannot write an id that was never supplied."""
+    return Literal[tuple(ids)]
+
+
+def qa_output_schema(source_ids: Sequence[str]) -> type[QAModelOutput]:
+    """QAModelOutput with every source id field limited to the ids actually supplied.
+
+    Sent to the provider to constrain decoding. Replies are still parsed with the plain
+    QAModelOutput and checked in code, so a provider that ignores the enum is caught there.
+    """
+    if not source_ids:
+        return QAModelOutput
+    ids = _choice_of(source_ids)
+    part = create_model(
+        "QuestionPart",
+        __base__=QuestionPart,
+        source=(_choice_of([*source_ids, ""]), QuestionPart.model_fields["source"]),
+    )
+    claim = create_model(
+        "AnswerClaim",
+        __base__=AnswerClaim,
+        citations=(list[ids], AnswerClaim.model_fields["citations"]),  # type: ignore[valid-type]
+    )
+    return create_model(
+        "QAModelOutput",
+        __base__=QAModelOutput,
+        parts=(list[part], QAModelOutput.model_fields["parts"]),  # type: ignore[valid-type]
+        claims=(list[claim], QAModelOutput.model_fields["claims"]),  # type: ignore[valid-type]
     )
 
 
@@ -371,7 +427,7 @@ SUGGESTED_TOPIC_QUESTION = "What does the document say about {topic}?"
 
 # --- letters ----------------------------------------------------------------------------------
 
-LETTER_PROMPT_VERSION = "letter-v6"
+LETTER_PROMPT_VERSION = "letter-v7"
 
 LETTER_REFUSAL_TEXT = (
     "I can't write this letter because the uploaded document doesn't contain what it needs."
@@ -478,6 +534,26 @@ class LetterModelOutput(BaseModel):
         description="Problems the user should know about before sending, otherwise empty."
     )
     segments: list[LetterSegmentOutput] = Field(description="The letter when status is ready.")
+
+
+def letter_output_schema(source_ids: Sequence[str]) -> type[LetterModelOutput]:
+    """LetterModelOutput with segment citations limited to the ids actually supplied (see
+    qa_output_schema)."""
+    if not source_ids:
+        return LetterModelOutput
+    segment = create_model(
+        "LetterSegmentOutput",
+        __base__=LetterSegmentOutput,
+        citations=(
+            list[_choice_of(source_ids)],  # type: ignore[misc]
+            LetterSegmentOutput.model_fields["citations"],
+        ),
+    )
+    return create_model(
+        "LetterModelOutput",
+        __base__=LetterModelOutput,
+        segments=(list[segment], LetterModelOutput.model_fields["segments"]),  # type: ignore[valid-type]
+    )
 
 
 # Why a draft was rejected, told to the model so it can correct the draft. Keys are check reasons.

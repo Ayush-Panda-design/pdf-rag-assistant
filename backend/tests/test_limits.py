@@ -12,12 +12,12 @@ from sqlalchemy.orm import Session
 from app.core.errors import RateLimited
 from app.prompt import QAModelOutput
 from app.services.rate_limit import Limit, RateLimiter
-from tests.helpers import API, build_app, chat, count, fake_llm, qa_calls, ready_document
+from tests.helpers import API, build_app, chat, count, fake_llm, qa_calls, qa_output, ready_document
 from tests.pdf_fixtures import LEAVE_POLICY, make_pdf
 
 
 def _answer(_messages: object) -> QAModelOutput:
-    return QAModelOutput(
+    return qa_output(
         parts=[],
         working="",
         answerable=False,

@@ -143,10 +143,16 @@ searched and never brushed off. And replies that are not about the document are 
 3. **Gate.** If nothing is similar enough, the model is not called and the reply is the fixed refusal.
 4. **Generate.** The model sees only the retrieved chunks, each in a labelled block, with the document
    text escaped so it cannot close a block or add a fake one. It returns structured output: the facts
-   asked for, the source for each, and the answer.
-5. **Verify.** Code checks that every cited source was really supplied. Invented ids are dropped, page
-   numbers come from our own records, and an answer with no valid citation becomes the refusal.
-   Multi-part questions are answered for the parts the PDF states and report the rest as not stated.
+   asked for, the source for each, and the answer as a list of claims (one per sentence or list item),
+   each with its own source ids. The schema sent to the provider lists the supplied ids as an enum, so
+   the model cannot write any other id.
+5. **Verify.** Code checks each claim on its own: a fact claim is kept only if it cites a source that
+   was really supplied, and "not stated" claims may not carry figures. Invented ids are dropped, page
+   numbers come from our own records, removed sentences are reported under the answer, and an answer
+   with no supported fact becomes the refusal. This proves each sentence points at a supplied passage,
+   not that the passage says the same; the page shows the passage after each sentence so the reader
+   can check. Multi-part questions are answered for the parts the PDF states and report the rest as
+   not stated.
 
 ### Letter pipeline
 
@@ -169,8 +175,11 @@ Every turn stores the model, the prompt version, token counts and timings per st
 | `jobs` | the processing queue: status, attempts, timings |
 | `conversations`, `messages` | saved chats; each message keeps its full reply as JSON so a chat reopens exactly as it was |
 | `rate_events` | one row per limited action, used for sliding-window limits |
+| `admin_audit` | one row each time an administrator opens a user's data |
+| `generations` | one row per model call: model, prompt version, hashes of the prompt and schema, chunks retrieved, output, tokens, latency; deleted with its conversation |
+| `prompt_registry` | every prompt version, prompt hash and schema hash combination ever sent |
 
-Schema changes go through Alembic migrations (three so far). Every table that holds user content has
+Schema changes go through Alembic migrations (five so far). Every table that holds user content has
 an `owner_id`, and every repository method takes it, so a query cannot be written without it.
 
 ## 7. Frontend
@@ -192,8 +201,9 @@ React 19 and TypeScript (strict), built with Vite, data fetching and caching wit
 - Settings that must be consistent are checked at start-up. For example, production refuses to start
   with demo auth or with cookies that are not marked secure.
 - Prompts and fixed texts are in `prompt.py`, each family with a version string
-  (for example `intent-v5`) that is saved with every message, so a change in behaviour can be traced
-  to a prompt change.
+  (for example `intent-v5`) that is saved with every message and every `generations` row, so a change
+  in behaviour can be traced to a prompt change. `tests/test_prompt_versions.py` pins a hash of each
+  prompt and its output schema, so editing either without bumping the version fails the tests.
 
 ## 9. How it scales, and where it does not yet
 

@@ -25,6 +25,12 @@ class GroundingContext:
     skip: Skip | None = None  # set when the model should not be called at all
     timings_ms: dict[str, float] = field(default_factory=dict)
 
+    def chunk_ids(self) -> list[str]:
+        return [i.chunk.chunk_id for i in self.items]
+
+    def source_ids(self) -> list[str]:
+        return [i.source_id for i in self.items]
+
     def blocks(self) -> list[ContextBlock]:
         return [
             ContextBlock(

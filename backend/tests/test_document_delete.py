@@ -10,12 +10,12 @@ from sqlalchemy import Engine, text
 
 from app.api.deps import get_current_owner
 from app.prompt import QAModelOutput
-from tests.helpers import API, build_app, chat, count, fake_llm, ready_document, upload
+from tests.helpers import API, build_app, chat, count, fake_llm, qa_output, ready_document, upload
 from tests.pdf_fixtures import LEAVE_POLICY, make_pdf
 
 
 def _answer(_messages: object) -> QAModelOutput:
-    return QAModelOutput(
+    return qa_output(
         parts=[],
         working="",
         answerable=False,

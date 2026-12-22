@@ -10,11 +10,11 @@ from sqlalchemy import Engine, text
 
 from app.api.deps import get_current_owner
 from app.prompt import QAModelOutput
-from tests.helpers import API, build_app, fake_llm, ready_document
+from tests.helpers import API, build_app, fake_llm, qa_output, ready_document
 
 
 def _answer(_messages: object) -> QAModelOutput:
-    return QAModelOutput(
+    return qa_output(
         parts=[],
         working="",
         answerable=False,

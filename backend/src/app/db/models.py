@@ -13,6 +13,7 @@ from sqlalchemy import (
     Boolean,
     Computed,
     DateTime,
+    Float,
     ForeignKey,
     Integer,
     Text,
@@ -167,3 +168,46 @@ class AdminAudit(Base):
     target_id: Mapped[str | None] = mapped_column(Text)
     ip: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = _created_at()
+
+
+class Generation(Base):
+    """One model call: which model, prompt and schema produced what, from which chunks.
+
+    Enough to audit a reply and to re-run the same inputs with a new prompt or model. Deleted
+    with its conversation (and so with the document).
+    """
+
+    __tablename__ = "generations"
+
+    id: Mapped[uuid.UUID] = _uuid_pk()
+    owner_id: Mapped[str] = mapped_column(Text, index=True)
+    conversation_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("conversations.id", ondelete="CASCADE")
+    )
+    message_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("messages.id", ondelete="CASCADE"), index=True
+    )
+    kind: Mapped[str] = mapped_column(Text)  # intent | qa | letter
+    model: Mapped[str] = mapped_column(Text)
+    prompt_version: Mapped[str] = mapped_column(Text)
+    prompt_hash: Mapped[str] = mapped_column(Text)
+    schema_hash: Mapped[str] = mapped_column(Text)
+    temperature: Mapped[float] = mapped_column(Float)
+    retrieved_chunk_ids: Mapped[list[Any]] = mapped_column(JSONB)
+    outcome: Mapped[str] = mapped_column(Text)
+    output: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    tokens_in: Mapped[int | None] = mapped_column(Integer)
+    tokens_out: Mapped[int | None] = mapped_column(Integer)
+    latency_ms: Mapped[int | None] = mapped_column(BigInteger)
+    created_at: Mapped[datetime] = _created_at()
+
+
+class PromptRegistry(Base):
+    """Every (prompt version, prompt text, schema) combination ever sent to a model."""
+
+    __tablename__ = "prompt_registry"
+
+    prompt_version: Mapped[str] = mapped_column(Text, primary_key=True)
+    prompt_hash: Mapped[str] = mapped_column(Text, primary_key=True)
+    schema_hash: Mapped[str] = mapped_column(Text, primary_key=True)
+    first_seen_at: Mapped[datetime] = _created_at()

@@ -14,9 +14,9 @@ from fastapi.testclient import TestClient
 from sqlalchemy import Engine, text
 
 from app.llm.base import LLMMessage
-from app.prompt import REFUSAL_TEXT, QAModelOutput, QuestionPart
+from app.prompt import REFUSAL_TEXT, AnswerClaim, QAModelOutput, QuestionPart
 from tests.conftest import make_settings
-from tests.helpers import build_app, chat, count, fake_llm, qa_calls, ready_document
+from tests.helpers import build_app, chat, count, fake_llm, qa_calls, qa_output, ready_document
 from tests.test_chat_quality import sources_in
 
 QUESTION = """\
@@ -108,16 +108,19 @@ def literal_model(messages: Sequence[LLMMessage]) -> QAModelOutput:
         part: next((sid for sid, body in sources if fact in body), "")
         for part, fact in FACTS.items()
     }
-    said = [FACTS[p] if sid else f"{p}: the document does not state it" for p, sid in found.items()]
-    supported = [sid for sid in found.values() if sid]
-    return QAModelOutput(
+    claims = [
+        AnswerClaim(kind="fact", text=FACTS[p], citations=[sid])
+        if sid
+        else AnswerClaim(
+            kind="not_stated", text=f"{p}: the document does not state it", citations=[]
+        )
+        for p, sid in found.items()
+    ]
+    supported = any(found.values())
+    return qa_output(
         parts=[QuestionPart(asked=p, source=sid) for p, sid in found.items()],
-        working="",
-        answerable=bool(supported),
-        answer="; ".join(said) if supported else "",
-        citations=supported,
-        clarification="",
-        options=[],
+        answerable=supported,
+        claims=claims if supported else [],
     )
 
 
@@ -125,7 +128,7 @@ def test_the_parts_are_checked_before_the_model_decides_to_refuse() -> None:
     """Models fill fields in order. Deciding "answerable" first is what caused the refusal."""
     fields = list(QAModelOutput.model_json_schema()["properties"])
     assert fields.index("parts") < fields.index("working")
-    assert fields.index("working") < fields.index("answerable") < fields.index("answer")
+    assert fields.index("working") < fields.index("answerable") < fields.index("claims")
 
 
 def test_the_part_the_pdf_states_is_answered_and_the_rest_is_reported_missing(

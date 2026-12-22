@@ -10,8 +10,8 @@ from google.genai import errors as genai_errors
 from app.core.errors import ProviderBusy, ProviderError
 from app.llm.base import LLMMessage
 from app.llm.gemini_client import GeminiLLMClient
-from app.prompt import QAModelOutput
-from app.rag.citations import check_citations
+from app.prompt import AnswerClaim, QAModelOutput, qa_output_schema
+from app.rag.citations import check_claims, render_claims
 from app.rag.context import ContextItem
 from app.rag.ports import RetrievedChunk
 from tests.conftest import FAKE_KEY
@@ -27,28 +27,98 @@ def item(source_id: str) -> ContextItem:
     return ContextItem(source_id=source_id, chunk=chunk)
 
 
-def test_citation_check_rules() -> None:
+def fact(text: str, *ids: str) -> AnswerClaim:
+    return AnswerClaim(kind="fact", text=text, citations=list(ids))
+
+
+def test_each_claim_is_checked_on_its_own() -> None:
     context = [item("S1"), item("S2")]
-    ok = check_citations(
-        answerable=True, answer=" Yes. ", cited_ids=["[S2]", "S1", "S2"], context=context
+    checked = check_claims(
+        answerable=True,
+        claims=[fact("Leave is 20 days.", "S1"), fact("Carry-over is unlimited.")],
+        context=context,
     )
-    assert ok.accepted and ok.answer == "Yes." and [s.source_id for s in ok.sources] == ["S2", "S1"]
+    # One real citation no longer lets the uncited sentence through.
+    assert checked.accepted and checked.answer == "Leave is 20 days."
+    assert checked.dropped == 1
 
-    mixed = check_citations(answerable=True, answer="Yes", cited_ids=["S1", "S7"], context=context)
-    assert mixed.accepted and mixed.unknown_ids == ["S7"]
 
+def test_claim_citing_only_an_invented_id_is_dropped() -> None:
+    context = [item("S1")]
+    checked = check_claims(
+        answerable=True,
+        claims=[fact("Leave is 20 days.", "S1"), fact("Notice is 3 days.", "S7")],
+        context=context,
+    )
+    assert checked.answer == "Leave is 20 days." and checked.unknown_ids == ["S7"]
+    assert checked.dropped == 1
+
+
+def test_claim_sources_are_normalised_deduplicated_and_per_claim() -> None:
+    context = [item("S1"), item("S2")]
+    checked = check_claims(
+        answerable=True,
+        claims=[fact(" Yes. ", "[S2]", "S1", "S2"), fact("Also this.", "S1")],
+        context=context,
+    )
+    assert [c.text for c in checked.claims] == ["Yes.", "Also this."]
+    assert [[s.source_id for s in c.sources] for c in checked.claims] == [["S2", "S1"], ["S1"]]
+    assert [s.source_id for s in checked.sources] == ["S2", "S1"]
+
+
+def test_not_stated_claims_are_kept_only_without_facts() -> None:
+    context = [item("S1")]
+    gap = AnswerClaim(
+        kind="not_stated", text="The document does not say how to appeal.", citations=[]
+    )
+    smuggled = AnswerClaim(kind="not_stated", text="Not stated, but it is 30 days.", citations=[])
+    checked = check_claims(
+        answerable=True, claims=[fact("Leave is 20 days.", "S1"), gap, smuggled], context=context
+    )
+    assert [c.kind for c in checked.claims] == ["fact", "not_stated"] and checked.dropped == 1
+
+
+def test_answer_needs_at_least_one_supported_fact() -> None:
+    context = [item("S1")]
+    gap = AnswerClaim(kind="not_stated", text="The document does not say.", citations=[])
     reasons = {
-        "model_refused": check_citations(
-            answerable=False, answer="x", cited_ids=["S1"], context=context
-        ),
-        "empty_answer": check_citations(
-            answerable=True, answer="  ", cited_ids=["S1"], context=context
-        ),
-        "no_valid_citations": check_citations(
-            answerable=True, answer="x", cited_ids=["S7"], context=context
+        "model_refused": check_claims(answerable=False, claims=[fact("x", "S1")], context=context),
+        "empty_answer": check_claims(answerable=True, claims=[fact("  ", "S1")], context=context),
+        "no_valid_citations": check_claims(
+            answerable=True, claims=[fact("x", "S7"), gap], context=context
         ),
     }
     assert {name: check.reason for name, check in reasons.items()} == {n: n for n in reasons}
+    assert check_claims(answerable=True, claims=[gap], context=context).reason == "empty_answer"
+
+
+def test_claims_render_list_items_on_their_own_lines() -> None:
+    claims = check_claims(
+        answerable=True,
+        claims=[fact("The steps are:", "S1"), fact("- Apply.", "S1"), fact("- Wait.", "S1")],
+        context=[item("S1")],
+    ).claims
+    assert render_claims(claims) == "The steps are:\n- Apply.\n- Wait."
+
+
+def test_constrained_schema_rejects_ids_that_were_not_supplied() -> None:
+    schema = qa_output_schema(["S1", "S2"])
+    good = {
+        "parts": [{"asked": "leave", "source": ""}],
+        "working": "",
+        "answerable": True,
+        "claims": [{"kind": "fact", "text": "x", "citations": ["S2"]}],
+        "clarification": "",
+        "options": [],
+    }
+    schema.model_validate(good)
+    bad = {**good, "claims": [{"kind": "fact", "text": "x", "citations": ["S9"]}]}
+    with pytest.raises(ValueError):
+        schema.model_validate(bad)
+    enum = schema.model_json_schema()["$defs"]["AnswerClaim"]["properties"]["citations"]
+    assert enum["items"]["enum"] == ["S1", "S2"]
+    # Same fields in the same order as the plain schema, so the prompt's field order holds.
+    assert list(schema.model_fields) == list(QAModelOutput.model_fields)
 
 
 # --- Gemini adapter (SDK stubbed) -------------------------------------------------------------
@@ -85,7 +155,8 @@ def gemini(outcomes: list[object], retries: int = 2) -> GeminiLLMClient:
 
 
 GOOD = (
-    '{"parts": [], "working": "", "answerable": true, "answer": "Twenty days.", "citations": ["S1"],'
+    '{"parts": [], "working": "", "answerable": true,'
+    ' "claims": [{"kind": "fact", "text": "Twenty days.", "citations": ["S1"]}],'
     ' "clarification": "", "options": []}'
 )
 MESSAGES = [LLMMessage("system", "rules"), LLMMessage("user", "q")]
@@ -108,8 +179,7 @@ def test_gemini_client_parses_structured_reply_and_reports_usage() -> None:
         parts=[],
         working="",
         answerable=True,
-        answer="Twenty days.",
-        citations=["S1"],
+        claims=[AnswerClaim(kind="fact", text="Twenty days.", citations=["S1"])],
         clarification="",
         options=[],
     )
@@ -120,6 +190,18 @@ def test_gemini_client_parses_structured_reply_and_reports_usage() -> None:
     assert request["config"].temperature == 0.0
     assert request["config"].response_mime_type == "application/json"
     assert [c.role for c in request["contents"]] == ["user"]  # the system message is not a turn
+    assert request["config"].response_schema is QAModelOutput
+
+
+def test_gemini_client_sends_the_constrained_schema_but_parses_the_plain_one() -> None:
+    client = gemini([gemini_reply(GOOD)])
+    constrained = qa_output_schema(["S1"])
+    result = client.generate_structured(
+        messages=MESSAGES, schema=QAModelOutput, temperature=0.0, constrain=constrained
+    )
+    request = client._client.models.requests[0]  # type: ignore[attr-defined]
+    assert request["config"].response_schema is constrained
+    assert type(result.parsed) is QAModelOutput
 
 
 @pytest.mark.usefixtures("_no_sleep")

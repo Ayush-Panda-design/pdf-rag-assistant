@@ -93,6 +93,8 @@ export function chatResponse(overrides: Partial<ChatResponse> = {}): ChatRespons
     kind: "answer",
     answer: "Twenty days.",
     citations: [CITATION],
+    claims: [],
+    dropped_claims: 0,
     questions: [],
     letter: null,
     options: [],

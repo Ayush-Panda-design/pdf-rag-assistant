@@ -51,7 +51,7 @@ from app.db.models import Message
 from app.db.session import create_db_engine, create_session_factory
 from app.llm.base import LLMMessage
 from app.llm.fake import FakeLLM
-from app.prompt import IntentOutput, LetterModelOutput, QAModelOutput
+from app.prompt import AnswerClaim, IntentOutput, LetterModelOutput, QAModelOutput
 from app.rag.cleaner import clean_pages
 from app.rag.fake_embedder import FakeEmbedder
 from app.repositories.chunks import ChunkRepository
@@ -121,8 +121,11 @@ def _fake_handler(messages: Sequence[LLMMessage]) -> Any:
         parts=[],
         working="",
         answerable=source is not None,
-        answer=source.group(2)[:300] if source else "",
-        citations=[source.group(1)] if source else [],
+        claims=(
+            [AnswerClaim(kind="fact", text=source.group(2)[:300], citations=[source.group(1)])]
+            if source
+            else []
+        ),
         clarification="",
         options=[],
     )

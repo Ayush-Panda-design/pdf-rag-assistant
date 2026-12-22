@@ -33,6 +33,18 @@ class CitationView(BaseModel):
     excerpt: str
 
 
+class ClaimView(BaseModel):
+    """One sentence or list item of an answer, with the ids of the sources it cites.
+
+    A citation shows which passage the sentence was taken from; it is not a check that the
+    passage supports it.
+    """
+
+    kind: Literal["fact", "not_stated"]
+    text: str
+    source_ids: list[str]  # ids from `citations`; empty for not_stated
+
+
 class LetterSegmentView(BaseModel):
     tag: Literal["DOC", "USER", "FORMAL"]
     text: str
@@ -43,6 +55,8 @@ class ChatResponse(BaseModel):
     kind: Kind
     answer: str  # the answer, the full letter text, the questions to ask, or the refusal text
     citations: list[CitationView]
+    claims: list[ClaimView] = Field(default_factory=list)  # answer: the sentences and their sources
+    dropped_claims: int = 0  # answer: sentences left out because they cited nothing supplied
     questions: list[str] = Field(default_factory=list)  # letter_needs_info
     letter: list[LetterSegmentView] | None = None  # letter_ready
     options: list[str] = Field(default_factory=list)  # clarification, chat: the choices offered
