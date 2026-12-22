@@ -39,8 +39,9 @@ from app.services.storage_cleanup import StorageCleanup, StorageReconciler
 from app.services.upload import UploadLimits, UploadService
 from app.services.usage import UsageLimits, UsageService
 from app.services.worker import IngestionWorker
+from app.storage.gcs import GcsFileStorage
 from app.storage.local import LocalFileStorage
-from app.storage.ports import FileStorage
+from app.storage.ports import CheckableStorage, FileStorage
 from app.storage.s3 import S3FileStorage
 
 logger = logging.getLogger("app.container")
@@ -75,31 +76,51 @@ def build_storage(settings: Settings) -> FileStorage:
             read_timeout=settings.s3_read_timeout_seconds,
             max_attempts=settings.s3_max_attempts,
         )
+    if settings.storage_backend == "gcs" and settings.gcs_bucket:  # Settings requires the bucket
+        return GcsFileStorage(
+            bucket=settings.gcs_bucket,
+            prefix=settings.gcs_prefix,
+            project=settings.gcs_project,
+            credentials_file=settings.gcs_credentials_file,
+            endpoint_url=settings.gcs_endpoint_url,
+            anonymous=settings.gcs_anonymous,
+            connect_timeout=settings.gcs_connect_timeout_seconds,
+            read_timeout=settings.gcs_read_timeout_seconds,
+            retry_seconds=settings.gcs_retry_seconds,
+        )
     return LocalFileStorage(Path(settings.upload_dir))
+
+
+def checkable(storage: FileStorage) -> CheckableStorage | None:
+    """The cloud stores can check their own access and privacy; local disk cannot."""
+    return storage if isinstance(storage, S3FileStorage | GcsFileStorage) else None
 
 
 def check_storage_on_start(settings: Settings, storage: FileStorage) -> None:
     """In production, refuse to run against a bucket an unsigned request can read from.
     An unreachable store only logs a warning: requests then fail with STORAGE_UNAVAILABLE and
     the worker retries, which is better than a restart loop."""
-    if not (
-        settings.environment == "production"
-        and settings.s3_require_private
-        and isinstance(storage, S3FileStorage)
-    ):
+    store = checkable(storage)
+    if not (settings.environment == "production" and settings.storage_require_private and store):
         return
     try:
-        result = storage.check()
+        result = store.check()
     except StorageUnavailable as exc:
         logger.warning("storage_check_failed", extra={"ctx": {"reason": exc.reason}})
         return
     if result.publicly_readable:
         raise RuntimeError(
             "The storage bucket is publicly readable. Make it private (see DEPLOY.md), "
-            "or set S3_REQUIRE_PRIVATE=false to override."
+            "or set STORAGE_REQUIRE_PRIVATE=false to override."
         )
     if result.publicly_readable is None:
         logger.warning("storage_privacy_unknown", extra={"ctx": {"bucket": "configured"}})
+    if result.soft_delete_days:
+        # Not refused: keeping deleted files recoverable for a while can be a deliberate choice.
+        logger.warning(
+            "storage_soft_delete_on",
+            extra={"ctx": {"days": result.soft_delete_days, "see": "DEPLOY.md, soft delete"}},
+        )
 
 
 def upload_limits(settings: Settings, *, admin: bool) -> UploadLimits:

@@ -14,6 +14,8 @@ from sqlalchemy import Engine, text
 
 from app.core.errors import EncryptedPdf, NoExtractableText, TooManyPages
 from app.rag.pdf_loader import PyMuPdfLoader
+from app.services.storage_cleanup import StorageReconciler
+from tests.gcs_server import gcs_endpoint
 from tests.helpers import API, build_app, upload
 from tests.pdf_fixtures import make_encrypted_pdf, make_image_only_pdf, make_pdf
 from tests.s3_server import S3Endpoint, s3_server
@@ -216,6 +218,42 @@ def test_deleting_a_document_removes_its_object(
     created = upload(TestClient(app), rulebook(tmp_path / "r.pdf", 1))
     assert TestClient(app).delete(f"{API}/documents/{created['id']}").status_code == 204
     assert s3.client().list_objects_v2(Bucket=bucket).get("KeyCount", 0) == 0
+
+
+def test_a_document_goes_through_google_cloud_storage(engine: Engine, tmp_path: Path) -> None:
+    """Upload, process, delete and sweep with GCS as the store (the emulator)."""
+    gcs = gcs_endpoint()
+    bucket = gcs.new_bucket()
+    app = build_app(
+        tmp_path,
+        storage_backend="gcs",
+        gcs_bucket=bucket,
+        gcs_endpoint_url=gcs.url,
+        gcs_anonymous=True,
+    )
+
+    def names() -> list[str]:
+        return sorted(b.name for b in gcs.client().list_blobs(bucket))
+
+    created = upload(TestClient(app), rulebook(tmp_path / "r.pdf", 3))
+    assert created["status_code"] == 202
+    objects = names()
+    assert len(objects) == 1 and objects[0].endswith(f"/{created['id']}.pdf")
+    assert not list(Path(app.state.settings.upload_dir).rglob("*"))  # nothing on local disk
+
+    assert app.state.container.worker.run_once() is True
+    assert TestClient(app).get(f"{API}/documents/{created['id']}").json()["status"] == "ready"
+    assert names() == objects  # the job's checkpoints were removed; the PDF stays
+
+    report = StorageReconciler(
+        session_factory=app.state.session_factory,
+        storage=app.state.container.storage,
+        grace_hours=0,
+    ).run(delete=True)
+    assert report.orphans == [] and names() == objects
+
+    assert TestClient(app).delete(f"{API}/documents/{created['id']}").status_code == 204
+    assert names() == []
 
 
 # --- the real manual --------------------------------------------------------------------------

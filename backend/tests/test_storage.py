@@ -1,4 +1,5 @@
-"""PR 2: one contract for file storage, run against local disk and an S3-compatible store."""
+"""One contract for file storage, run against local disk, an S3-compatible store and Google
+Cloud Storage (an emulator; skipped locally without one, see tests/gcs_server.py)."""
 
 import io
 import os
@@ -7,9 +8,11 @@ from pathlib import Path
 
 import pytest
 
+from app.storage.gcs import GcsFileStorage
 from app.storage.local import LocalFileStorage
 from app.storage.ports import FileStorage
 from app.storage.s3 import S3FileStorage
+from tests.gcs_server import GcsEndpoint, gcs_endpoint
 from tests.s3_server import S3Endpoint, s3_server
 
 
@@ -19,10 +22,20 @@ def s3() -> Iterator[S3Endpoint]:
         yield endpoint
 
 
-@pytest.fixture(params=["local", "s3"])
+@pytest.fixture(scope="module")
+def gcs() -> GcsEndpoint:
+    return gcs_endpoint()
+
+
+@pytest.fixture(params=["local", "s3", "gcs"])
 def storage(request: pytest.FixtureRequest, tmp_path: Path) -> FileStorage:
     if request.param == "local":
         return LocalFileStorage(tmp_path / "files")
+    if request.param == "gcs":
+        gcs: GcsEndpoint = request.getfixturevalue("gcs")
+        return GcsFileStorage(
+            bucket=gcs.new_bucket(), prefix="evidrion", endpoint_url=gcs.url, anonymous=True
+        )
     endpoint: S3Endpoint = request.getfixturevalue("s3")
     return S3FileStorage(
         bucket=endpoint.new_bucket(),
@@ -104,7 +117,7 @@ def test_the_temporary_download_is_removed_afterwards(storage: FileStorage) -> N
     key = storage.save(owner_id="o", document_id="d", stream=io.BytesIO(b"x"))
     with storage.open_local(key) as path:
         seen = path
-    if isinstance(storage, S3FileStorage):
+    if isinstance(storage, S3FileStorage | GcsFileStorage):
         assert not seen.exists()
     else:  # local storage hands out the stored file itself, which must stay
         assert seen.exists()

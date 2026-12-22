@@ -4,7 +4,7 @@ from functools import lru_cache
 from typing import Literal
 from urllib.parse import urlparse
 
-from pydantic import Field, SecretStr, model_validator
+from pydantic import AliasChoices, Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -74,8 +74,9 @@ class Settings(BaseSettings):
     embedding_retry_max_seconds: float = Field(default=60.0, gt=0)
 
     # Where uploaded files and job checkpoints live. "local" is one directory, so the API and
-    # the worker must share a disk; "s3" is any S3-compatible store (S3, R2, B2, MinIO).
-    storage_backend: Literal["local", "s3"] = "local"
+    # the worker must share a disk; "s3" is any S3-compatible store (S3, R2, B2, MinIO);
+    # "gcs" is Google Cloud Storage. One store per deployment; API and worker must match.
+    storage_backend: Literal["local", "s3", "gcs"] = "local"
     upload_dir: str = "./data/uploads"
     s3_bucket: str | None = None
     s3_prefix: str = ""
@@ -91,9 +92,23 @@ class Settings(BaseSettings):
     s3_connect_timeout_seconds: float = Field(default=5.0, gt=0)
     s3_read_timeout_seconds: float = Field(default=60.0, gt=0)
     s3_max_attempts: int = Field(default=5, ge=1)
-    # In production the API and worker refuse to start if an unsigned request can read a
-    # stored object (the bucket is public).
-    s3_require_private: bool = True
+    # Google Cloud Storage. Credentials: the attached service account (Cloud Run, GKE) or a
+    # key file (GCS_CREDENTIALS_FILE, or the library's GOOGLE_APPLICATION_CREDENTIALS).
+    gcs_bucket: str | None = None
+    gcs_prefix: str = ""
+    gcs_project: str | None = None
+    gcs_credentials_file: str | None = None
+    gcs_endpoint_url: str | None = None  # only for an emulator
+    gcs_anonymous: bool = False  # only for an emulator: send no credentials
+    gcs_connect_timeout_seconds: float = Field(default=5.0, gt=0)
+    gcs_read_timeout_seconds: float = Field(default=60.0, gt=0)
+    gcs_retry_seconds: float = Field(default=120.0, gt=0)  # keep retrying a call this long
+    # In production the API and worker refuse to start if a request without credentials can
+    # read a stored object (the bucket is public). S3_REQUIRE_PRIVATE is the earlier name.
+    storage_require_private: bool = Field(
+        default=True,
+        validation_alias=AliasChoices("storage_require_private", "s3_require_private"),
+    )
     # The worker compares stored objects with the database this often and removes objects no
     # document or running job refers to, if older than the grace period. 0 turns it off.
     storage_reconcile_hours: float = Field(default=24.0, ge=0)
@@ -171,6 +186,10 @@ class Settings(BaseSettings):
             raise ValueError("Missing required configuration: " + ", ".join(missing))
         if self.storage_backend == "s3" and not self.s3_bucket:
             raise ValueError("STORAGE_BACKEND=s3 requires S3_BUCKET")
+        if self.storage_backend == "gcs" and not self.gcs_bucket:
+            raise ValueError("STORAGE_BACKEND=gcs requires GCS_BUCKET")
+        if self.environment == "production" and (self.gcs_anonymous or self.gcs_endpoint_url):
+            raise ValueError("GCS_ANONYMOUS and GCS_ENDPOINT_URL are for an emulator only")
         if self.s3_endpoint_url:
             endpoint = urlparse(self.s3_endpoint_url)
             if endpoint.scheme not in ("https", "http") or not endpoint.netloc:

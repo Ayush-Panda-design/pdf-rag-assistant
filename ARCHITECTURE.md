@@ -27,7 +27,7 @@ flowchart LR
     A --- W[Ingestion worker<br/>threads in the API, or its own service]
     W -->|claim jobs| P
     W -->|embed chunks| G
-    A -->|PDF files| D[(File storage<br/>local disk or S3-compatible)]
+    A -->|PDF files| D[(File storage<br/>local disk, S3-compatible or GCS)]
     W -->|read PDFs, checkpoints| D
 ```
 
@@ -50,7 +50,7 @@ backend/src/app/
   llm/           LLMClient interface, Gemini client, test fake          -> core
   rag/           PDF loader, cleaner, chunker, embedder, citations,     -> core
                  letter checks (all pure logic and interfaces)
-  storage/       FileStorage interface; local disk and S3-compatible     -> core
+  storage/       FileStorage interface; local disk, S3-compatible, GCS   -> core
   jobs/          JobQueue interface                                     -> core
   workflow/      outbox event contract, job step definitions            -> core
   repositories/  all database access, always filtered by owner          -> core, db, rag, jobs,
@@ -242,7 +242,7 @@ React 19 and TypeScript (strict), built with Vite, data fetching and caching wit
 | API instances | Stateless: sessions, limits and jobs live in Postgres, so more copies can run behind a load balancer | Add instances |
 | Background work | Worker threads inside the API process on the free deploy; `python -m app.worker` runs them as their own service (in `docker-compose.yml`) | Run more worker copies; claiming uses `SKIP LOCKED`. Separate OCR pools come with scanned documents |
 | Queue | Postgres table | Implement the `JobQueue` interface on Redis or SQS if volume demands it |
-| File storage | Local disk by default; `STORAGE_BACKEND=s3` uses any S3-compatible store (S3, R2, B2, MinIO), streaming in parts, with timeouts and bounded retries. A deleted document's file is removed through the outbox, so a store outage cannot leave it behind; a periodic sweep removes anything else unreferenced | Required once the API and worker run on different machines. Setup, permissions and lifecycle rules: DEPLOY.md |
+| File storage | Local disk by default; `STORAGE_BACKEND=s3` uses any S3-compatible store (S3, R2, B2, MinIO) and `STORAGE_BACKEND=gcs` Google Cloud Storage (Google's client, resumable uploads, the service's own identity on Google Cloud). One store per deployment; both stream in parts, with timeouts and bounded retries. A deleted document's file is removed through the outbox, so a store outage cannot leave it behind; a periodic sweep removes anything else unreferenced | Required once the API and worker run on different machines. Setup, permissions and lifecycle rules: DEPLOY.md |
 | Vector search | pgvector with an HNSW index, in the same database | Fine into the millions of chunks. A dedicated vector store would be one new retriever |
 | AI provider | Gemini for both generation and embeddings | The interfaces allow others. A Claude generation client and local embeddings are declared in settings but not implemented |
 | Rate limits | Postgres sliding window | Move to Redis if limit checks become a hot path |

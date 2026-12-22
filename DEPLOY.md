@@ -54,16 +54,18 @@ uploaded files across restarts, and whenever the API and the worker run on diffe
 
 ### Local disk or an object store
 
-| | `STORAGE_BACKEND=local` (default) | `STORAGE_BACKEND=s3` |
-| --- | --- | --- |
-| Where files live | `UPLOAD_DIR` on the server | A bucket on AWS S3, Cloudflare R2, Backblaze B2 or MinIO |
-| Survives a restart | Only on a persistent disk (Render's free disk is wiped) | Yes |
-| API and worker apart | Only if both mount the same disk (as `docker-compose.yml` does) | Yes, give both the same `S3_*` settings |
-| Privacy check at start | None | In production the API and worker refuse to start on a public bucket |
-| Cleanup of orphaned files | The same sweep (below) | The same sweep, plus the bucket's lifecycle rule |
+| | `STORAGE_BACKEND=local` (default) | `STORAGE_BACKEND=s3` | `STORAGE_BACKEND=gcs` |
+| --- | --- | --- | --- |
+| Where files live | `UPLOAD_DIR` on the server | A bucket on AWS S3, Cloudflare R2, Backblaze B2 or MinIO | A Google Cloud Storage bucket |
+| Survives a restart | Only on a persistent disk (Render's free disk is wiped) | Yes | Yes |
+| API and worker apart | Only if both mount the same disk (as `docker-compose.yml` does) | Yes, give both the same `S3_*` settings | Yes, give both the same `GCS_*` settings |
+| Privacy check at start | None | In production the API and worker refuse to start on a public bucket | The same, plus a warning if soft delete keeps deleted files |
+| Cleanup of orphaned files | The same sweep (below) | The same sweep, plus the bucket's lifecycle rule | The same sweep, plus soft delete set as below |
 
-The API and the worker build storage from the same settings. Give them identical `STORAGE_*`
-and `S3_*` values, or the worker will not find what the API stored.
+One store per deployment: the app reads and writes only the one `STORAGE_BACKEND` names. The
+API and the worker build storage from the same settings. Give them identical `STORAGE_*` and
+`S3_*` or `GCS_*` values, or the worker will not find what the API stored. Google Cloud Storage
+is set up in its own section below; the next sections are for S3-compatible stores.
 
 ### Production settings
 
@@ -78,7 +80,7 @@ and `S3_*` values, or the worker will not find what the API stored.
 | `S3_ADDRESSING_STYLE` | `auto`; `path` for MinIO |
 | `S3_CHECKSUMS` | `auto` (sends upload checksums on AWS, only where required elsewhere); set `when_required` if a provider rejects uploads with a checksum error |
 | `S3_CONNECT_TIMEOUT_SECONDS`, `S3_READ_TIMEOUT_SECONDS`, `S3_MAX_ATTEMPTS` | `5`, `60`, `5` |
-| `S3_REQUIRE_PRIVATE` | `true` |
+| `STORAGE_REQUIRE_PRIVATE` | `true` (`S3_REQUIRE_PRIVATE`, the earlier name, still works) |
 | `STORAGE_RECONCILE_HOURS`, `STORAGE_ORPHAN_GRACE_HOURS` | `24`, `6` |
 
 Secrets go into the host's secret settings (Render: "sync: false" values), never into files.
@@ -104,7 +106,7 @@ asking, and never hands out bucket links.
 Check it: `python -m app.cli storage check` writes, reads and deletes a probe object and tries to
 read it with no credentials. It prints `anonymous read: private` and exits 0 when all is well;
 `PUBLIC` or a failure exits 1. In production the API and worker run the same check at start and
-refuse to run on a public bucket (`S3_REQUIRE_PRIVATE=false` overrides it; don't). If the store
+refuse to run on a public bucket (`STORAGE_REQUIRE_PRIVATE=false` overrides it; don't). If the store
 does not answer at start they only log a warning, so a short outage does not become a restart
 loop.
 
@@ -159,7 +161,7 @@ only** (and the prefix, if you set one), capabilities `listFiles`, `readFiles`, 
 | Old versions / hidden files | **The provider** | Versioning off (AWS) or `daysFromHidingToDeleting` (B2), above |
 
 The sweep only touches keys of the two shapes this app writes (`<16 hex>/<uuid>.pdf` and
-`jobs/<uuid>/<step>.json`), only after `STORAGE_ORPHAN_GRACE_HOURS`, and stops without deleting
+`jobs/<uuid>/<attempt>/<step>.json`), only after `STORAGE_ORPHAN_GRACE_HOURS`, and stops without deleting
 if more than half of the documents' files would go, since that means `DATABASE_URL` or the bucket
 setting is wrong. `storage orphans` without `--delete` only lists.
 
@@ -197,6 +199,77 @@ longer period, shorten it.
 **Backblaze B2**: in the bucket's lifecycle settings use a custom rule with
 `daysFromStartingToCancelingUnfinishedLargeFiles: 1` (together with `daysFromHidingToDeleting: 1`).
 
+### Google Cloud Storage
+The app talks to GCS through Google's own client library (`STORAGE_BACKEND=gcs`), not through
+GCS's S3-compatible endpoint, so no HMAC keys are needed.
+
+| Variable | Value |
+| --- | --- |
+| `STORAGE_BACKEND` | `gcs` |
+| `GCS_BUCKET` | the bucket name |
+| `GCS_PREFIX` | optional folder, for example `evidrion` |
+| `GCS_PROJECT` | the project id; optional when the credentials name it |
+| `GCS_CREDENTIALS_FILE` | **On Google Cloud** (Cloud Run, GKE, Compute Engine): leave empty; the service's own service account is used and there is no key to store. **Elsewhere** (Render, a VM outside Google): the path of a service-account key file, kept as a secret file (Render: *Secret Files*, then `/etc/secrets/<name>.json`). `GOOGLE_APPLICATION_CREDENTIALS` works too |
+| `GCS_CONNECT_TIMEOUT_SECONDS`, `GCS_READ_TIMEOUT_SECONDS` | `5`, `60` |
+| `GCS_RETRY_SECONDS` | `120`: how long one call keeps retrying throttling, 5xx and connection errors |
+| `STORAGE_REQUIRE_PRIVATE` | `true` |
+| `GCS_ENDPOINT_URL`, `GCS_ANONYMOUS` | emulator only; refused in production |
+
+Errors carry only the exception type and HTTP status (`Forbidden 403`), never Google's message
+or a token. A key file is read by Google's library and never logged.
+
+**Create the bucket private** (an administrator, once):
+
+```powershell
+gcloud storage buckets create gs://BUCKET --location=asia-south1 --uniform-bucket-level-access --public-access-prevention
+```
+
+`asia-south1` is Mumbai; use the region the department requires. *Uniform bucket-level access*
+turns object ACLs off and *public access prevention* refuses any grant to `allUsers`. Leave
+*Object Versioning* off: with it on, a deleted document's PDF stays as a noncurrent version.
+
+**Soft delete: decide, then set it.** New GCS buckets keep every deleted *or overwritten*
+object for 7 days by default. During that time the object is invisible to the app (reads say
+"not found", the sweep does not list it) but anyone with restore permission can bring it back,
+and it is billed. The app cannot purge it early. That covers deleted case papers, a failed
+document's PDF rewritten on retry, and every job's checkpoints (tens of MB for a long rulebook).
+Choose one:
+- **Deletes are final** (recommended unless the department wants a recovery window):
+
+  ```powershell
+  gcloud storage buckets update gs://BUCKET --clear-soft-delete
+  ```
+
+- **Keep a recovery window**: leave it (or set `--soft-delete-duration`), and record that a
+  deleted document stays recoverable, and billed, for that long.
+
+Check it with `gcloud storage buckets describe gs://BUCKET`. `python -m app.cli storage check`
+prints `soft delete: N days` when the app's account may read the bucket's settings, and the API
+and worker log `storage_soft_delete_on` at start in production when it is above 0.
+
+**Least-privilege account.** Create a service account for the app and grant it, on this bucket
+only (not the project), *Storage Object User* (`roles/storage.objectUser`): create, read, list
+and delete objects, nothing on the bucket's settings. Optionally also *Storage Legacy Bucket
+Reader* (`roles/storage.legacyBucketReader`) so the check can report soft delete.
+
+```powershell
+gcloud storage buckets add-iam-policy-binding gs://BUCKET --member=serviceAccount:APP_SA_EMAIL --role=roles/storage.objectUser
+```
+
+On Cloud Run, deploy the API and the worker with `--service-account=APP_SA_EMAIL`. Elsewhere,
+create one key for that account, store it as a secret file, and rotate it as the department's
+policy requires.
+
+**Interrupted uploads.** Uploads above 8 MB are resumable uploads in 8 MB pieces. A killed
+upload creates no object; its session expires on Google's side after about a week. No
+lifecycle rule is needed (GCS's "abort incomplete multipart upload" rule is for the XML API,
+which the app does not use).
+
+**Moving from S3 to GCS, or back.** Keys are the same on every store and the database holds only
+keys, so moving is a copy and a settings change: stop uploads and the worker, copy the bucket
+(Google's *Storage Transfer Service* copies from S3 directly), switch the settings on the API
+and the worker, then run `storage check` and `storage orphans`. Nothing in the database changes.
+
 ### Running the worker apart
 Set `WORKER_ENABLED=false` on the API and start the same image with `python -m app.worker` and the
 same settings. The commented worker at the end of `render.yaml` does this (not on Render's free
@@ -204,10 +277,13 @@ plan). Locally, `docker compose --profile api up -d --build` starts the database
 worker sharing one uploads volume.
 
 ### Before relying on a real bucket
-The automated tests run against Moto, an S3 emulator, so they prove the app's handling, not a
-provider's behaviour. With the real bucket and the restricted key:
+The automated tests run against Moto (an S3 emulator) and fake-gcs-server (a GCS emulator), so
+they prove the app's handling, not a provider's behaviour. Neither emulator enforces
+permissions or implements soft delete. With the real bucket and the restricted key:
 1. `python -m app.cli storage check` prints `read/write: ok` and `anonymous read: private`.
 2. Upload a PDF over 8 MB (multipart) and one under; both reach "ready".
 3. Delete one; the object disappears from the bucket.
 4. `python -m app.cli storage orphans` lists nothing unexpected.
 5. Confirm the lifecycle rule (and, on B2, hidden-file deletion) shows in the provider's console.
+6. On GCS: `storage check` also shows `soft delete: 0 days` (or the window you chose); after
+   step 3, `gcloud storage ls --soft-deleted gs://BUCKET/**` lists nothing when it is 0.

@@ -18,7 +18,7 @@ services:
   # Optional: run the API and the worker in containers (`docker compose --profile api up -d --build`).
   # Settings come from backend/.env; only the DB host, upload path and worker switch differ here.
   # Both mount the same uploads volume, which is why local storage works for them; on separate
-  # machines set STORAGE_BACKEND=s3 and the S3_* settings instead.
+  # machines set STORAGE_BACKEND=s3 or gcs and its settings instead.
   api:
     profiles: ["api"]
     build: ./backend
