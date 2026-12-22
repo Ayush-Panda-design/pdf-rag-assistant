@@ -103,6 +103,16 @@ class ProviderBusy(AppError):
     code = "LLM_BUSY"
     message = "The AI provider is busy. Please retry shortly."
 
+    def __init__(
+        self,
+        message: str | None = None,
+        *,
+        reason: str | None = None,
+        retry_after: float | None = None,
+    ) -> None:
+        super().__init__(message, reason=reason)
+        self.retry_after = retry_after  # seconds the provider asked to wait, if it said
+
 
 class ProviderUnavailable(ProviderBusy):
     """The circuit breaker is open: recent calls kept failing, so new ones fail fast for a while

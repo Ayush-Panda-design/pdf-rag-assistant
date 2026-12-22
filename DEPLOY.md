@@ -290,6 +290,17 @@ python -m app.cli documents reprocess
 Drafting sends the order's text to the configured model. Court papers are confidential: use a
 paid Gemini or Vertex AI key, not the free tier, which may use what it is sent.
 
+## Long documents and the AI limits
+
+Every chunk of a PDF counts as one Gemini request, so a 500-page manual is several thousand. The
+app sends at most `EMBEDDING_TEXTS_PER_MINUTE` (90, for the free tier), saves each part, and
+pauses when the daily limit is spent, trying again every `JOB_QUOTA_PAUSE_MINUTES`.
+
+- On a paid key, raise `EMBEDDING_TEXTS_PER_MINUTE` to the project's limit, or set 0 for none.
+- Limits belong to the Google Cloud project, not the key: a second key from it adds nothing.
+- Use S3, R2 or GCS storage. On a free host the local disk is wiped on every restart or sleep,
+  and the upload and its saved parts go with it.
+
 ### Before relying on a real bucket
 The automated tests run against Moto (an S3 emulator) and fake-gcs-server (a GCS emulator), so
 they prove the app's handling, not a provider's behaviour. Neither emulator enforces

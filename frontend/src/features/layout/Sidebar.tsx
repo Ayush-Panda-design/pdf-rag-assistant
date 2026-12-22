@@ -4,6 +4,7 @@ import { BrandMark, Icon } from "../../components/Icon";
 import { LoadingLines } from "../../components/Loading";
 import { useAuth } from "../auth/AuthContext";
 import { UserMenu } from "../auth/UserMenu";
+import { readingStatus } from "../documents/readingStatus";
 
 export type View = "chat" | "documents" | "admin";
 
@@ -44,7 +45,7 @@ function DocumentLinks({ view, selectedId, onSelect }: Pick<Props, "view" | "sel
               <span className="side-link-text">{document.filename}</span>
               {document.status !== "ready" && (
                 <span className="side-status">
-                  {document.status === "processing" ? "Reading…" : "Failed"}
+                  {document.status === "processing" ? readingStatus(document) : "Failed"}
                 </span>
               )}
             </button>

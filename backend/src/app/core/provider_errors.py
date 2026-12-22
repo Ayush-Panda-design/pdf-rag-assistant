@@ -1,5 +1,7 @@
 """Maps Gemini SDK and HTTP failures to the app's typed errors, shared by every Gemini adapter."""
 
+import re
+
 import httpx
 from google.genai import errors as genai_errors
 
@@ -11,6 +13,7 @@ class TransientProviderError(ProviderError):
 
 
 _REASON_LIMIT = 300
+_RETRY_DELAY = re.compile(r"""['"]retryDelay['"]\s*:\s*['"](\d+(?:\.\d+)?)s['"]""")
 
 
 def translate_provider_error(exc: Exception) -> Exception:
@@ -21,7 +24,7 @@ def translate_provider_error(exc: Exception) -> Exception:
         if exc.code == 429:
             if _is_daily_quota(exc):
                 return ProviderQuotaExhausted(reason=reason)
-            return ProviderBusy(reason=reason)
+            return ProviderBusy(reason=reason, retry_after=_retry_after(exc))
         if exc.code >= 500:
             return TransientProviderError(reason=reason)
         return ProviderError(reason=reason)
@@ -43,6 +46,12 @@ def describe_provider_failure(exc: Exception) -> str:
 
 def is_retryable(exc: Exception) -> bool:
     return isinstance(exc, ProviderBusy | ProviderTimeout | TransientProviderError)
+
+
+def _retry_after(exc: genai_errors.APIError) -> float | None:
+    """The wait Google asks for in a 429 (google.rpc.RetryInfo, e.g. "retryDelay": "37s")."""
+    match = _RETRY_DELAY.search(str(exc))
+    return float(match.group(1)) if match else None
 
 
 def _is_daily_quota(exc: genai_errors.APIError) -> bool:

@@ -8,6 +8,7 @@ import { Icon } from "../../components/Icon";
 import type { IconName } from "../../components/Icon";
 import { config } from "../../config";
 import { useAuth } from "../auth/AuthContext";
+import { readingStatus } from "../documents/readingStatus";
 import { UploadPanel } from "../documents/UploadPanel";
 import { Composer } from "./Composer";
 
@@ -26,7 +27,7 @@ const FEATURES: { icon: IconName; title: string; text: string }[] = [
 ];
 
 function statusText(document: DocumentView): string {
-  if (document.status === "processing") return "Reading…";
+  if (document.status === "processing") return readingStatus(document);
   if (document.status === "failed") return "Couldn't be read";
   return document.page_count === null ? "Ready" : `${document.page_count} pages`;
 }

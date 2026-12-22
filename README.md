@@ -67,7 +67,10 @@ docker compose --profile api up -d --build
 
 Gemini's free tier has low daily limits per model (20 requests a day on some), and each chat message
 uses two. `LLM_QUOTA_EXHAUSTED` means the daily limit is spent: wait, or set another `GEMINI_MODEL`.
-Embedding limits are per minute, so ingestion waits and retries (`EMBEDDING_RETRY_*`). The embedding
+Embedding limits count every chunk of a PDF: ingestion sends at most `EMBEDDING_TEXTS_PER_MINUTE` (90,
+for the free tier; raise it on a paid key), saves each part, and when the daily limit is spent pauses
+and carries on by itself later (`JOB_QUOTA_PAUSE_MINUTES`). A 500-page manual takes about an hour, or
+several days if the daily limit is reached. The embedding
 model must return one vector per text; `gemini-embedding-2` merges a batch into one and will not work.
 
 ## Accounts, sign-in and limits

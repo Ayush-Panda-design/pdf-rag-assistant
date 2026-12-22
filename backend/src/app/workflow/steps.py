@@ -14,6 +14,11 @@ EMBED = "embed"
 INGEST_STEPS = (EXTRACT, CHUNK, EMBED)
 
 
+def embed_part(start: int) -> str:
+    """A long document is embedded in parts, each its own step, named by its first chunk."""
+    return f"{EMBED}_{start:06d}"
+
+
 def output_key(job_id: str, step: str, attempt: int) -> str:
     return f"jobs/{job_id}/{attempt}/{step}.json"
 

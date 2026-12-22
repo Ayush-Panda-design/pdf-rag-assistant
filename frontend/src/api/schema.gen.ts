@@ -157,6 +157,11 @@ export interface DirectionView {
   status: "found" | "check" | "entered" | "profile" | "default";
 }
 
+export interface DocumentProgress {
+  percent: number;
+  paused: boolean;
+}
+
 export interface DocumentView {
   id: string;
   filename: string;
@@ -164,6 +169,7 @@ export interface DocumentView {
   error: string | null;
   page_count: number | null;
   created_at: string;
+  progress: DocumentProgress | null;
 }
 
 export interface DraftSummary {
@@ -313,6 +319,7 @@ export interface UploadResponse {
   error: string | null;
   page_count: number | null;
   created_at: string;
+  progress: DocumentProgress | null;
   duplicate: boolean;
   queued_ahead: number | null;
 }

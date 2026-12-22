@@ -1,13 +1,17 @@
 """Postgres-backed JobQueue using FOR UPDATE SKIP LOCKED so workers never take the same job."""
 
 import uuid
+from collections.abc import Sequence
 
-from sqlalchemy import func, select, update
+from sqlalchemy import func, or_, select, update
 from sqlalchemy.orm import Session
 
 from app.db.models import Document
 from app.db.models import Job as JobRow
-from app.jobs.ports import Job, JobLost
+from app.jobs.ports import Job, JobLost, JobProgress
+
+# Not paused. A paused job is still "queued", but waits for its time and holds nobody up.
+_DUE = or_(JobRow.available_at.is_(None), JobRow.available_at <= func.now())
 
 
 class PostgresJobQueue:
@@ -30,7 +34,7 @@ class PostgresJobQueue:
         query = (
             select(JobRow, Document.owner_id)
             .join(Document, Document.id == JobRow.document_id)
-            .where(JobRow.status == "queued")
+            .where(JobRow.status == "queued", _DUE)
         )
         if max_pages is not None:
             query = query.where(func.coalesce(Document.page_count, 0) < max_pages)
@@ -52,6 +56,7 @@ class PostgresJobQueue:
         row.status = "running"
         row.attempts += 1
         row.locked_at = func.now()
+        row.available_at = None
         self._session.flush()
         return Job(
             job_id=str(row.id),
@@ -64,7 +69,7 @@ class PostgresJobQueue:
     def queued_count(self) -> int:
         return int(
             self._session.scalar(
-                select(func.count()).select_from(JobRow).where(JobRow.status == "queued")
+                select(func.count()).select_from(JobRow).where(JobRow.status == "queued", _DUE)
             )
             or 0
         )
@@ -76,7 +81,7 @@ class PostgresJobQueue:
             self._session.scalar(
                 select(func.count())
                 .select_from(JobRow)
-                .where(JobRow.status == "queued", JobRow.created_at < mine)
+                .where(JobRow.status == "queued", _DUE, JobRow.created_at < mine)
             )
             or 0
         )
@@ -130,6 +135,71 @@ class PostgresJobQueue:
     def release(self, job_id: str, error: str, *, attempt: int) -> None:
         self._fenced(job_id, attempt, status="queued", locked_at=None, last_error=error)
 
+    def pause(self, job_id: str, error: str, *, attempt: int, seconds: int) -> None:
+        self._fenced(
+            job_id,
+            attempt,
+            status="queued",
+            locked_at=None,
+            last_error=error,
+            available_at=func.now() + func.make_interval(0, 0, 0, 0, 0, 0, seconds),
+            progress_attempt=attempt,  # waiting for a quota is not a failed try
+        )
+
+    def record_progress(self, job_id: str, *, attempt: int, done: int, total: int) -> None:
+        self._fenced(
+            job_id,
+            attempt,
+            progress_attempt=attempt,
+            progress_at=func.now(),
+            progress_done=done,
+            progress_total=total,
+        )
+
+    def failed_tries(self, job_id: str) -> int:
+        """Attempts, this one included, since the job last saved some work."""
+        return int(
+            self._session.scalar(
+                select(JobRow.attempts - JobRow.progress_attempt).where(
+                    JobRow.id == uuid.UUID(job_id)
+                )
+            )
+            or 0
+        )
+
+    def seconds_without_progress(self, job_id: str) -> float:
+        since = func.coalesce(JobRow.progress_at, JobRow.created_at)
+        return float(
+            self._session.scalar(
+                select(func.extract("epoch", func.now() - since)).where(
+                    JobRow.id == uuid.UUID(job_id)
+                )
+            )
+            or 0
+        )
+
+    def progress_of(self, document_ids: Sequence[uuid.UUID]) -> dict[uuid.UUID, JobProgress]:
+        """How far the unfinished job of each document is, for those that have one."""
+        if not document_ids:
+            return {}
+        rows = self._session.execute(
+            select(
+                JobRow.document_id,
+                JobRow.progress_done,
+                JobRow.progress_total,
+                (JobRow.status == "queued") & ~_DUE,
+            )
+            .where(
+                JobRow.document_id.in_(list(document_ids)),
+                JobRow.status.in_(["queued", "running"]),
+            )
+            .order_by(JobRow.created_at)
+        )
+        return {
+            document_id: JobProgress(done=done or 0, total=total or 0, paused=bool(paused))
+            for document_id, done, total, paused in rows
+        }
+
     def recover_stale(self, *, older_than_seconds: int, max_attempts: int) -> int:
         stale = self._session.scalars(
             select(JobRow)
@@ -141,7 +211,7 @@ class PostgresJobQueue:
             .with_for_update(skip_locked=True)
         ).all()
         for row in stale:
-            if row.attempts >= max_attempts:
+            if row.attempts - row.progress_attempt >= max_attempts:
                 row.status = "failed"
                 row.finished_at = func.now()
                 row.last_error = "Processing did not complete."
