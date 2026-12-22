@@ -1,17 +1,25 @@
-"""File storage contract. Local disk today; an S3-style implementation plugs in here later."""
+"""File storage contract: local disk for development and single-host deploys, any S3-compatible
+object store (AWS S3, Cloudflare R2, Backblaze B2, MinIO) when the API and worker run apart."""
 
+import hashlib
+from contextlib import AbstractContextManager
 from pathlib import Path
 from typing import BinaryIO, Protocol
 
 
 class FileStorage(Protocol):
     def save(self, *, owner_id: str, document_id: str, stream: BinaryIO) -> str:
-        """Persist the stream and return an opaque storage key."""
+        """Persist the stream (read in pieces, never whole into memory) and return its key."""
         ...
 
-    def local_path(self, key: str) -> Path: ...
+    def open_local(self, key: str) -> AbstractContextManager[Path]:
+        """A local file with the stored content, for readers that need a path (the PDF loader).
+        For an object store it is a temporary download, removed when the context ends."""
+        ...
 
-    def delete(self, key: str) -> None: ...
+    def delete(self, key: str) -> None:
+        """Delete the object. Deleting a key that does not exist is not an error."""
+        ...
 
     def write_bytes(self, key: str, data: bytes) -> None:
         """Write data under a caller-chosen key, replacing what was there (job checkpoints)."""
@@ -24,3 +32,16 @@ class FileStorage(Protocol):
     def delete_prefix(self, prefix: str) -> None:
         """Delete everything stored under keys starting with prefix (a folder-like "a/b/")."""
         ...
+
+
+def check_key(key: str) -> str:
+    """Refuse keys that could escape the storage area or collide with folder semantics."""
+    parts = key.split("/")
+    if not key or key.startswith("/") or "\\" in key or any(p in ("", ".", "..") for p in parts):
+        raise ValueError("Storage key escapes the storage area or is malformed.")
+    return key
+
+
+def owner_folder(owner_id: str) -> str:
+    """Owners' files are grouped under a hash of their id, so the id itself never appears."""
+    return hashlib.sha256(owner_id.encode()).hexdigest()[:16]

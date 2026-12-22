@@ -15,8 +15,10 @@ services:
       timeout: 3s
       retries: 10
 
-  # Optional: run the API in a container (`docker compose --profile api up -d --build`).
-  # Settings come from backend/.env; only the DB host and upload path differ inside Docker.
+  # Optional: run the API and the worker in containers (`docker compose --profile api up -d --build`).
+  # Settings come from backend/.env; only the DB host, upload path and worker switch differ here.
+  # Both mount the same uploads volume, which is why local storage works for them; on separate
+  # machines set STORAGE_BACKEND=s3 and the S3_* settings instead.
   api:
     profiles: ["api"]
     build: ./backend
@@ -24,6 +26,7 @@ services:
     environment:
       DATABASE_URL: postgresql+psycopg://rag:rag@db:5432/rag
       UPLOAD_DIR: /data/uploads
+      WORKER_ENABLED: "false"   # the worker service below does the processing
     ports:
       - "8000:8000"
     volumes:
@@ -31,6 +34,24 @@ services:
     depends_on:
       db:
         condition: service_healthy
+
+  # Processes uploads apart from the API, so a 500-page rulebook does not slow requests and
+  # either can restart without the other. Scale with `--scale worker=2`.
+  worker:
+    profiles: ["api"]
+    build: ./backend
+    env_file: ./backend/.env
+    command: ["python", "-m", "app.worker"]
+    environment:
+      DATABASE_URL: postgresql+psycopg://rag:rag@db:5432/rag
+      UPLOAD_DIR: /data/uploads
+      WORKER_BULK_THREADS: "1"
+    volumes:
+      - uploads:/data/uploads
+    stop_grace_period: 60s
+    depends_on:
+      api:
+        condition: service_started   # the API runs the migrations on start
 
 volumes:
   pgdata:

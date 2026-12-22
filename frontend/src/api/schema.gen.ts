@@ -210,6 +210,7 @@ export interface UploadResponse {
   page_count: number | null;
   created_at: string;
   duplicate: boolean;
+  queued_ahead: number | null;
 }
 
 export interface UsageItem {
@@ -233,4 +234,6 @@ export interface UserView {
   has_password: boolean;
   has_google: boolean;
   is_admin: boolean;
+  max_upload_mb: number;
+  max_pdf_pages: number;
 }

@@ -54,7 +54,7 @@ def run(argv: Sequence[str], session: Session, out: TextIO = sys.stdout) -> int:
 
 
 def main() -> int:
-    factory = create_session_factory(create_db_engine(get_settings().database_url))
+    factory = create_session_factory(create_db_engine(get_settings().database_url, pool_size=1))
     with factory() as session:
         return run(sys.argv[1:], session)
 

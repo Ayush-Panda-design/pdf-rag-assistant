@@ -1,9 +1,15 @@
-"""Local-disk FileStorage. Keys are opaque and always resolve inside the base directory."""
+"""Local-disk FileStorage. Keys are opaque and always resolve inside the base directory.
 
-import hashlib
+Only for one host: an API and a worker on different machines must share an object store.
+"""
+
 import shutil
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import BinaryIO
+
+from app.storage.ports import check_key, owner_folder
 
 
 class LocalFileStorage:
@@ -12,19 +18,25 @@ class LocalFileStorage:
         self._base.mkdir(parents=True, exist_ok=True)
 
     def save(self, *, owner_id: str, document_id: str, stream: BinaryIO) -> str:
-        owner_dir = hashlib.sha256(owner_id.encode()).hexdigest()[:16]
-        key = f"{owner_dir}/{document_id}.pdf"
+        key = f"{owner_folder(owner_id)}/{document_id}.pdf"
         target = self.local_path(key)
         target.parent.mkdir(parents=True, exist_ok=True)
         with target.open("wb") as out:
-            shutil.copyfileobj(stream, out)
+            shutil.copyfileobj(stream, out, length=1024 * 1024)
         return key
 
     def local_path(self, key: str) -> Path:
-        path = (self._base / key).resolve()
+        path = (self._base / check_key(key)).resolve()
         if not path.is_relative_to(self._base):
             raise ValueError("Storage key escapes the storage directory.")
         return path
+
+    @contextmanager
+    def open_local(self, key: str) -> Iterator[Path]:
+        path = self.local_path(key)
+        if not path.exists():
+            raise FileNotFoundError(key)
+        yield path
 
     def delete(self, key: str) -> None:
         self.local_path(key).unlink(missing_ok=True)

@@ -1687,12 +1687,34 @@ product as it is today.
 - **Modifies**: `storage/`, `services/upload.py`, `services/worker.py`, `container.py`,
   `core/config.py`, deploy files.
 - **Migration**: none (file keys already abstract).
-- **Tests**: storage contract tests run against local and MinIO; upload of a 100 MB fixture; a
-  long OCR job does not delay an interactive job; uploads above the cap are held, not lost.
+- **Tests**: storage contract tests run against local and an S3-compatible server; upload of a
+  100 MB fixture; a long job does not delay an interactive job; uploads above the cap are
+  refused with a retry time before anything is stored, and below it are told their place in the
+  queue.
 - **Pass condition**: the Education Manual itself (94 MB, 555 PDF pages) uploads to a rulebook
   collection through the admin path without hitting a size or page limit, and its processing
   job survives a worker restart. Today's limits (20 MB, 300 pages) refuse it.
 - **Depends on**: PR B (job steps); can run in parallel with PR 1.
+- **Built** (decisions made while implementing):
+  - The S3 tests run against moto in the test process, not MinIO: the MinIO images are no longer
+    published on Docker Hub and Quay without a login, and an in-process server needs no Docker
+    in CI. The storage code is plain S3 API (boto3), so it is the same against MinIO, R2 or B2.
+  - Limits are per person, not per collection: collections arrive in PR 3. Administrators
+    (`ADMIN_EMAILS`) get 200 MB and 1,500 pages; everyone else keeps 20 MB and 300. PR 3 moves
+    the larger limit onto rulebook collections.
+  - The upload check opens the PDF and samples up to 40 pages for text instead of extracting
+    every page in the request; the worker extracts. The full check still runs before a file
+    with too little text in the sample is refused.
+  - Above the cap uploads are refused with `503 QUEUE_FULL` and `Retry-After` rather than
+    stored and held: without organisations there is nobody to tell when a held file finally
+    starts, and the person still has the file. Below the cap the reply carries `queued_ahead`.
+  - Lanes are page-count based (`BULK_MIN_PAGES`), since OCR does not exist yet; PR 4 adds an
+    OCR lane. A heartbeat keeps a long job's claim fresh, which the 555-page manual needs.
+  - Render's free plan has no background workers, so `render.yaml` keeps the worker in the API
+    and documents the separate service; `docker-compose.yml` runs it apart.
+  - Pass condition met locally: the manual (94 MB, 555 pages) uploads through the admin path,
+    and after a crash in embedding resumes without extracting again (`EDUCATION_MANUAL_PDF`
+    test, skipped where the file is absent).
 
 ### PR 3. Corpus model and admin publishing (digital PDFs only)
 

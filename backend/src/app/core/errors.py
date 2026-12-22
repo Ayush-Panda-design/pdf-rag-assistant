@@ -175,16 +175,28 @@ class LimitReached(AppError):
     message = "You have reached the limit for your account."
 
 
-class RequestInProgress(AppError):
+class RetryLater(AppError):
+    """An error the client should retry after a known wait (sent as Retry-After)."""
+
+    def __init__(self, message: str | None = None, *, retry_after_seconds: int = 2) -> None:
+        super().__init__(message)
+        self.retry_after_seconds = max(1, retry_after_seconds)
+
+
+class RequestInProgress(RetryLater):
     """A repeat of a request (same Idempotency-Key) that is still running."""
 
     status_code = 409
     code = "REQUEST_IN_PROGRESS"
     message = "This request is still being processed. Please wait a moment."
 
-    def __init__(self, message: str | None = None, *, retry_after_seconds: int = 2) -> None:
-        super().__init__(message)
-        self.retry_after_seconds = max(1, retry_after_seconds)
+
+class QueueFull(RetryLater):
+    """Too many documents are waiting to be processed; nothing was stored."""
+
+    status_code = 503
+    code = "QUEUE_FULL"
+    message = "Many documents are waiting to be processed. Please upload this one again later."
 
 
 class IdempotencyKeyReused(AppError):

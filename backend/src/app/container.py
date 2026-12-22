@@ -33,10 +33,41 @@ from app.services.outbox_relay import OutboxRelay
 from app.services.qa import QAResponder
 from app.services.search import SearchService
 from app.services.smalltalk import SmallTalkResponder
-from app.services.upload import UploadService
+from app.services.upload import UploadLimits, UploadService
 from app.services.usage import UsageLimits, UsageService
 from app.services.worker import IngestionWorker
 from app.storage.local import LocalFileStorage
+from app.storage.ports import FileStorage
+from app.storage.s3 import S3FileStorage
+
+
+def build_storage(settings: Settings) -> FileStorage:
+    if settings.storage_backend == "s3" and settings.s3_bucket:  # Settings requires the bucket
+        secret = settings.s3_secret_access_key
+        return S3FileStorage(
+            bucket=settings.s3_bucket,
+            prefix=settings.s3_prefix,
+            endpoint_url=settings.s3_endpoint_url,
+            region=settings.s3_region,
+            access_key_id=settings.s3_access_key_id,
+            secret_access_key=secret.get_secret_value() if secret else None,
+        )
+    return LocalFileStorage(Path(settings.upload_dir))
+
+
+def upload_limits(settings: Settings, *, admin: bool) -> UploadLimits:
+    """Administrators upload the rulebooks, so their limits are the larger ones."""
+    if admin:
+        return UploadLimits(
+            max_bytes=settings.admin_max_upload_mb * 1024 * 1024,
+            max_pages=settings.admin_max_pdf_pages,
+            max_queued_jobs=settings.job_queue_max,
+        )
+    return UploadLimits(
+        max_bytes=settings.max_upload_mb * 1024 * 1024,
+        max_pages=settings.max_pdf_pages,
+        max_queued_jobs=settings.job_queue_max,
+    )
 
 
 def build_embedder(settings: Settings) -> Embedder:
@@ -88,6 +119,7 @@ class Container:
         embedder: Embedder | None = None,
         llm: LLMClient | None = None,
         google: GoogleVerifier | None = None,
+        storage: FileStorage | None = None,
     ) -> None:
         self._settings = settings
         self._session_factory = session_factory
@@ -95,9 +127,12 @@ class Container:
         self.google: GoogleVerifier | None = google or (
             GoogleIdTokenVerifier(settings.google_client_id) if settings.google_client_id else None
         )
-        self.storage = LocalFileStorage(Path(settings.upload_dir))
+        self.storage = storage or build_storage(settings)
+        # The worker accepts the largest documents anyone may upload; uploads check each
+        # person's own limit before a document is stored.
         self.loader = PyMuPdfLoader(
-            max_pages=settings.max_pdf_pages, min_extracted_chars=settings.min_extracted_chars
+            max_pages=settings.admin_max_pdf_pages,
+            min_extracted_chars=settings.min_extracted_chars,
         )
         self.chunker = SectionChunker(
             chunk_size=settings.chunk_size_chars, overlap=settings.chunk_overlap_chars
@@ -122,15 +157,19 @@ class Container:
                 session_factory=session_factory, max_attempts=settings.outbox_max_attempts
             ),
             outbox_retention_days=settings.outbox_retention_days,
+            interactive_threads=settings.worker_interactive_threads,
+            bulk_threads=settings.worker_bulk_threads,
+            bulk_min_pages=settings.bulk_min_pages,
+            max_running_per_owner=settings.job_max_running_per_owner,
         )
 
-    def upload_service(self, session: Session) -> UploadService:
+    def upload_service(self, session: Session, *, admin: bool = False) -> UploadService:
         return UploadService(
             session=session,
             storage=self.storage,
-            loader=self.loader,
+            inspector=self.loader,
             queue=PostgresJobQueue(session),
-            max_upload_bytes=self._settings.max_upload_mb * 1024 * 1024,
+            limits=upload_limits(self._settings, admin=admin),
         )
 
     def auth_service(self, session: Session) -> AuthService:

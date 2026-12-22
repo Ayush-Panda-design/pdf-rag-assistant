@@ -20,14 +20,31 @@ class PostgresJobQueue:
         self._session.flush()
         return str(row.id)
 
-    def claim_next(self) -> Job | None:
-        found = self._session.execute(
+    def claim_next(
+        self, *, max_pages: int | None = None, max_running_per_owner: int | None = None
+    ) -> Job | None:
+        """Take the oldest queued job. max_pages limits it to documents smaller than that (the
+        interactive lane). max_running_per_owner skips people who already have that many jobs
+        running, so one person's batch of uploads cannot take every worker; two workers
+        claiming at the same instant can exceed it by one, which is acceptable for fairness."""
+        query = (
             select(JobRow, Document.owner_id)
             .join(Document, Document.id == JobRow.document_id)
             .where(JobRow.status == "queued")
-            .order_by(JobRow.created_at)
-            .limit(1)
-            .with_for_update(skip_locked=True, of=JobRow)
+        )
+        if max_pages is not None:
+            query = query.where(func.coalesce(Document.page_count, 0) < max_pages)
+        if max_running_per_owner is not None:
+            busy = (
+                select(Document.owner_id)
+                .join(JobRow, JobRow.document_id == Document.id)
+                .where(JobRow.status == "running")
+                .group_by(Document.owner_id)
+                .having(func.count() >= max_running_per_owner)
+            )
+            query = query.where(Document.owner_id.not_in(busy))
+        found = self._session.execute(
+            query.order_by(JobRow.created_at).limit(1).with_for_update(skip_locked=True, of=JobRow)
         ).first()
         if found is None:
             return None
@@ -42,6 +59,35 @@ class PostgresJobQueue:
             owner_id=owner_id,
             kind=row.kind,
             attempts=row.attempts,
+        )
+
+    def queued_count(self) -> int:
+        return int(
+            self._session.scalar(
+                select(func.count()).select_from(JobRow).where(JobRow.status == "queued")
+            )
+            or 0
+        )
+
+    def queued_ahead(self, job_id: str) -> int:
+        """Queued jobs older than this one: how many are processed before it, at most."""
+        mine = select(JobRow.created_at).where(JobRow.id == uuid.UUID(job_id)).scalar_subquery()
+        return int(
+            self._session.scalar(
+                select(func.count())
+                .select_from(JobRow)
+                .where(JobRow.status == "queued", JobRow.created_at < mine)
+            )
+            or 0
+        )
+
+    def heartbeat(self, job_id: str) -> None:
+        """Show the job is still being worked on, so recovery does not take it from a live
+        worker. Long documents run far longer than JOB_STALE_SECONDS."""
+        self._session.execute(
+            update(JobRow)
+            .where(JobRow.id == uuid.UUID(job_id), JobRow.status == "running")
+            .values(locked_at=func.now())
         )
 
     def mark_done(self, job_id: str, *, timings: dict[str, float] | None = None) -> None:

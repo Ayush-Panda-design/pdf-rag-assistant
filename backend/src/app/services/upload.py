@@ -3,6 +3,7 @@
 import hashlib
 import re
 from collections.abc import Callable
+from dataclasses import dataclass
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import BinaryIO
@@ -10,9 +11,9 @@ from typing import BinaryIO
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.core.errors import FileTooLarge, InvalidPdf
+from app.core.errors import FileTooLarge, InvalidPdf, QueueFull
 from app.jobs.ports import JobQueue
-from app.rag.ports import PdfLoader
+from app.rag.ports import PdfInspector
 from app.repositories.documents import DocumentRepository
 from app.schemas.documents import UploadResponse
 from app.storage.ports import FileStorage
@@ -27,22 +28,29 @@ def safe_filename(name: str | None) -> str:
     return cleaned or "document.pdf"
 
 
+@dataclass(frozen=True)
+class UploadLimits:
+    max_bytes: int
+    max_pages: int
+    max_queued_jobs: int | None = None  # above this many waiting jobs, refuse with a retry time
+
+
 class UploadService:
     def __init__(
         self,
         *,
         session: Session,
         storage: FileStorage,
-        loader: PdfLoader,
+        inspector: PdfInspector,
         queue: JobQueue,
-        max_upload_bytes: int,
+        limits: UploadLimits,
     ) -> None:
         self._session = session
         self._documents = DocumentRepository(session)
         self._storage = storage
-        self._loader = loader
+        self._inspector = inspector
         self._queue = queue
-        self._max_bytes = max_upload_bytes
+        self._limits = limits
 
     def upload(
         self,
@@ -56,7 +64,9 @@ class UploadService:
         with TemporaryDirectory() as tmp:
             path = Path(tmp) / "upload.pdf"
             sha256 = self._receive(stream, path)
-            page_count = len(self._loader.load(path))  # validates: opens, not encrypted, has text
+            # Opens it, refuses encryption and too many pages, and finds text, without extracting
+            # every page: a 500-page manual is extracted by the worker, not inside this request.
+            page_count = self._inspector.inspect(path, max_pages=self._limits.max_pages)
             name = safe_filename(filename)
 
             existing = self._documents.find_by_sha256(owner_id=owner_id, sha256=sha256)
@@ -65,6 +75,7 @@ class UploadService:
                     update={"duplicate": True}
                 )
 
+            self._check_queue()
             if admit is not None:
                 admit()
             try:
@@ -85,7 +96,7 @@ class UploadService:
                     storage_key=key,
                     page_count=page_count,
                 )
-                self._queue.enqueue(document_id=str(document_id), kind="ingest")
+                job_id = self._queue.enqueue(document_id=str(document_id), kind="ingest")
                 self._session.commit()
             except IntegrityError:
                 # Two identical uploads raced; the other one won, so return its document.
@@ -96,7 +107,17 @@ class UploadService:
                 return UploadResponse.model_validate(winner).model_copy(update={"duplicate": True})
 
             document = self._documents.get(owner_id=owner_id, document_id=document_id)
-            return UploadResponse.model_validate(document)
+            return UploadResponse.model_validate(document).model_copy(
+                update={"queued_ahead": self._queue.queued_ahead(job_id)}
+            )
+
+    def _check_queue(self) -> None:
+        """Refuse before storing anything when the queue is full: the person keeps the file and
+        is told when to try again, rather than it waiting an unknown time."""
+        cap = self._limits.max_queued_jobs
+        if cap is None or self._queue.queued_count() < cap:
+            return
+        raise QueueFull(retry_after_seconds=300)
 
     def _receive(self, stream: BinaryIO, path: Path) -> str:
         """Copy the stream to disk, enforcing the size cap and PDF magic bytes while hashing."""
@@ -110,7 +131,7 @@ class UploadService:
                         raise InvalidPdf()
                     first = False
                 total += len(chunk)
-                if total > self._max_bytes:
+                if total > self._limits.max_bytes:
                     raise FileTooLarge()
                 digest.update(chunk)
                 out.write(chunk)

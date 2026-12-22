@@ -72,9 +72,22 @@ class Settings(BaseSettings):
     embedding_retry_base_seconds: float = Field(default=5.0, gt=0)
     embedding_retry_max_seconds: float = Field(default=60.0, gt=0)
 
+    # Where uploaded files and job checkpoints live. "local" is one directory, so the API and
+    # the worker must share a disk; "s3" is any S3-compatible store (S3, R2, B2, MinIO).
+    storage_backend: Literal["local", "s3"] = "local"
     upload_dir: str = "./data/uploads"
+    s3_bucket: str | None = None
+    s3_prefix: str = ""
+    s3_endpoint_url: str | None = None  # empty for AWS; the provider's URL for R2, B2, MinIO
+    s3_region: str | None = None
+    s3_access_key_id: str | None = None
+    s3_secret_access_key: SecretStr | None = None
+    # Upload limits for everyone, and the larger ones for administrators (ADMIN_EMAILS), who
+    # upload the rulebooks: a scanned manual is hundreds of pages and close to 100 MB.
     max_upload_mb: int = Field(default=20, gt=0)
     max_pdf_pages: int = Field(default=300, gt=0)
+    admin_max_upload_mb: int = Field(default=200, gt=0)
+    admin_max_pdf_pages: int = Field(default=1500, gt=0)
     chunk_size_chars: int = Field(default=800, gt=0)
     chunk_overlap_chars: int = Field(default=120, ge=0)
     retrieval_top_k: int = Field(default=6, gt=0)
@@ -85,8 +98,20 @@ class Settings(BaseSettings):
     retrieval_neighbour_window: int = Field(default=1, ge=0)
     min_extracted_chars: int = Field(default=100, ge=0)
 
+    # The worker runs inside the API process (WORKER_ENABLED=true, the free single-service
+    # deploy) or as its own process (`python -m app.worker`, with WORKER_ENABLED=false on the API).
     worker_enabled: bool = True
     worker_poll_seconds: float = Field(default=2.0, gt=0)
+    # Two lanes, so one long document cannot hold up everyone else's: interactive threads take
+    # only documents below BULK_MIN_PAGES; bulk threads take anything, oldest first.
+    worker_interactive_threads: int = Field(default=1, ge=1)
+    worker_bulk_threads: int = Field(default=1, ge=0)
+    bulk_min_pages: int = Field(default=100, gt=0)
+    # Jobs one person may have running at once; the rest wait their turn (fair share).
+    job_max_running_per_owner: int = Field(default=2, gt=0)
+    # Waiting jobs above which new uploads are refused with a retry time (backpressure).
+    job_queue_max: int = Field(default=500, gt=0)
+    db_pool_size: int = Field(default=5, gt=0)
     job_max_attempts: int = Field(default=3, gt=0)
     job_stale_seconds: int = Field(default=300, gt=0)
     # Outbox delivery: attempts before an event is dead-lettered, and how long delivered events
@@ -128,6 +153,12 @@ class Settings(BaseSettings):
             missing.append("EMBEDDING_DIM")
         if missing:
             raise ValueError("Missing required configuration: " + ", ".join(missing))
+        if self.storage_backend == "s3" and not self.s3_bucket:
+            raise ValueError("STORAGE_BACKEND=s3 requires S3_BUCKET")
+        if self.admin_max_upload_mb < self.max_upload_mb:
+            raise ValueError("ADMIN_MAX_UPLOAD_MB must not be smaller than MAX_UPLOAD_MB")
+        if self.admin_max_pdf_pages < self.max_pdf_pages:
+            raise ValueError("ADMIN_MAX_PDF_PAGES must not be smaller than MAX_PDF_PAGES")
         if self.chunk_overlap_chars >= self.chunk_size_chars:
             raise ValueError("CHUNK_OVERLAP_CHARS must be smaller than CHUNK_SIZE_CHARS")
         if self.environment == "production" and self.auth_mode == "demo":

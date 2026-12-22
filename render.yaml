@@ -1,5 +1,11 @@
 # Render blueprint: the backend as a free web service built from backend/Dockerfile.
 # Secrets (marked sync: false) are typed into Render's dashboard, never stored here.
+#
+# On the free plan the worker runs inside the web service (WORKER_ENABLED=true) and uploads sit
+# on its temporary disk. For the rulebook platform, use a paid plan and:
+#   1. an object store: STORAGE_BACKEND=s3 with S3_BUCKET, S3_ENDPOINT_URL, S3_ACCESS_KEY_ID,
+#      S3_SECRET_ACCESS_KEY (Cloudflare R2 or Backblaze B2 work);
+#   2. WORKER_ENABLED=false here, and uncomment the worker service at the end of this file.
 services:
   - type: web
     name: pdf-rag-api
@@ -26,3 +32,13 @@ services:
       - { key: CORS_ORIGINS, sync: false }     # https://<your-project>.vercel.app
       - { key: ADMIN_EMAILS, sync: false }     # comma-separated admin emails (see DEPLOY.md)
       - { key: GOOGLE_CLIENT_ID, sync: false } # optional; empty = no Google button
+
+  # Background workers are not on Render's free plan. Give it the same environment as above
+  # (DATABASE_URL, GEMINI_*, EMBEDDING_*, STORAGE_BACKEND=s3 and the S3_* settings).
+  # - type: worker
+  #   name: pdf-rag-worker
+  #   runtime: docker
+  #   plan: starter
+  #   dockerContext: ./backend
+  #   dockerfilePath: ./backend/Dockerfile
+  #   dockerCommand: python -m app.worker

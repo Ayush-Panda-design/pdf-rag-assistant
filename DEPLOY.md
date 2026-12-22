@@ -5,6 +5,8 @@ The browser only ever sees the Vercel address, so sign-in cookies just work.
 
 Uploaded PDFs sit on Render's temporary disk. That is fine: once a PDF is processed its text lives
 in the database. A restart only means a *failed* upload can't be retried, so upload it again.
+To keep the files, or to run the worker as its own service, see "Keeping files and a separate
+worker" at the end.
 
 ## 0. Put the code on GitHub
 Merge your work into `main` (Render and Vercel deploy from GitHub).
@@ -45,3 +47,15 @@ In Google Cloud → Credentials → your Web OAuth client, add your Vercel addre
   Don't upload confidential PDFs.
 - Neon free: about 0.5 GB and it pauses when idle (wakes in about a second).
 - Render free: sleeps when idle (see step 4).
+
+## Keeping files and a separate worker
+Needed for large rulebooks (an administrator may upload up to 200 MB and 1,500 pages) and when
+the API and the worker run on different machines.
+1. Create a bucket on any S3-compatible store (Cloudflare R2 and Backblaze B2 have free tiers) and
+   a key that can read and write it.
+2. On the backend set `STORAGE_BACKEND=s3`, `S3_BUCKET`, `S3_ENDPOINT_URL` (empty for AWS),
+   `S3_REGION` if the provider needs one, `S3_ACCESS_KEY_ID` and `S3_SECRET_ACCESS_KEY`.
+3. To run the worker apart (a paid Render plan, or any host): set `WORKER_ENABLED=false` on the
+   API and start the same image with `python -m app.worker` and the same settings. The commented
+   worker at the end of `render.yaml` does this. Locally, `docker compose --profile api up -d --build`
+   starts the database, the API and a worker.

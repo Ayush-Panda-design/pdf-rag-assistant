@@ -26,6 +26,9 @@ class UserView(BaseModel):
     has_password: bool
     has_google: bool
     is_admin: bool = False
+    # This person's upload limits: administrators upload the rulebooks and get larger ones.
+    max_upload_mb: int = 20
+    max_pdf_pages: int = 300
 
 
 class AuthConfig(BaseModel):

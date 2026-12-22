@@ -39,6 +39,13 @@ class PdfLoader(Protocol):
     def load(self, path: Path) -> list[ExtractedPage]: ...
 
 
+class PdfInspector(Protocol):
+    def inspect(self, path: Path, *, max_pages: int) -> int:
+        """Check the file is a readable, unencrypted PDF with text and at most max_pages pages,
+        without extracting it all; return the page count. Raises the same errors as load."""
+        ...
+
+
 class Chunker(Protocol):
     def chunk(self, pages: Sequence[ExtractedPage], *, title: str) -> list[Chunk]: ...
 

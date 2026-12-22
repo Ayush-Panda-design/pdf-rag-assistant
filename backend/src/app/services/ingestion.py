@@ -115,7 +115,12 @@ class IngestionProcessor:
             storage_key, title = document.storage_key, Path(document.filename).stem
         if storage_key is None:
             raise NoExtractableText("The document has no stored file.")
-        pdf_path = self._storage.local_path(storage_key)
+        key: str = storage_key
+
+        def extract() -> list[ExtractedPage]:
+            # Fetched only when this step runs: a resumed job never downloads the PDF again.
+            with self._storage.open_local(key) as pdf_path:
+                return clean_pages(self._loader.load(pdf_path))
 
         runner = StepRunner(
             session_factory=self._session_factory, storage=self._storage, job_id=job.job_id
@@ -126,7 +131,7 @@ class IngestionProcessor:
 
         pages = runner.run(
             steps.EXTRACT,
-            lambda: clean_pages(self._loader.load(pdf_path)),
+            extract,
             encode=_encode_pages,
             decode=_decode_pages,
             timing=timing,

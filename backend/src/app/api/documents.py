@@ -4,9 +4,18 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Response, UploadFile
 from sqlalchemy.orm import Session
 
-from app.api.deps import get_current_owner, get_services, get_session
+from app.api.deps import (
+    current_user,
+    get_current_owner,
+    get_services,
+    get_session,
+    get_settings_dep,
+    is_admin_email,
+)
+from app.core.config import Settings
 from app.schemas.documents import DocumentView, TopicsView, UploadResponse
 from app.schemas.search import SearchRequest, SearchResponse
+from app.services.auth import AuthUser
 from app.services.factory import ServiceFactory
 
 router = APIRouter(prefix="/documents", tags=["documents"])
@@ -18,11 +27,19 @@ DbSession = Annotated[Session, Depends(get_session)]
 
 @router.post("", status_code=202)
 def upload_document(
-    file: UploadFile, owner_id: Owner, services: Services, session: DbSession
+    file: UploadFile,
+    owner_id: Owner,
+    user: Annotated[AuthUser, Depends(current_user)],
+    settings: Annotated[Settings, Depends(get_settings_dep)],
+    services: Services,
+    session: DbSession,
 ) -> UploadResponse:
-    """Accept a PDF. Processing continues in the background; poll GET /documents/{id}."""
+    """Accept a PDF. Processing continues in the background; poll GET /documents/{id}.
+
+    Administrators (ADMIN_EMAILS) get the larger size and page limits, for the rulebooks."""
     usage = services.usage_service(session)
-    uploaded = services.upload_service(session).upload(
+    admin = is_admin_email(user.email, settings)
+    uploaded = services.upload_service(session, admin=admin).upload(
         owner_id=owner_id,
         filename=file.filename,
         stream=file.file,

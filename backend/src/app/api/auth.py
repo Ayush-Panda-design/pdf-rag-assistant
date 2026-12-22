@@ -34,6 +34,7 @@ User = Annotated[AuthUser, Depends(current_user)]
 
 
 def _view(user: AuthUser, settings: Settings) -> UserView:
+    admin = is_admin_email(user.email, settings)
     return UserView(
         id=user.id,
         email=user.email,
@@ -41,7 +42,9 @@ def _view(user: AuthUser, settings: Settings) -> UserView:
         picture_url=user.picture_url,
         has_password=user.has_password,
         has_google=user.has_google,
-        is_admin=is_admin_email(user.email, settings),
+        is_admin=admin,
+        max_upload_mb=settings.admin_max_upload_mb if admin else settings.max_upload_mb,
+        max_pdf_pages=settings.admin_max_pdf_pages if admin else settings.max_pdf_pages,
     )
 
 

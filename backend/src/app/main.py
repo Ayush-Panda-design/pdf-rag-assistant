@@ -29,22 +29,18 @@ def create_app(
     settings = settings or get_settings()
     configure_logging(settings.log_level)
 
-    engine = create_db_engine(settings.database_url)
+    engine = create_db_engine(settings.database_url, pool_size=settings.db_pool_size)
     session_factory = create_session_factory(engine)
     container = Container(settings, session_factory, embedder=embedder, llm=llm, google=google)
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         stop = threading.Event()
-        thread: threading.Thread | None = None
-        if settings.worker_enabled:
-            thread = threading.Thread(
-                target=container.worker.run_forever, args=(stop,), name="ingestion-worker"
-            )
-            thread.start()
+        # With WORKER_ENABLED=false the worker runs as its own service: python -m app.worker
+        threads = container.worker.start(stop) if settings.worker_enabled else []
         yield
         stop.set()
-        if thread is not None:
+        for thread in threads:
             thread.join(timeout=10)
 
     app = FastAPI(title="Evidrion API", version="0.1.0", lifespan=lifespan)

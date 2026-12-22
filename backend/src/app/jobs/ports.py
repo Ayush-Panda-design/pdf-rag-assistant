@@ -19,8 +19,18 @@ class Job:
 class JobQueue(Protocol):
     def enqueue(self, *, document_id: str, kind: str) -> str: ...
 
-    def claim_next(self) -> Job | None:
+    def claim_next(
+        self, *, max_pages: int | None = None, max_running_per_owner: int | None = None
+    ) -> Job | None:
         """Atomically take one queued job (marking it running) or return None."""
+        ...
+
+    def queued_count(self) -> int: ...
+
+    def queued_ahead(self, job_id: str) -> int: ...
+
+    def heartbeat(self, job_id: str) -> None:
+        """Refresh a running job's lock time so it is not recovered as stale."""
         ...
 
     def mark_done(self, job_id: str, *, timings: dict[str, float] | None = None) -> None: ...

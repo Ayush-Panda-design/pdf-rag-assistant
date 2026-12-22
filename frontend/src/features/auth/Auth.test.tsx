@@ -20,6 +20,8 @@ const JANE: AuthUser = {
   has_password: true,
   has_google: false,
   is_admin: false,
+  max_upload_mb: 20,
+  max_pdf_pages: 300,
 };
 
 /** Stands in for the app: shows who is here and keeps some state, like a half-typed message. */
