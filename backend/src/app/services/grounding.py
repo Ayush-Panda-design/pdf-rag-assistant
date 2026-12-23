@@ -38,6 +38,7 @@ class GroundingContext:
                 page_start=i.chunk.page_start,
                 page_end=i.chunk.page_end,
                 text=i.chunk.raw_text,
+                section=i.chunk.section,
             )
             for i in self.items
         ]

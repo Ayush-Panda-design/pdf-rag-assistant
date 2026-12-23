@@ -29,7 +29,7 @@ from app.prompt import (
 
 PINNED = {
     "format-pick-v1": "145b8c926e700cbd59ddfa6290a9bb3dfe32f4e560613efb9711d38bf58a3556",
-    "qa-v9": "a14ac9a45ea2a24ca8a52ca9eb854ce28c64cbc46159c72d7ca1d242c8f63267",
+    "qa-v10": "14b22a3d6ffa32d6b6ecc4da718a211049bd941b4c15697682c2455a0a933f05",
     "letter-v7": "58808a6228dd6f25c7d78d0329d23ecb071b8f84d4ed11f85c45483ebc79c601",
     "intent-v5": "17c1c2d3540d942b32f7bc161f653537f0dd075de7eb5134798931ef9cc9eff6",
 }

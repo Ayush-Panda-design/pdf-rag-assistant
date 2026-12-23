@@ -2,7 +2,7 @@
   "slug": "odisha-education-manual",
   "filename": "The Odisha Education Manual with Code",
   "page_count": 555,
-  "chunk_count": 4685,
+  "chunk_count": 4602,
   "embedding_model": "embeddinggemma-2",
   "embedding_dim": 768,
   "topics": [
@@ -11,8 +11,8 @@
     "In-service training of teachers"
   ],
   "checksums": {
-    "pages.json.gz": "9dd6076e845fc9689d247291bd6b77efd98cc82fabf0b7c3d78539534f7867ce",
-    "chunks.json.gz": "9eedc4dac605d55c793cf64e686a19812ba5bb0a6f048d7050b4850c6672b07d",
-    "vectors.bin": "9f641f6d019eee4734301f75e36330ce7c8c7d0b5052e59c98971d60828970e2"
+    "pages.json.gz": "0efa3a8eaedb9e89537431d61ba803bcfb0c791506b89e0e895af16ffcc7cd7e",
+    "chunks.json.gz": "4dcf44b192e661520193ab15dc426b63faf0008a2d886f6bd04d604450e211ec",
+    "vectors.bin": "850cb160f215921ddb83cd2e4f18565a6f7a507668a8dbb0b65a22031720f91f"
   }
 }

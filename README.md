@@ -113,9 +113,19 @@ Later starts find it there. It takes about 55 MB of database space.
 - `LIBRARY_ENABLED=false` hides all built-in books.
 - To add or replace one, run `scripts/build_library.py` (its first lines show how) and commit the
   folder. Keep the `--slug` when replacing, so that saved chats stay attached.
+- A book of many laws needs an outline (`--outline`): a JSON list of each law's name, page and first
+  words. Every passage then carries its law's name, which answers and citations show. The manual's is
+  `backend/scripts/odisha-education-manual.outline.json`.
 - **The book's text becomes part of the repository.** Anyone who can read the repository can read it.
 - The PDF is a scan, and its text has reading errors. Answers show the page; check it before relying
   on an exact figure.
+
+Most pages of the PDF show two printed pages side by side, and a few are upside down. The app reads
+the left page and then the right one. It does the same for any uploaded PDF where most pages are
+like that.
+
+To check the answers, run `PYTHONPATH=src uv run python -m eval.manual` in `backend`: 25 questions
+whose answers were read off the page images, with about three short AI calls each.
 
 ## Accounts, sign-in and limits
 

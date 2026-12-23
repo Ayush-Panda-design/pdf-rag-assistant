@@ -10,7 +10,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field, create_model
 
-PROMPT_VERSION = "qa-v9"
+PROMPT_VERSION = "qa-v10"
 # What a question part names when no source states it. A word, not an empty string: Gemini
 # rejects an empty enum value with HTTP 400.
 NO_SOURCE = "none"
@@ -60,6 +60,13 @@ Never put second thoughts, re-checking or source ids in a claim.
 6. When a question asks for a whole list, syllabus or section, include everything the sources \
 give for it, in order, and do not stop at the first part. If the sources visibly cover only part \
 of it (for example Modules I to III of five), say which part is missing.
+   A document can hold several laws, or rules for different bodies; "section" on a source names \
+the law or section its text is from. When the sources give different rules on the thing asked \
+for different kinds of body, person or period, and the question does not say which it means, give \
+every one as its own claim and begin each with the law and the body it applies to ("Private high \
+schools (... Rules, 1991): ..."). Do not ask which one is meant, and never present one of them \
+as the only rule. When a law's name says [Repealed], say so. When only one rule applies, name its \
+law or section in the answer if the source gives it.
 7. The user message starts with today's date. Use it only to decide what "today", "now", \
 "currently", "this year" or "next week" mean, and which dated version of a rule is in force today. \
 It is not a fact from the document: never cite it, and never use it to answer something the \
@@ -185,6 +192,7 @@ class ContextBlock:
     page_start: int
     page_end: int
     text: str
+    section: str | None = None  # the heading, or in a manual the law, that the text belongs to
 
 
 @dataclass(frozen=True)
@@ -198,7 +206,12 @@ def escape_source_text(text: str) -> str:
     return text.replace("<source", "<\u200bsource").replace("</source", "</\u200bsource")
 
 
-def render_context(blocks: Sequence[ContextBlock]) -> str:
+def _attribute(text: str) -> str:
+    """Document text inside a tag's attribute: it must not end the attribute or the tag."""
+    return " ".join(text.translate(str.maketrans('"<>', "'()")).split())
+
+
+def render_context(blocks: Sequence[ContextBlock], *, sections: bool = False) -> str:
     rendered = []
     for block in blocks:
         pages = (
@@ -206,8 +219,9 @@ def render_context(blocks: Sequence[ContextBlock]) -> str:
             if block.page_start == block.page_end
             else f"{block.page_start}-{block.page_end}"
         )
+        section = f' section="{_attribute(block.section)}"' if sections and block.section else ""
         rendered.append(
-            f'<source id="{block.source_id}" pages="{pages}">\n'
+            f'<source id="{block.source_id}" pages="{pages}"{section}>\n'
             f"{escape_source_text(block.text)}\n"
             f"</source>"
         )
@@ -228,7 +242,7 @@ def build_qa_messages(
     from one request to the next.
     """
     system = QA_SYSTEM_PROMPT + (QA_CLARIFY_RULE if allow_clarification else QA_NO_CLARIFY_RULE)
-    user = f"{render_context(blocks)}\n\nQuestion: {question}"
+    user = f"{render_context(blocks, sections=True)}\n\nQuestion: {question}"
     if today:
         user = f"{today}\n\n{user}"
     if typed is not None and allow_clarification:

@@ -1804,6 +1804,22 @@ templates, cases and roles (PR 1, 6, 9).
   `services/formats.py`, `POST /drafts/{id}/format`. No migration.
 - **Not yet**: the case state taken from a timeline (PR 9) instead of the officer's words.
 
+### PR 2e. The manual built into the app, read page by page and law by law
+
+- **Implements**: the Education Manual shipped with the app (`rag/library.py`,
+  `services/library.py`), until PR 3 and PR 4 bring rulebooks that administrators publish.
+- **Two printed pages on one scan**: `rag/page_layout.py` reads the left page before the right one
+  and turns pages scanned upside down. It applies only when most pages of a document are like that,
+  so wide tables and slides are still read across. This covers the spread split of PR 4 for scans
+  that already carry text; reading the images again (OCR) stays in PR 4.
+- **Which law**: an outline taken from the printed contents names each law and where it starts. No
+  passage mixes two laws, and the build stops if a start is not found. The law's name is searched,
+  shown on citations and given to the model.
+- **Rules that differ by body**: `qa-v10` gives every rule that fits the question, each with its law
+  and the body it applies to, instead of choosing one.
+- **Not yet**: printed page numbers and rule numbers as data (PR 4), which version of a law is in
+  force (PR 3). The scan's text still has reading errors.
+
 ### PR 3. Corpus model and admin publishing (digital PDFs only)
 
 - **Implements**: collections, shares, instruments (work URIs), versions (expressions) with both
