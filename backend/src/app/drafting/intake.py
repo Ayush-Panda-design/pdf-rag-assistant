@@ -103,6 +103,12 @@ def facts_in_request(request: str) -> dict[str, FieldState]:
     return out
 
 
+def may_give_details(request: str) -> bool:
+    """More than a plain "write the speaking order, we reject the claim": worth reading for the
+    file number, the addresses and other facts that no court order holds."""
+    return ":" in request or len(request.split()) > 20
+
+
 def facts_told(
     fields: Mapping[str, FieldState],
     directions: Sequence[Direction],

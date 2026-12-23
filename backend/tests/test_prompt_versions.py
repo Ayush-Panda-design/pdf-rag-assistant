@@ -17,6 +17,8 @@ from app.prompt import (
     BOOK_SKIM_SYSTEM_PROMPT,
     DRAFT_ANSWER_PROMPT_VERSION,
     DRAFT_ANSWER_SYSTEM_PROMPT,
+    DRAFT_TOLD_PROMPT_VERSION,
+    DRAFT_TOLD_SYSTEM_PROMPT,
     FORMAT_PICK_PROMPT_VERSION,
     FORMAT_PICK_SYSTEM_PROMPT,
     INTENT_PROMPT_VERSION,
@@ -34,6 +36,7 @@ from app.prompt import (
     BookSearch,
     BookSkim,
     DraftAnswers,
+    DraftTold,
     FormatPick,
     IntentOutput,
     LetterModelOutput,
@@ -48,6 +51,7 @@ PINNED = {
     "qa-v13": "627097388d0189fd5ce4239a6f0cbf085a76a7c6bcd96557c44af0ee2320c0ac",
     "letter-v9": "9c17feca7c257fc37372587358b4bfd182da8e6f32a58d4d10cfc467236dd429",
     "draft-answer-v2": "6960d5c6d6d5907f8f5504aa3261fd0dad70c9a7f85aef7d5850c28d3c4e7007",
+    "draft-told-v1": "08553e36a30ec9e46de9119aedac494a8be3f93f9fd278927bb62a61844d7085",
     "rule-pick-v2": "c7b9fb3d61c4f09d127b709af799669feea6f1caf1760f7fd6ab3e26964ba49e",
     "intent-v7": "976570dfb8d82b94fe272e273912b8869e172a228253421dd6786fab1346425e",
 }
@@ -69,6 +73,7 @@ def test_each_prompt_version_names_exactly_one_prompt_and_schema() -> None:
             LETTER_SYSTEM_PROMPT + LETTER_RULEBOOK_RULE, LetterModelOutput
         ),
         DRAFT_ANSWER_PROMPT_VERSION: _fingerprint(DRAFT_ANSWER_SYSTEM_PROMPT, DraftAnswers),
+        DRAFT_TOLD_PROMPT_VERSION: _fingerprint(DRAFT_TOLD_SYSTEM_PROMPT, DraftTold),
         RULE_PICK_PROMPT_VERSION: _fingerprint(RULE_PICK_SYSTEM_PROMPT, RulePick),
         FORMAT_PICK_PROMPT_VERSION: _fingerprint(FORMAT_PICK_SYSTEM_PROMPT, FormatPick),
         BOOK_SEARCH_PROMPT_VERSION: _fingerprint(BOOK_SEARCH_SYSTEM_PROMPT, BookSearch),

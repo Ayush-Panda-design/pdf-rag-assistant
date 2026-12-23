@@ -492,6 +492,9 @@ attached. A book of many laws needs the outline.
   finds the facts and the rules that go into it.
 - Up to four rules from the manual are cited, each with its law, provision and page. The officer
   confirms them.
+- One message can be enough. What the order does not hold, such as the file number, the college or
+  the wording of the decision, is taken from the officer's first message, and only if it stands
+  there. The app asks for the rest.
 - The decision in a speaking order always comes from the officer.
 - Each fact on the draft shows where it came from: a page of the order, the officer, saved details,
   or the usual wording.

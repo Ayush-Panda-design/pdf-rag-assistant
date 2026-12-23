@@ -10,6 +10,7 @@ from fastapi.testclient import TestClient
 from pydantic import BaseModel
 from sqlalchemy import Engine, text
 
+from app.core.errors import ProviderBusy
 from app.llm.base import LLMMessage
 from app.llm.fake import FakeLLM, Handler
 from app.prompt import (
@@ -18,6 +19,7 @@ from app.prompt import (
     BOOK_SKIM_SYSTEM_PROMPT,
     DRAFT_ANSWER_SYSTEM_PROMPT,
     DRAFT_EXTRACT_SYSTEM_PROMPT,
+    DRAFT_TOLD_SYSTEM_PROMPT,
     FORMAT_PICK_SYSTEM_PROMPT,
     FORMAT_QUESTION,
     INTENT_SYSTEM_PROMPT,
@@ -31,6 +33,7 @@ from app.prompt import (
     DraftAnswers,
     DraftChange,
     DraftExtraction,
+    DraftTold,
     FormatPick,
     IntentOutput,
     LetterModelOutput,
@@ -52,6 +55,8 @@ class Model:
         self.standalone = "q"
         self.pick = FormatPick(format="unknown", evidence="")
         self.answers: list[tuple[str, str]] = []
+        self.told: list[tuple[str, str]] = []  # what it finds in the first message
+        self.busy_on = ""  # the system prompt of the call that fails
         self.changes: list[DraftChange] = []
         self.rule_not_found = False
         self.directions = DIRECTIONS
@@ -61,6 +66,8 @@ class Model:
 
     def __call__(self, messages: Sequence[LLMMessage]) -> BaseModel:
         system = system_of(messages)
+        if system == self.busy_on:
+            raise ProviderBusy()
         if system == INTENT_SYSTEM_PROMPT:
             return IntentOutput(
                 intent=self.intent,  # type: ignore[arg-type]
@@ -74,6 +81,8 @@ class Model:
                 changes=self.changes,
                 rule_not_found=self.rule_not_found,
             )
+        if system == DRAFT_TOLD_SYSTEM_PROMPT:
+            return DraftTold(answers=[DraftAnswer(field=f, value=v) for f, v in self.told])
         if system == DRAFT_EXTRACT_SYSTEM_PROMPT:
             return DraftExtraction(
                 document_kind="writ_petition_order", facts=FACTS, directions=self.directions

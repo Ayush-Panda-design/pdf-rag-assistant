@@ -11,7 +11,7 @@ import logging
 import re
 import time
 import uuid
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import date, datetime, timedelta, timezone
 from typing import Any
@@ -19,6 +19,7 @@ from typing import Any
 from sqlalchemy.orm import Session
 
 from app.core.errors import (
+    AppError,
     DocumentNeedsReprocessing,
     DocumentNotReady,
     DraftChanged,
@@ -31,6 +32,7 @@ from app.drafting.changes import (
     apply_changes,
     apply_typed,
     editable,
+    field_line,
     show,
     without_repeats,
 )
@@ -50,6 +52,7 @@ from app.drafting.intake import (
     accept_facts,
     facts_in_request,
     facts_told,
+    may_give_details,
 )
 from app.drafting.questions import (
     DIRECTION_LINE,
@@ -65,10 +68,13 @@ from app.llm.base import LLMClient, LLMMessage
 from app.prompt import (
     DRAFT_ANSWER_PROMPT_VERSION,
     DRAFT_EXTRACT_PROMPT_VERSION,
+    DRAFT_TOLD_PROMPT_VERSION,
     DraftAnswers,
     DraftExtraction,
+    DraftTold,
     build_draft_answer_messages,
     build_draft_extract_messages,
+    build_draft_told_messages,
 )
 from app.repositories.documents import DocumentRepository
 from app.repositories.drafts import (
@@ -191,9 +197,10 @@ class DraftingService:
         request: str = "",
         before: Facts | None = None,
     ) -> DraftView:
-        """`request` is what the officer asked for in the chat, which may name the appeal. In a
-        built-in rule book there is no order: the facts are only what the officer tells. `before`
-        is the draft made that way, when its order is attached afterwards."""
+        """`request` is what the officer asked for in the chat, which may name the appeal and give
+        facts that no order holds. In a built-in rule book there is no order: the facts are only
+        what the officer tells. `before` is the draft made that way, when its order is attached
+        afterwards."""
         module = _template(template)
         document = DocumentRepository(self._session).get_readable(
             owner_id=owner_id, document_id=document_id
@@ -228,6 +235,9 @@ class DraftingService:
             told=about,
         )
         facts = facts.with_fields(module.derived_defaults(facts))
+        given, heard = self._given_in_request(request, module, facts, known=told)
+        facts = facts.with_fields(given)
+        facts = facts.with_fields(module.derived_defaults(facts))
         row = self._drafts.add(
             owner_id=owner_id,
             document_id=document_id,
@@ -235,7 +245,7 @@ class DraftingService:
             template_version=module.TEMPLATE_VERSION,
             facts=facts.to_json(),
         )
-        self._record(owner_id, row.id, *([record] if record else []), *picked)
+        self._record(owner_id, row.id, *(r for r in (record, heard) if r), *picked)
         self._session.commit()
         logger.info(
             "draft_created",
@@ -245,10 +255,50 @@ class DraftingService:
                     "template": module.TEMPLATE_ID,
                     "found": sum(s.status == "found" for s in extracted.values()),
                     "to_check": sum(s.status == "check" for s in extracted.values()),
+                    "given": len(given),
                 }
             },
         )
         return self._view(row, facts)
+
+    def _given_in_request(
+        self,
+        request: str,
+        module: Any,
+        facts: Facts,
+        known: Collection[str],
+    ) -> tuple[dict[str, FieldState], dict[str, Any] | None]:
+        """What else the document needs and the officer's first message already gives, so that one
+        message can be enough. What was read from the order, and what is `known`, is not looked
+        for again. The draft does not fail with this step: the app then asks for what is missing."""
+        read = {n for n, s in facts.fields.items() if s.value and s.status in ("found", "check")}
+        names = [n for n in module.SPECS if n not in {*read, *known, *module.PROPOSED}]
+        if not names or not may_give_details(request):
+            return {}, None
+        prompt = build_draft_told_messages(
+            [field_line(module.SPECS[n], facts.value(n)) for n in names], request
+        )
+        messages = [LLMMessage(role=m.role, content=m.content) for m in prompt]  # type: ignore[arg-type]
+        started = time.perf_counter()
+        try:
+            response = self._llm.generate_structured(
+                messages=messages, schema=DraftTold, temperature=self._temperature
+            )
+        except AppError as exc:
+            logger.warning("draft_request_not_read", extra={"ctx": {"error": type(exc).__name__}})
+            return {}, None
+        record = generation_record(
+            kind="draft_told",
+            prompt_version=DRAFT_TOLD_PROMPT_VERSION,
+            messages=messages,
+            schema=DraftTold,
+            response=response,
+            temperature=self._temperature,
+            latency_ms=(time.perf_counter() - started) * 1000,
+        ).as_row()
+        answers = [(a.field, a.value) for a in response.parsed.answers]
+        given = accept_answers(module.SPECS, names, answers, request)
+        return {n: s for n, s in given.items() if s.value != facts.value(n)}, record
 
     def attach_order(
         self, *, owner_id: str, draft_id: uuid.UUID, document_id: uuid.UUID, message: str
