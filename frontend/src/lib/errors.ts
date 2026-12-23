@@ -10,7 +10,7 @@ const MESSAGES: Record<string, string> = {
     "No text could be read from that PDF. Scanned documents aren't supported yet.",
   DOCUMENT_NOT_READY: "The document is still being processed. Try again in a moment.",
   EMBEDDING_MISMATCH:
-    "This document was processed with a different AI model. Upload it again to use it.",
+    "This document was processed with a different AI model. Delete it, then upload it again.",
   LLM_BUSY: "The AI service is busy right now. Please try again shortly.",
   LLM_QUOTA_EXHAUSTED:
     "The AI service's usage limit has been reached (a free plan's daily cap, for example). Trying again soon won't help; wait for the limit to reset or use a different model or key.",
