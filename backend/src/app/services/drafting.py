@@ -35,8 +35,20 @@ from app.drafting.fields import (
     InvalidValue,
     clean_value,
 )
-from app.drafting.intake import Proposal, accept_directions, accept_facts, facts_in_request
-from app.drafting.questions import accept_answers, questions
+from app.drafting.intake import (
+    Proposal,
+    accept_directions,
+    accept_facts,
+    facts_in_request,
+    facts_told,
+)
+from app.drafting.questions import (
+    DIRECTION_LINE,
+    DIRECTION_QUESTION,
+    accept_answers,
+    accept_direction,
+    questions,
+)
 from app.drafting.rules import Rule, about_pension
 from app.drafting.templates import EXTRACT_SPECS, PROFILE_SPECS, TEMPLATES
 from app.drafting.word import to_docx
@@ -154,24 +166,35 @@ class DraftingService:
     def create(
         self, *, owner_id: str, document_id: uuid.UUID, template: str, request: str = ""
     ) -> DraftView:
-        """`request` is what the officer asked for in the chat, which may name the appeal."""
+        """`request` is what the officer asked for in the chat, which may name the appeal. In a
+        built-in rule book there is no order: the facts are only what the officer tells."""
         module = _template(template)
-        document = DocumentRepository(self._session).get(owner_id=owner_id, document_id=document_id)
+        document = DocumentRepository(self._session).get_readable(
+            owner_id=owner_id, document_id=document_id
+        )
         if document.status != "ready":
             raise DocumentNotReady()
-        pages = self._source(owner_id, document_id)
-
-        extracted, directions, read, record = self._extract(pages)
+        told = facts_in_request(request)
+        pages: list[PageText] = []
+        extracted: dict[str, FieldState] = {}
+        directions: list[Direction] = []
+        read, record = None, None
+        if not document.built_in:
+            pages = self._source(owner_id, document_id)
+            extracted, directions, read, record = self._extract(pages)
+        elif request.strip():
+            extracted, directions, _, record = self._extract([PageText(1, request)])
+            extracted, directions = facts_told(extracted, directions, told)
         rules, picked = self._rules(extracted, pages, module)
         facts = Facts(
             fields={
                 **self._start(owner_id, module, rules),
                 **extracted,
-                **facts_in_request(request),
+                **told,
             },
             directions=directions,
             pages_read=read,
-            pages_total=len(pages),
+            pages_total=len(pages) or None,
             rules=rules,
         )
         facts = facts.with_fields(module.derived_defaults(facts))
@@ -202,8 +225,26 @@ class DraftingService:
     ) -> tuple[list[Rule], dict[str, Any] | None]:
         relief = extracted.get("relief_sought")
         claim = (relief and relief.value) or claim_in(pages)
+        if not claim:
+            return [], None
         rules, record = self._rulebook.rules_for(claim, about=claim_in(pages))
         return self._with_usual(rules, claim, module), record
+
+    def _rules_for_told(
+        self, before: Facts, facts: Facts, module: Any
+    ) -> tuple[Facts, dict[str, Any] | None]:
+        """Without an order the claim is known only once the officer has told it: look its rules
+        up then. What they entered themselves stays."""
+        claim = facts.value("relief_sought")
+        if facts.pages_total is not None or not claim or claim == before.value("relief_sought"):
+            return facts, None
+        about = " ".join(facts.value(n) or "" for n in ("petitioner_post", "institution"))
+        found, record = self._rulebook.rules_for(claim, about=about)
+        rules = self._with_usual(found, claim, module)
+        entered = {n for n, s in facts.fields.items() if s.status == "entered" and s.value}
+        proposed = {n: s for n, s in _proposed(module, rules).items() if n not in entered}
+        edits = [r for r in facts.rules if r.origin == "edit"]
+        return replace(facts, rules=[*rules, *edits]).with_fields(proposed), record
 
     def _with_usual(self, rules: Sequence[Rule], claim: str, module: Any) -> list[Rule]:
         """Add the laws that this format's standard wording names, if the rule book has them."""
@@ -260,6 +301,8 @@ class DraftingService:
         row = self._drafts.get(owner_id=owner_id, draft_id=draft_id)
         module = _template(row.template)
         facts = Facts.from_json(row.facts)
+        if facts.pages_total is None:
+            raise ValidationFailed("This draft was made without a court order to read.")
         pages = self._source(owner_id, row.document_id)
         extracted, directions, read, record = self._extract(pages)
         rules, picked = self._rules(extracted, pages, module)
@@ -368,8 +411,10 @@ class DraftingService:
                     for d in facts.directions
                 ],
             )
+        facts, picked = self._rules_for_told(Facts.from_json(row.facts), facts, module)
         facts = facts.with_fields(module.derived_defaults(facts))
         self._save(row, revision, facts)
+        self._record(owner_id, row.id, picked)
         if save_profile:
             self._store_profile(
                 owner_id,
@@ -381,13 +426,19 @@ class DraftingService:
     def questions(self, draft: DraftView) -> list[str]:
         """What to ask the officer for; everything can also be filled in on the draft."""
         missing = [n for i in draft.issues if i.code == "missing" for n in i.fields]
-        return questions(missing, _template(draft.template).SPECS)
+        if "relief_sought" in missing:  # the manual is searched once the claim is known
+            missing = [n for n in missing if n not in _template(draft.template).PROPOSED]
+        asked = questions(missing, _template(draft.template).SPECS)
+        if any(i.code == "missing_directions" for i in draft.issues):
+            asked.append(DIRECTION_QUESTION)
+        return asked
 
     def apply_message(
         self, *, owner_id: str, draft_id: uuid.UUID, message: str
     ) -> DraftReply | None:
         """Take facts and changes from what the officer wrote in the chat; None when the message
-        is about something else. The court's quoted words are never changed this way."""
+        is about something else. The court's quoted words can be given this way while there are
+        none, but never changed."""
         row = self._drafts.get(owner_id=owner_id, draft_id=draft_id)
         module = _template(row.template)
         facts = Facts.from_json(row.facts)
@@ -401,7 +452,11 @@ class DraftingService:
         messages = [
             LLMMessage(role="system" if m.role == "system" else "user", content=m.content)
             for m in build_draft_answer_messages(
-                shown.fields, shown.paragraphs, order, blocks, message
+                [*shown.fields, *([] if facts.directions else [DIRECTION_LINE])],
+                shown.paragraphs,
+                order,
+                blocks,
+                message,
             )
         ]
         started = time.perf_counter()
@@ -420,12 +475,14 @@ class DraftingService:
         self._record(owner_id, row.id, record.as_row())
         output = response.parsed
         by_line = {name for name, _ in shown.lines.values()}
+        answers = [(a.field, a.value) for a in output.answers]
         given = accept_answers(
             module.SPECS,
             module.SPECS.keys() - by_line,
-            [(a.field, a.value) for a in output.answers],
+            answers,
             message,
         )
+        directions = [] if facts.directions else accept_direction(answers, message)
         given = {n: s for n, s in given.items() if s.value != facts.value(n)}
         changed, done, unclear = apply_changes(
             facts,
@@ -436,16 +493,20 @@ class DraftingService:
             order=order,
             passages=passages,
         )
-        if not given and not done:
+        if not given and not done and not directions:
             self._session.commit()
             if not (output.rule_not_found or unclear):
                 return None
             view = self._view(row, facts)
             return DraftReply(view, [], [], unclear, output.rule_not_found)
-        facts = changed.with_fields(given)
+        before, facts = facts, changed.with_fields(given)
+        if directions:
+            facts = replace(facts, directions=directions)
         facts = _without_empty(facts)
+        facts, picked = self._rules_for_told(before, facts, module)
         facts = facts.with_fields(module.derived_defaults(facts))
         self._save(row, row.revision, facts)
+        self._record(owner_id, row.id, picked)
         self._session.commit()
         logger.info(
             "draft_changed_in_chat",
@@ -462,7 +523,7 @@ class DraftingService:
         return DraftReply(
             view,
             [f for f in view.fields if f.name in given],
-            done,
+            [*done, *(["put in the court\u2019s direction"] if directions else [])],
             unclear,
             output.rule_not_found,
         )

@@ -42,6 +42,7 @@ from app.services.drafting import DraftingService
 from app.services.formats import (
     FormatChoice,
     FormatPicker,
+    about_a_case,
     chosen_option,
     looks_like_court_paper,
     names_a_format,
@@ -377,7 +378,9 @@ class ChatService:
         if not (wanted or (not picked_topic and names_a_format(message))):
             return intent, None, [message]
         pages = self._drafting.source(owner_id=owner_id, document_id=document_id)
-        if not looks_like_court_paper(pages):
+        # In a built-in rule book the officer has no order open and tells the case in the chat.
+        in_book = document_id in self._book_topics and about_a_case(message)
+        if not (in_book or looks_like_court_paper(pages)):
             return intent, None, [message]
         choice = self._formats.pick([message], pages)
         if choice.outcome == "letter":
@@ -406,7 +409,9 @@ class ChatService:
             draft.title,
             because=choice.because,
             said_by_officer=choice.said_by_officer,
-            found=sum(f.status == "found" for f in draft.fields),
+            found=None
+            if draft.pages_total is None
+            else sum(f.status == "found" for f in draft.fields),
             to_do=sum(i.severity == "blocking" for i in draft.issues),
         )
         return self._draft_turn(draft, text, FORMAT_PICK_PROMPT_VERSION)

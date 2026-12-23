@@ -75,6 +75,12 @@ _NAMES_A_FORMAT = re.compile(
     r"\b(?:affidavit|show[\s-]*cause|speaking\s+order)\b",
     re.IGNORECASE | re.DOTALL,
 )
+# Words that make a letter one about a court case, when no court paper is open.
+_ABOUT_A_CASE = re.compile(
+    r"\b(?:court|contempt|writ|affidavit|show[\s-]*cause|speaking\s+order|appeal)\b"
+    r"|\bW\.?\s*[AP]\b|\bCONTC\b",
+    re.IGNORECASE,
+)
 
 
 @dataclass(frozen=True)
@@ -100,6 +106,10 @@ def looks_like_court_paper(pages: Sequence[PageText]) -> bool:
 
 def names_a_format(message: str) -> bool:
     return bool(_NAMES_A_FORMAT.search(message))
+
+
+def about_a_case(message: str) -> bool:
+    return bool(_ABOUT_A_CASE.search(message))
 
 
 def chosen_option(question: str, reply: str) -> FormatChoice | None:

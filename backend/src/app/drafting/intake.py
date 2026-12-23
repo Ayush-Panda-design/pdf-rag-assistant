@@ -103,6 +103,24 @@ def facts_in_request(request: str) -> dict[str, FieldState]:
     return out
 
 
+def facts_told(
+    fields: Mapping[str, FieldState],
+    directions: Sequence[Direction],
+    known: Mapping[str, FieldState],
+) -> tuple[dict[str, FieldState], list[Direction]]:
+    """Facts read from the officer's request instead of an order: there is no page to compare them
+    with, so the officer confirms each. A number already `known` as the appeal's is no other's."""
+    numbers = {s.value for n, s in known.items() if n.endswith("_number")}
+    return (
+        {
+            n: FieldState(s.value, "check")
+            for n, s in fields.items()
+            if n not in known and not (n.endswith("_number") and s.value in numbers)
+        },
+        [Direction(d.text, None, "check") for d in directions],
+    )
+
+
 def accept_directions(
     proposed: Sequence[tuple[int, str]], pages: Sequence[PageText]
 ) -> list[Direction]:

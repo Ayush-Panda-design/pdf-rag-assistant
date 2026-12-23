@@ -22,6 +22,7 @@ from app.prompt import (
     LETTER_SYSTEM_PROMPT,
     ORDINARY_LETTER_OPTION,
     QA_SYSTEM_PROMPT,
+    RULE_PICK_SYSTEM_PROMPT,
     DraftAnswer,
     DraftAnswers,
     DraftChange,
@@ -29,10 +30,12 @@ from app.prompt import (
     FormatPick,
     IntentOutput,
     LetterModelOutput,
+    RulePick,
 )
 from app.services.formats import APPEAL_OPTIONS, FORMAT_OPTIONS
 from tests.helpers import API, build_app, chat, qa_output, ready_document, system_of
 from tests.test_drafts_api import DIRECTIONS, FACTS, ORDER, fields
+from tests.test_rules_in_letters import FULL_PENSION, PENSION, manual
 
 PENDING = "Make the show cause affidavit, our W.A. No. 2001/2024 is pending"
 
@@ -46,6 +49,7 @@ class Model:
         self.answers: list[tuple[str, str]] = []
         self.changes: list[DraftChange] = []
         self.rule_not_found = False
+        self.directions = DIRECTIONS
         self.llm = FakeLLM(self)
 
     def __call__(self, messages: Sequence[LLMMessage]) -> BaseModel:
@@ -62,7 +66,13 @@ class Model:
             )
         if system == DRAFT_EXTRACT_SYSTEM_PROMPT:
             return DraftExtraction(
-                document_kind="writ_petition_order", facts=FACTS, directions=DIRECTIONS
+                document_kind="writ_petition_order", facts=FACTS, directions=self.directions
+            )
+        if system == RULE_PICK_SYSTEM_PROMPT:
+            shown = messages[-1].content
+            number = shown[: shown.index("5. (1)")].count("<source id=")
+            return RulePick(
+                working="", rules=[FULL_PENSION.model_copy(update={"source": f"S{number}"})]
             )
         if system == LETTER_SYSTEM_PROMPT:
             return LetterModelOutput(
@@ -408,3 +418,78 @@ def test_an_edit_asked_for_later_still_reaches_the_draft(
 def paragraphs(draft: dict) -> list[str]:  # type: ignore[type-arg]
     """The numbered paragraphs of an affidavit's preview."""
     return ["".join(r["text"] for r in b["runs"]) for b in draft["preview"] if b["number"]]
+
+
+@pytest.fixture
+def book(engine: Engine, tmp_path: Path, model: Model) -> tuple[TestClient, str]:
+    """The app with a built-in rule book, and the book's id."""
+    shipped = manual(tmp_path / "books")
+    app = build_app(tmp_path, llm=model.llm, books=[shipped])
+    app.state.container.library.load()
+    return TestClient(app), str(shipped.document_id)
+
+
+def test_in_the_rule_book_the_officer_tells_the_case_and_gets_the_same_format(
+    book: tuple[TestClient, str], model: Model
+) -> None:
+    client, manual_id = book
+    model.pick = FormatPick(
+        format="show_cause_wa_pending_rules", evidence="order is against the rules"
+    )
+    request = "our appeal W.A. 2001/2024 is pending, order is against the rules. make the reply"
+    first = chat(client, manual_id, request).json()
+    draft = draft_of(client, first)
+    assert draft["pages_total"] is None
+    got = fields(draft)
+    assert (got["wa_number"]["value"], got["wa_number"]["status"]) == ("2001", "entered")
+    # The faked extraction proposes facts that are not in the request: none is taken as true.
+    assert "found" not in {f["status"] for f in draft["fields"]}
+    assert not draft["can_export"]
+    assert "not a court order" in first["answer"] and first["questions"]
+    assert not any("law" in q for q in first["questions"])
+
+    talk = first["conversation_id"]
+    model.answers = [
+        ("relief_sought", "sanction his full pension"),
+        ("court_direction", "The petitioner shall be paid within three months."),
+    ]
+    reply = "He asked the court to sanction his full pension. The court said: The petitioner "
+    reply += "shall be paid within three months."
+    draft = draft_of(client, chat(client, manual_id, reply, conversation_id=talk).json())
+    assert fields(draft)["relief_sought"]["value"] == "sanction his full pension"
+    said = " ".join(run["text"] for b in draft["preview"] for run in b.get("runs", []))
+    assert "Court for sanction his full pension" in said
+    assert [r["law"] for r in draft["rules"]] == [PENSION]  # looked up once the claim is known
+    assert PENSION in fields(draft)["rules_relied_on"]["value"]
+    again = client.post(f"{API}/drafts/{draft['id']}/reread", json={"revision": draft["revision"]})
+    assert again.status_code == 422
+
+
+def test_in_the_rule_book_the_court_s_words_must_be_the_officer_s(
+    book: tuple[TestClient, str], model: Model
+) -> None:
+    client, manual_id = book
+    model.directions = []
+    model.pick = FormatPick(format="show_cause_wa_pending", evidence="writ appeal is pending")
+    first = chat(client, manual_id, "writ appeal is pending, make the affidavit").json()
+    talk = first["conversation_id"]
+    model.answers = [("court_direction", "Pay him at once."), ("wp_number", "11")]
+    draft = draft_of(
+        client, chat(client, manual_id, "W.P. number is 11", conversation_id=talk).json()
+    )
+    assert draft["directions"] == []
+    model.answers = [("court_direction", "Decide the claim in two months.")]
+    words = "The court said Decide the claim in two months."
+    draft = draft_of(client, chat(client, manual_id, words, conversation_id=talk).json())
+    assert [(d["text"], d["status"]) for d in draft["directions"]] == [
+        ("Decide the claim in two months.", "entered")
+    ]
+
+
+def test_a_letter_that_is_not_about_a_case_is_still_written_from_the_rule_book(
+    book: tuple[TestClient, str], model: Model
+) -> None:
+    client, manual_id = book
+    reply = chat(client, manual_id, "Write a letter to the Principal about the leave rule").json()
+    assert reply["kind"] == "letter_needs_info"
+    assert not model.calls(FORMAT_PICK_SYSTEM_PROMPT)

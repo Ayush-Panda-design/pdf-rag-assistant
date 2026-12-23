@@ -6,6 +6,7 @@ that numbering, so they can no longer disagree with the affidavit (the samples c
 between files). Only obvious typing slips are corrected ("do here by", "is my submissions").
 """
 
+import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date
@@ -347,7 +348,7 @@ def add_introduction(statements: Statements, facts: Facts) -> None:
         "records",
         f"That, the petitioner in the captioned contempt matter had earlier filed "
         f"W.P.(C) No. {value_of(facts, 'wp_number')} of {value_of(facts, 'wp_year')} before the "
-        f"{HON} Court {value_of(facts, 'relief_sought').rstrip('. ')}{retirement}.",
+        f"{HON} Court {_relief(facts)}{retirement}.",
     )
     statements.add(
         "court_order",
@@ -468,3 +469,12 @@ def file_name(facts: Facts) -> str:
     number, year = facts.value("contc_number"), facts.value("contc_year")
     case = f" CONTC {number} of {year}" if number and year else ""
     return f"Show cause affidavit{case}.docx"
+
+
+def _relief(facts: Facts) -> str:
+    """What the petition asked for, after "had filed ... before the Court"."""
+    text = value_of(facts, "relief_sought").rstrip(". ")
+    joined = re.match(
+        r"(?:for|to|with|seeking|praying|challenging|against|\[)", text, re.IGNORECASE
+    )
+    return text if joined else f"for {text}"

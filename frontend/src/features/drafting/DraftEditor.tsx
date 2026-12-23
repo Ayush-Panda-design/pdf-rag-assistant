@@ -363,7 +363,10 @@ export function DraftEditor({ id, onBack }: { id: string; onBack: () => void }) 
         )}
       </header>
       <p className="banner banner-info">
-        The facts are copied from the order, the rules come from the manual and the wording is the
+        {draft.pages_total === null
+          ? "This draft was made without a court order: the facts are only what you gave. "
+          : "The facts are copied from the order. "}
+        The rules come from the manual and the wording is the
         department's format. Every value shows where it came from. Read the whole draft before it is sworn or signed.
       </p>
       {templates.length > 1 && (
@@ -456,7 +459,7 @@ export function DraftEditor({ id, onBack }: { id: string; onBack: () => void }) 
             <button type="submit" className="button button-primary pill" disabled={!dirty || update.isPending}>
               {update.isPending ? "Saving…" : "Save changes"}
             </button>
-            <button
+            {draft.pages_total !== null && <button
               type="button"
               className="button pill"
               disabled={dirty || reread.isPending}
@@ -464,7 +467,7 @@ export function DraftEditor({ id, onBack }: { id: string; onBack: () => void }) 
               onClick={() => reread.mutate(draft.revision)}
             >
               {reread.isPending ? "Reading the order…" : "Read the order again"}
-            </button>
+            </button>}
           </div>
           {saveError && (
             <p role="alert" className="draft-error">

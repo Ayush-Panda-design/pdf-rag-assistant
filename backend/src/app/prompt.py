@@ -742,7 +742,7 @@ def build_draft_answer_messages(
     parts = [
         "Fields:\n" + "\n".join(f"- {line}" for line in fields),
         "Paragraphs of the draft:\n" + "\n".join(paragraphs),
-        f"The court paper:\n{order}",
+        f"The court paper:\n{order or '(None was given: the officer tells the facts.)'}",
     ]
     if rules:
         parts.append(f"Rule book:\n{render_context(rules)}")
@@ -967,6 +967,7 @@ def build_format_pick_messages(
         f'<page number="{number}">\n{_escape_page(text)}\n</page>' for number, text in pages
     )
     asked = "\n".join(line.replace("</request", "</\u200brequest") for line in request)
+    body = body or "(The officer has no document open: only the request is known.)"
     return [
         PromptMessage(role="system", content=FORMAT_PICK_SYSTEM_PROMPT),
         PromptMessage(role="user", content=f"{body}\n\n<request>\n{asked}\n</request>"),
@@ -975,7 +976,7 @@ def build_format_pick_messages(
 
 # The question asked when neither the request nor the order settles the format. The same words are
 # used to recognise the officer's reply to it.
-FORMAT_QUESTION = "What should I prepare from this order?"
+FORMAT_QUESTION = "What should I prepare for this case?"
 APPEAL_QUESTION = (
     "I can prepare the show cause affidavit. What has happened to the order since it was passed?"
 )
@@ -983,14 +984,22 @@ ORDINARY_LETTER_OPTION = "An ordinary letter"
 
 
 def render_draft_ready(
-    title: str, *, because: str | None, said_by_officer: bool, found: int, to_do: int
+    title: str, *, because: str | None, said_by_officer: bool, found: int | None, to_do: int
 ) -> str:
+    """`found` is how many facts came from the order; None when there was no order to read."""
     text = f"I have prepared this: {title}."
     if because:
         who = "you wrote" if said_by_officer else "the order says"
         text += f" I chose this format because {who} \u201c{because}\u201d."
+    if found is None:
+        text += (
+            " The rule book is open, not a court order, so I will ask you for the case details. If "
+            "you have the order as a PDF, upload it and ask there: I will then read them from it."
+        )
     text += (
-        f" {found} fact{'' if found == 1 else 's'} came from the order, each with its page."
+        ""
+        if found is None
+        else f" {found} fact{'' if found == 1 else 's'} came from the order, each with its page."
         if found
         else " I could not read any facts from the order with certainty."
     )

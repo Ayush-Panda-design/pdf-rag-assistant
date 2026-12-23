@@ -178,7 +178,7 @@ def test_own_documents_stay_private_and_come_after_the_book(engine: Engine, tmp_
     assert other.get(f"{API}/documents/{own}").status_code == 404
 
 
-def test_nobody_can_delete_the_book_or_draft_an_affidavit_from_it(
+def test_nobody_can_delete_the_book_and_a_draft_from_it_stays_with_its_officer(
     engine: Engine, tmp_path: Path
 ) -> None:
     book = make_book(tmp_path / "lib")
@@ -186,8 +186,13 @@ def test_nobody_can_delete_the_book_or_draft_an_affidavit_from_it(
     client = act_as(app, "officer-a")
     assert client.delete(f"{API}/documents/{book.document_id}").status_code == 404
     drafted = client.post(f"{API}/drafts", json={"document_id": str(book.document_id)})
-    assert drafted.status_code == 404
-    assert count(engine, "chunks") == 3 and count(engine, "drafts") == 0
+    assert drafted.status_code == 201
+    draft = drafted.json()
+    assert draft["pages_total"] is None  # the book is never read as if it were the court's order
+    assert not {f["status"] for f in draft["fields"]} & {"found", "check"}
+    other = act_as(app, "officer-b")
+    assert other.get(f"{API}/drafts/{draft['id']}").status_code == 404
+    assert count(engine, "chunks") == 3
 
 
 def test_the_book_does_not_use_up_anyones_document_limit(engine: Engine, tmp_path: Path) -> None:

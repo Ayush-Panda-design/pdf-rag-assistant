@@ -3,10 +3,22 @@ go into it. A value counts only if the officer really wrote it."""
 
 from collections.abc import Collection, Mapping, Sequence
 
-from app.drafting.evidence import dates_in, number_in, parse_date, words_in
-from app.drafting.fields import FieldSpec, FieldState, InvalidValue, clean_value
+from app.drafting.evidence import (
+    PageText,
+    dates_in,
+    find_quote,
+    number_in,
+    parse_date,
+    tidy,
+    words_in,
+)
+from app.drafting.fields import Direction, FieldSpec, FieldState, InvalidValue, clean_value
 
 MAX_QUESTIONS = 5
+# The court's direction is not a field of the form, but is asked for and answered like one.
+DIRECTION = "court_direction"
+DIRECTION_LINE = f"{DIRECTION} (longtext): Order, what the court directed, word for word"
+DIRECTION_QUESTION = "What the court directed, copied word for word from its order"
 
 # Facts an officer gives in one breath are asked for together. {} is what is missing of them.
 _TOGETHER: tuple[tuple[tuple[str, ...], str], ...] = (
@@ -85,6 +97,13 @@ def accept_answers(
         elif _written(spec, value, message):
             accepted[name] = FieldState(value, "entered")
     return accepted
+
+
+def accept_direction(answers: Sequence[tuple[str, str]], message: str) -> list[Direction]:
+    """The court's words as the officer copied them, one paragraph a line."""
+    said = [PageText(1, message)]
+    lines = [tidy(t) for name, raw in answers if name == DIRECTION for t in raw.splitlines()]
+    return [Direction(t, None, "entered") for t in lines if t and find_quote(t, said, None)]
 
 
 def _written(spec: FieldSpec, value: str, message: str) -> bool:
