@@ -363,6 +363,7 @@
 
 .draft-field input,
 .draft-field select,
+.draft-format select,
 .draft-field textarea,
 .draft-group textarea {
   font: inherit;
