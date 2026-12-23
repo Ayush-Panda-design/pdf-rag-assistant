@@ -15,7 +15,6 @@ from sqlalchemy import Engine, text
 
 from app.llm.base import LLMMessage
 from app.prompt import REFUSAL_TEXT, AnswerClaim, QAModelOutput, QuestionPart
-from tests.conftest import make_settings
 from tests.helpers import build_app, chat, count, fake_llm, qa_calls, qa_output, ready_document
 from tests.test_chat_quality import sources_in
 
