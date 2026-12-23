@@ -31,3 +31,26 @@ describe("a prepared court document", () => {
     expect(onOpenDraft).toHaveBeenCalledWith("draft-7");
   });
 });
+
+describe("an answer about a court order", () => {
+  it("offers the next step only while it is the newest reply", () => {
+    const next = "Prepare the document this order needs";
+    const onChoose = vi.fn();
+    const answer = (isLatest: boolean) => (
+      <MessageView
+        item={{ id: "m1", role: "assistant", response: chatResponse({ options: [next] }) }}
+        onRetry={() => {}}
+        onChoose={onChoose}
+        canReply
+        isLatest={isLatest}
+        isNew={false}
+      />
+    );
+    const { rerender } = render(answer(true));
+    expect(screen.getByRole("list", { name: "What you can do next" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: next }));
+    expect(onChoose).toHaveBeenCalledWith(next);
+    rerender(answer(false));
+    expect(screen.getByRole("button", { name: next })).toBeDisabled();
+  });
+});
