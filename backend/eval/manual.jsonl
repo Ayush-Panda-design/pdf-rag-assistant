@@ -23,3 +23,4 @@
 {"question": "What is the GST rate on laptops?", "refuse": true}
 {"question": "What is the current salary of the Odisha Higher Education Secretary?", "refuse": true}
 {"question": "What is the cut-off mark for NEET admission in 2024?", "refuse": true}
+{"question": "Which rule says when provisional pension must be paid if the final pension is delayed?", "expect": ["three hundred|300", "2/3|two.third"], "pages": [445]}

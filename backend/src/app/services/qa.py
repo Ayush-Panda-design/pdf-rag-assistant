@@ -49,6 +49,7 @@ class QAResponder:
         if context.skip is not None:
             return turn
 
+        laws = {f"L{n}": law for n, law in enumerate(context.laws().items(), start=1)}
         messages = [
             LLMMessage(role="system" if m.role == "system" else "user", content=m.content)
             for m in build_qa_messages(
@@ -57,6 +58,7 @@ class QAResponder:
                 typed=typed if typed is not None and typed != question else None,
                 allow_clarification=allow_clarification,
                 today=today,
+                laws={law: title for law, (title, _) in laws.items()},
             )
         ]
         timer = StageTimer()
@@ -65,7 +67,9 @@ class QAResponder:
                 messages=messages,
                 schema=QAModelOutput,
                 temperature=self._temperature,
-                constrain=qa_output_schema(context.source_ids()),
+                constrain=qa_output_schema(
+                    context.source_ids(), {law: ids for law, (_, ids) in laws.items()}
+                ),
             )
         turn.timings_ms.update(timer.timings_ms)
         turn.model = response.model

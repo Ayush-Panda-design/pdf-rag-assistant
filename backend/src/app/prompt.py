@@ -10,7 +10,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field, create_model
 
-PROMPT_VERSION = "qa-v12"
+PROMPT_VERSION = "qa-v13"
 # What a question part names when no source states it. A word, not an empty string: Gemini
 # rejects an empty enum value with HTTP 400.
 NO_SOURCE = "none"
@@ -123,6 +123,21 @@ saying which one you chose, or set "answerable" to false. Leave "clarification" 
 """
 
 
+# Added for a built-in rule book. Shown several laws with their own rule on a question, the model
+# answered from the first that fitted; it has to judge each law before it answers.
+QA_LAWS_RULE = """\
+9. The sources are from the laws listed after them (L1, L2, ...). Before anything else fill \
+"laws": for every law on the list, the id of the one of its sources that states a rule on the \
+thing asked, or "none" when that law states none. Judge every law by its own text, also when \
+another law already answers the question. A source that only mentions the subject is "none". When \
+the question names a kind of institution, post or person, a law that is only for another kind is \
+"none".
+   Then make one part for every law that has an id, and answer them all: never leave one out of \
+the claims. Start with the law that fits the question best. Each claim names the law, whom it is \
+for, the number of the rule as the source shows it ("Rule 10(1)", "Section 7-C"), and what it says.
+"""
+
+
 class QuestionPart(BaseModel):
     asked: str = Field(description="One fact the question asks for, in a few words.")
     source: str = Field(description='Id of the source that states it, or "none".')
@@ -186,8 +201,17 @@ def _list_of(item: Any) -> Any:
     return list[item]
 
 
-def qa_output_schema(source_ids: Sequence[str]) -> type[QAModelOutput]:
+class _LawsFirst(BaseModel):
+    laws: Any  # named here only so that it comes before "parts"
+
+
+def qa_output_schema(
+    source_ids: Sequence[str], laws: Mapping[str, Sequence[str]] | None = None
+) -> type[QAModelOutput]:
     """QAModelOutput with every source id field limited to the ids actually supplied.
+
+    `laws` are the source ids of each law, by the law's id. With them the reply starts with a
+    field for every law, which the model has to fill, so none can be passed over.
 
     Sent to the provider to constrain decoding. Replies are still parsed with the plain
     QAModelOutput and checked in code, so a provider that ignores the enum is caught there.
@@ -205,12 +229,17 @@ def qa_output_schema(source_ids: Sequence[str]) -> type[QAModelOutput]:
         __base__=AnswerClaim,
         citations=(_list_of(ids), AnswerClaim.model_fields["citations"]),
     )
-    return create_model(
-        "QAModelOutput",
-        __base__=QAModelOutput,
-        parts=(_list_of(part), QAModelOutput.model_fields["parts"]),
-        claims=(_list_of(claim), QAModelOutput.model_fields["claims"]),
-    )
+    fields: dict[str, Any] = {
+        "parts": (_list_of(part), QAModelOutput.model_fields["parts"]),
+        "claims": (_list_of(claim), QAModelOutput.model_fields["claims"]),
+    }
+    if not laws:
+        return create_model("QAModelOutput", __base__=QAModelOutput, **fields)
+    of_law = {law: (_choice_of([*ids, NO_SOURCE]), ...) for law, ids in laws.items()}
+    fields["laws"] = (create_model("Laws", **of_law), ...)  # type: ignore[call-overload]
+    in_order: Any = (QAModelOutput, _LawsFirst)  # the last base's fields come first
+    limited: type[QAModelOutput] = create_model("QAModelOutput", __base__=in_order, **fields)
+    return limited
 
 
 @dataclass(frozen=True)
@@ -267,14 +296,21 @@ def build_qa_messages(
     typed: str | None = None,
     allow_clarification: bool = True,
     today: str | None = None,
+    laws: Mapping[str, str] | None = None,
 ) -> list[PromptMessage]:
     """`typed` is the user's own wording, given only when `question` is a rewrite of it.
+    `laws` are the titles of the laws the sources are from, by id, when a rule book is open.
 
     `today` is the date line. It goes in the user message, so the system prompt stays identical
     from one request to the next.
     """
     system = QA_SYSTEM_PROMPT + (QA_CLARIFY_RULE if allow_clarification else QA_NO_CLARIFY_RULE)
-    user = f"{render_context(blocks, sections=True)}\n\nQuestion: {question}"
+    listed = ""
+    if laws:
+        system += QA_LAWS_RULE
+        lines = "\n".join(f"{law}: {escape_source_text(title)}" for law, title in laws.items())
+        listed = f"\n\nLaws among the sources:\n{lines}"
+    user = f"{render_context(blocks, sections=True)}{listed}\n\nQuestion: {question}"
     if today:
         user = f"{today}\n\n{user}"
     if typed is not None and allow_clarification:

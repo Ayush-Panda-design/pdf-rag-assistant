@@ -178,3 +178,23 @@ def test_what_the_book_contains_is_counted_not_guessed(case: Case) -> None:
 )
 def test_the_kind_of_a_law_is_read_from_its_title(law: str, kind: str) -> None:
     assert _kind(law) == kind
+
+
+def test_the_model_is_given_every_law_of_the_book_to_judge(case: Case) -> None:
+    case.model.intent = "question"
+    asked: list[str] = []
+
+    def answer(messages):  # type: ignore[no-untyped-def]
+        asked.append(messages[-1].content)
+        return qa_output(answer="Thirty years.", citations=["S1"])
+
+    case.model.qa = answer
+    assert case.say("Which rule gives full pension?")["kind"] == "answer"
+    listed = asked[-1].split("Laws among the sources:")[1]
+    assert PENSION in listed and LEAVE in listed
+    limited = [c for c in case.model.llm.constraints if c is not None][-1]
+    assert next(iter(limited.model_fields)) == "laws"
+
+    response = chat(case.client, case.order, "What does the order direct?")
+    assert response.json()["kind"] == "answer"
+    assert "Laws among the sources" not in asked[-1]  # an uploaded PDF is read as before
