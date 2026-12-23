@@ -2,7 +2,7 @@
 render the department's format and export it to Word.
 
 The model is used for one thing only, proposing facts from the order with page and quote
-(prompt `draft-extract-v1`); app.drafting checks each against the PDF text. The affidavit's
+(prompt `draft-extract-v2`); app.drafting checks each against the PDF text. The affidavit's
 wording comes from the template. Nothing is exported while a check blocks it.
 """
 

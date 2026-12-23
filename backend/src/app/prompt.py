@@ -621,7 +621,7 @@ def render_questions(questions: Sequence[str]) -> str:
 
 # --- Court-document drafting: facts from an order ------------------------------------------------
 
-DRAFT_EXTRACT_PROMPT_VERSION = "draft-extract-v1"
+DRAFT_EXTRACT_PROMPT_VERSION = "draft-extract-v2"
 
 # The facts the show-cause template asks the model for (app.drafting.show_cause, `extract=True`).
 # A test keeps the two lists equal.
@@ -679,10 +679,11 @@ gives 12881 and 2024).
 of a hearing, a notice or another case.
    - petitioner_name: the petitioner's name as written, without "Sri", "Smt." or "Mr.".
    - relief_sought: what the writ petition asked the court for, in a short phrase that completes \
-"... filed the writ petition before the Hon'ble Court ___", starting with "for" (for example \
-"for issue of direction to sanction pension to the petitioner under the Orissa Aided Educational \
-Institutions' Employees Retirement Benefit Rules, 1981"). Use the document's own words where you \
-can.
+"... filed the writ petition before the Hon'ble Court ___", starting with "for" and a noun, never \
+"for" and a verb: a prayer "to direct the authorities to pay" becomes "for issue of direction to \
+the authorities to pay" (for example "for issue of direction to sanction pension to the \
+petitioner under the Orissa Aided Educational Institutions' Employees Retirement Benefit Rules, \
+1981"). Use the document's own words where you can.
    - retirement_date: the date the petitioner retired, as DD.MM.YYYY, only if stated.
 5. "directions": the operative part of the order passed in the writ petition: the paragraphs \
 that observe and direct, and the sentence that disposes of the petition. Copy each paragraph \

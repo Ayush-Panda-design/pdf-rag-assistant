@@ -472,3 +472,37 @@ def test_classifier_returns_the_models_choice_and_usage(answer: str) -> None:
     result = IntentClassifier(llm=llm).classify("anything", pending_letter=False)
     assert (result.intent, result.model, result.tokens_in) == (answer, "fake-llm", 10)
     assert len(intent_calls(llm)) == 1
+
+
+def test_nothing_follows_the_date_the_salutation_or_the_closing_on_one_line() -> None:
+    """Regression: "23 December 2026 The President of ..." and "Dear President, I am writing"."""
+    segments = [
+        seg("USER", "Asha\nCuttack"),
+        seg("USER", "\n3 March 2026"),
+        seg("USER", "The President of the School Committee\nExample High School"),
+        seg("USER", "\nSubject: School improvement fund"),
+        seg("FORMAL", "\n\nDear President,"),
+        seg("DOC", "I ask that the rule be followed.", "S1"),
+        seg("USER", "Please reply soon."),
+        seg("FORMAL", "\n\nYours sincerely,"),
+        seg("USER", "Asha"),
+    ]
+    check = check_letter(letter("ready", None, *segments), CONTEXT, "Asha 3 March 2026")
+    assert render_letter(check.segments) == (
+        "Asha\nCuttack\n3 March 2026\nThe President of the School Committee\n"
+        "Example High School\nSubject: School improvement fund\n\nDear President,\n\n"
+        "I ask that the rule be followed. Please reply soon.\n\nYours sincerely,\nAsha"
+    )
+
+
+def test_a_sentence_that_only_mentions_a_date_or_a_greeting_is_not_split() -> None:
+    segments = [
+        seg("DOC", "The rule applies from 3 March 2026", "S1"),
+        seg("USER", "to my request."),
+        seg("FORMAL", "Thanking you for your time,"),
+        seg("USER", "I am Asha."),
+    ]
+    check = check_letter(letter("ready", None, *segments), CONTEXT, "Asha 3 March 2026")
+    assert render_letter(check.segments).startswith(
+        "The rule applies from 3 March 2026 to my request."
+    )

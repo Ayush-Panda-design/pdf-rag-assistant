@@ -56,6 +56,12 @@ def test_the_layout_is_a_letter_not_an_affidavit() -> None:
     assert bold == ["Subject: Request for casual leave: 5/6 January."]
 
 
+def test_the_date_subject_and_salutation_stand_apart_without_blank_lines() -> None:
+    letter = "A. Example\nCuttack\n3 March 2026\nThe Principal\nSubject: Leave\nDear Sir,\nI ask for leave."
+    gaps = [p.text for p in letter_document(letter).blocks if p.space_after]  # type: ignore[union-attr]
+    assert gaps == ["Cuttack", "3 March 2026", "The Principal", "Subject: Leave", "Dear Sir,"]
+
+
 @pytest.mark.parametrize(
     ("letter", "name"),
     [

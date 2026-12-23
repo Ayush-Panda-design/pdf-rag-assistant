@@ -57,6 +57,15 @@ _PARAGRAPH_START = re.compile(
     r"\u0906\u0926\u0930\u0923\u0940\u092f|\u092d\u0935\u0926\u0940\u092f)",
     re.IGNORECASE,
 )
+# Lines that nothing may follow on the same line.
+_SALUTATION = re.compile(
+    r"^(?:(?:dear|respected)\b[^.\n]{0,60}|sir|madam|sir/madam),\s*$", re.IGNORECASE
+)
+_DATE_OR_CLOSING = re.compile(
+    r"^(?:(?:date:\s*)?\d{1,2} [a-z]+ \d{4}"
+    r"|(?:yours\b|sincerely\b|regards\b|with regards\b|thanking you\b)[^.\n]{0,30},)\s*$",
+    re.IGNORECASE,
+)
 
 
 def _garbled(text: str) -> bool:
@@ -87,9 +96,10 @@ def _with_block_breaks(segments: list["GroundedSegment"]) -> list["GroundedSegme
     for segment in segments:
         text = segment.text
         if fixed and not fixed[-1].text.endswith("\n") and not text.startswith("\n"):
-            if _PARAGRAPH_START.match(text):
+            line_before = fixed[-1].text.rsplit("\n", 1)[-1]
+            if _PARAGRAPH_START.match(text) or _SALUTATION.match(line_before):
                 text = "\n\n" + text
-            elif _BLOCK_START.match(text):
+            elif _BLOCK_START.match(text) or _DATE_OR_CLOSING.match(line_before):
                 text = "\n" + text
         fixed.append(GroundedSegment(segment.tag, text, segment.sources))
     return fixed
