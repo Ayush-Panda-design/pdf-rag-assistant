@@ -142,10 +142,9 @@ def test_a_chat_request_has_the_documented_shape() -> None:
     assert str(request.url) == f"{BASE_URL}/v2/chat/completions"
     assert request.headers["api-subscription-key"] == KEY
     assert body["model"] == "chat-model"
-    assert body["messages"] == [
-        {"role": "system", "content": "Be brief."},
-        {"role": "user", "content": "Hello"},
-    ]
+    system, user = body["messages"]
+    assert user == {"role": "user", "content": "Hello"}
+    assert system["role"] == "system" and system["content"].startswith("Be brief.\n\n")
     assert (body["temperature"], body["max_tokens"]) == (0.1, 900)
     # Leaving the field out would mean thinking is on, so null has to be sent.
     assert "reasoning_effort" in body and body["reasoning_effort"] is None
@@ -155,6 +154,16 @@ def test_a_chat_request_has_the_documented_shape() -> None:
         "Answer",
         True,
     )
+    # The service enforces the schema without showing it to the model, so we do.
+    assert json.loads(system["content"].splitlines()[-1]) == sent["schema"]
+
+
+def test_the_schema_is_shown_even_without_a_system_message() -> None:
+    sarvam = Sarvam(chat_reply('{"text": "Hi"}'))
+    chat(sarvam).generate_structured(
+        messages=[LLMMessage(role="user", content="Hello")], schema=Answer, temperature=0
+    )
+    assert [m["role"] for m in sarvam.body()["messages"]] == ["system", "user"]
 
 
 def test_the_stricter_schema_is_sent_and_the_reply_is_read_with_the_plain_one() -> None:

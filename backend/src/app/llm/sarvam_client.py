@@ -1,6 +1,7 @@
 """Sarvam text generation behind the LLMClient protocol, with retries, a circuit breaker and
 typed errors."""
 
+import json
 from collections.abc import Sequence
 from typing import Any
 
@@ -42,9 +43,10 @@ class SarvamLLMClient:
         temperature: float,
         constrain: type[BaseModel] | None = None,
     ) -> LLMResponse[T]:
+        reply_schema = strict_schema(constrain or schema)
         body = {
             "model": self._model,
-            "messages": [{"role": m.role, "content": m.content} for m in messages],
+            "messages": _with_schema(messages, reply_schema),
             "temperature": temperature,
             "max_tokens": self._max_output_tokens,
             # Sent even when null: leaving it out means thinking is on.
@@ -54,7 +56,7 @@ class SarvamLLMClient:
                 "json_schema": {
                     "name": schema.__name__,
                     "strict": True,
-                    "schema": strict_schema(constrain or schema),
+                    "schema": reply_schema,
                 },
             },
         }
@@ -100,6 +102,21 @@ class SarvamLLMClient:
             tokens_in=usage.get("prompt_tokens"),
             tokens_out=usage.get("completion_tokens"),
         )
+
+
+def _with_schema(messages: Sequence[LLMMessage], schema: dict[str, Any]) -> list[dict[str, str]]:
+    """The messages, with the schema written into the system prompt.
+
+    Sarvam enforces the schema but does not show it to the model. Seen with the real service: not
+    knowing which field came next, the model filled the reply with blank space, which the schema
+    allows, until it was cut off."""
+    system = [m.content for m in messages if m.role == "system"]
+    shown = json.dumps(schema, ensure_ascii=False, separators=(",", ":"))
+    system.append(f"Reply with one JSON object that matches this JSON Schema:\n{shown}")
+    return [
+        {"role": "system", "content": "\n\n".join(system)},
+        *({"role": m.role, "content": m.content} for m in messages if m.role != "system"),
+    ]
 
 
 def _reply(data: dict[str, Any]) -> tuple[str | None, str | None]:
