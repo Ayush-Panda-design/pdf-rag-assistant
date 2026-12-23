@@ -182,12 +182,13 @@ def gemini_credentials(settings: Settings) -> list[GeminiCredential]:
 
 
 def sarvam_api(settings: Settings) -> SarvamApi:
-    if settings.sarvam_api_key is None or not settings.sarvam_api_base_url:
+    api_keys = settings.sarvam_api_keys
+    if not api_keys or not settings.sarvam_api_base_url:
         raise ProviderNotConfigured("Sarvam settings are incomplete.")
-    api_key = settings.sarvam_api_key.get_secret_value().strip()
-    register_secret(api_key)
+    for api_key in api_keys:
+        register_secret(api_key)
     return SarvamApi(
-        api_key=api_key,
+        api_keys=api_keys,
         base_url=settings.sarvam_api_base_url,
         timeout_seconds=settings.llm_timeout_seconds,
     )

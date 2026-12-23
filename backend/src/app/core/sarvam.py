@@ -1,8 +1,15 @@
 """One HTTP call to Sarvam's API, with its failures mapped to the app's typed errors.
 
-Shared by the chat client and the embedder, which add their own retries.
+Shared by the chat client and the embedder, which add their own retries. With several keys, a key
+that is out of credits or refused is set aside and the same call is made with the next one, so
+the officer's request carries on. A rate limit is waited for and never moves a call to another
+key.
 """
 
+import logging
+import threading
+import time
+from collections.abc import Callable, Sequence
 from typing import Any
 
 import httpx
@@ -14,28 +21,73 @@ from app.core.provider_errors import (
     translate_provider_error,
 )
 
+logger = logging.getLogger("app.sarvam")
+
 _REASON_LIMIT = 300
+_SET_ASIDE_SECONDS = 600.0  # then the key is tried again: it may have been topped up
 
 
 class SarvamApi:
     def __init__(
         self,
         *,
-        api_key: str,
+        api_keys: Sequence[str],  # used in this order
         base_url: str,
         timeout_seconds: float,
         transport: httpx.BaseTransport | None = None,  # tests answer in place of the network
+        clock: Callable[[], float] = time.monotonic,
     ) -> None:
-        self._http = httpx.Client(
-            base_url=base_url,
-            headers={"api-subscription-key": api_key},
-            timeout=timeout_seconds,
-            transport=transport,
-        )
+        if not api_keys:
+            raise ValueError("at least one Sarvam key is needed")
+        self._keys = tuple(api_keys)
+        self._clock = clock
+        self._until: dict[int, float] = {}  # keys set aside, and when each is tried again
+        self._lock = threading.Lock()
+        self._http = httpx.Client(base_url=base_url, timeout=timeout_seconds, transport=transport)
 
     def post(self, path: str, body: dict[str, Any]) -> dict[str, Any]:
+        failures: list[ProviderQuotaExhausted | ProviderCredentialRejected] = []
+        for number in self._order():
+            try:
+                data = self._call(self._keys[number], path, body)
+            except (ProviderQuotaExhausted, ProviderCredentialRejected) as exc:
+                failures.append(exc)
+                self._set_aside(number, exc)
+                continue
+            with self._lock:
+                self._until.pop(number, None)
+            return data
+        # Out of credits says more than refused: topping up any of those keys helps.
+        raise next((f for f in failures if isinstance(f, ProviderQuotaExhausted)), failures[0])
+
+    def _order(self) -> list[int]:
+        """The keys as listed, those set aside last: when no other is left they are tried again,
+        so that a top-up works at once."""
+        now = self._clock()
+        with self._lock:
+            aside = {n for n, until in self._until.items() if until > now}
+        return sorted(range(len(self._keys)), key=lambda n: (n in aside, n))
+
+    def _set_aside(self, number: int, exc: Exception) -> None:
+        now = self._clock()
+        with self._lock:
+            known = self._until.get(number, 0.0) > now
+            self._until[number] = now + _SET_ASIDE_SECONDS
+        if not known:
+            out = isinstance(exc, ProviderQuotaExhausted)
+            logger.warning(
+                "sarvam_key_set_aside",
+                extra={
+                    "ctx": {
+                        "key": f"{number + 1} of {len(self._keys)}",  # its place, never the key
+                        "why": "out of credits" if out else "refused",
+                    }
+                },
+            )
+
+    def _call(self, key: str, path: str, body: dict[str, Any]) -> dict[str, Any]:
         try:
-            response = self._http.post(path, json=body)
+            response = self._http.post(path, json=body, headers={"api-subscription-key": key})
         except httpx.HTTPError as exc:
             raise translate_provider_error(exc) from exc
         if response.status_code != 200:
