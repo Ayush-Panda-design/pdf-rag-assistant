@@ -712,9 +712,10 @@ Paragraphs ("changes"):
 6. Change only what the officer asks to remove, change, add or put back. Never touch another \
 paragraph. "Keep only X and Y" means remove the others of that kind. When a fact in a paragraph \
 is wrong and a field holds that fact, correct the field instead of the paragraph.
-7. "target" is the id (P3, L2). "Paragraph 5" means the one shown as "(paragraph 5)". To put back \
-a removed paragraph or its first wording, use "restore" with its X id. A section or topic the \
-officer names means every paragraph about it.
+7. "target" is the id (P3, L2). When what the officer means stands on an L line, change that \
+line and not the paragraph that lists it. "Paragraph 5" means the one shown as "(paragraph 5)". \
+To put back a removed paragraph or its first wording, use "restore" with its X id. A section or \
+topic the officer names means every paragraph about it.
 8. "text" is the whole new paragraph in the formal English of the document, saying what the \
 officer asked and nothing more. In "replace" keep every part they did not ask to change, word for \
 word. Do not write the paragraph's number. Never use a name, date, figure or claim that is not in \
@@ -782,7 +783,8 @@ Rules:
 names the law it is from. Use only these sources, never your own knowledge.
 2. Pick a rule only if it decides or limits this claim: who is entitled, how much, from when, on \
 what conditions, or which authority decides. Leave out forms, notes of court cases, and rules \
-about another benefit or another kind of employee or institution. Sharing words with the claim is \
+about another benefit or another kind of employee or institution: rules for primary school \
+teachers never govern a college lecturer. Sharing words with the claim is \
 not enough. At most 4 rules; an empty list is right when none governs the claim.
 3. Do not pick a law marked [Repealed] when another source covers the same matter.
 4. "states": one sentence in plain formal English that completes "the rule provides that ___", \
@@ -1024,6 +1026,7 @@ def render_draft_answered(
     changed: Sequence[str],
     *,
     chosen: bool,
+    unclear_rules: Sequence[str],
     rule_not_found: bool,
     to_do: int,
 ) -> str:
@@ -1035,7 +1038,12 @@ def render_draft_answered(
         said.append(f"I have put into the draft: {facts}.")
     if changed:
         said.append(f"I have {'; '.join(changed)}. Everything else is as it was.")
-    if rule_not_found:
+    if unclear_rules:
+        said.append(
+            f"I found a rule that may fit ({'; '.join(unclear_rules)}), but the scan is not "
+            "clear enough to write its numbers safely. Read that page and tell me what it says."
+        )
+    elif rule_not_found:
         said.append(RULE_NOT_FOUND)
     if chosen or changed:
         said.append("Please confirm this on the draft.")

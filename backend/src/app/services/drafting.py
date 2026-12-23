@@ -93,7 +93,8 @@ class DraftReply:
     draft: DraftView
     filled: list[FieldView]
     changed: list[str]  # in words, for the officer
-    rule_not_found: bool = False
+    unclear_rules: list[str]  # found, but the scan is not clear enough to write them
+    rule_not_found: bool
 
 
 class DraftingService:
@@ -201,7 +202,7 @@ class DraftingService:
     ) -> tuple[list[Rule], dict[str, Any] | None]:
         relief = extracted.get("relief_sought")
         claim = (relief and relief.value) or claim_in(pages)
-        rules, record = self._rulebook.rules_for(claim)
+        rules, record = self._rulebook.rules_for(claim, about=claim_in(pages))
         return self._with_usual(rules, claim, module), record
 
     def _with_usual(self, rules: Sequence[Rule], claim: str, module: Any) -> list[Rule]:
@@ -426,7 +427,7 @@ class DraftingService:
             message,
         )
         given = {n: s for n, s in given.items() if s.value != facts.value(n)}
-        changed, done = apply_changes(
+        changed, done, unclear = apply_changes(
             facts,
             shown,
             [Change(c.action, c.target, c.text, c.heading, c.source) for c in output.changes],
@@ -437,9 +438,10 @@ class DraftingService:
         )
         if not given and not done:
             self._session.commit()
-            if not output.rule_not_found:
+            if not (output.rule_not_found or unclear):
                 return None
-            return DraftReply(self._view(row, facts), [], [], rule_not_found=True)
+            view = self._view(row, facts)
+            return DraftReply(view, [], [], unclear, output.rule_not_found)
         facts = changed.with_fields(given)
         facts = _without_empty(facts)
         facts = facts.with_fields(module.derived_defaults(facts))
@@ -461,7 +463,8 @@ class DraftingService:
             view,
             [f for f in view.fields if f.name in given],
             done,
-            rule_not_found=output.rule_not_found,
+            unclear,
+            output.rule_not_found,
         )
 
     def export(self, *, owner_id: str, draft_id: uuid.UUID) -> tuple[str, bytes]:

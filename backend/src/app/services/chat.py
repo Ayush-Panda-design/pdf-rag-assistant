@@ -428,6 +428,7 @@ class ChatService:
             [(f.label, f.value or "") for f in reply.filled],
             reply.changed,
             chosen=any(f.status == "check" for f in reply.filled),
+            unclear_rules=reply.unclear_rules,
             rule_not_found=reply.rule_not_found,
             to_do=sum(i.severity == "blocking" for i in reply.draft.issues),
         )

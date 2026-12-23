@@ -86,12 +86,19 @@ def apply_changes(
     document: CourtDocument,
     order: str,
     passages: Sequence[Passage],
-) -> tuple[Facts, list[str]]:
+) -> tuple[Facts, list[str], list[str]]:
     """The facts with the changes made, and what was done in words for the officer. `order` is
-    the court paper's text, whose facts new wording may use."""
+    the court paper's text, whose facts new wording may use. Last, the rules (law and page) whose
+    wording was refused because it had a figure the page does not clearly show."""
     allowed = new_wording_check(
         f"{message}\n{order}", document.plain_text(), {p.id: p.text for p in passages}
     )
+    by_id = {p.id: p for p in passages}
+    unclear = [
+        f"{by_id[c.source].law}, page {by_id[c.source].page}"
+        for c in changes
+        if c.source in by_id and c.text and not allowed(c)
+    ]
     in_fields: dict[str, list[tuple[int, Change]]] = {}
     in_paragraphs: list[Change] = []
     for change in changes:
@@ -109,7 +116,7 @@ def apply_changes(
             updates[name] = FieldState("\n".join(lines) or None, "check")
             done += did
     if not done:
-        return facts, []
+        return facts, [], unclear
     used = {c.source for c in changes if c.source and allowed(c)}
     known = {(r.law, r.page) for r in facts.rules}
     # The officer compares a rule in new wording with its page, like the rules found at first.
@@ -127,4 +134,4 @@ def apply_changes(
         if p.id in used and (p.law, p.page) not in known
     ]
     changed = replace(facts, edits=edits, rules=[*facts.rules, *rules]).with_fields(updates)
-    return changed, done
+    return changed, done, unclear

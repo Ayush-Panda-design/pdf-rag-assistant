@@ -2,6 +2,7 @@
 All names, case numbers and laws are invented."""
 
 from collections.abc import Sequence
+from datetime import date
 from pathlib import Path
 from typing import Any
 
@@ -13,7 +14,10 @@ from sqlalchemy import Engine, text
 
 from app.core.errors import ProviderBusy
 from app.drafting import show_cause_rules, speaking_order
+from app.drafting.changes import apply_changes, show
+from app.drafting.edits import Change
 from app.drafting.evidence import PageText
+from app.drafting.fields import Facts
 from app.drafting.rules import Passage, Rule, RuleProposal, accept_rules
 from app.drafting.templates import TEMPLATES
 from app.llm.base import LLMMessage
@@ -225,6 +229,29 @@ def test_only_a_rule_that_is_really_in_the_passage_is_kept(
     assert [r.provision for r in accept_rules([proposal], [PASSAGE])] == (
         [] if kept is None else [kept]
     )
+
+
+def test_a_rule_with_a_figure_the_scan_does_not_show_is_named_not_written() -> None:
+    facts = Facts()
+    document = TEMPLATES["show_cause_wa_pending"].render(facts, today=date(2026, 1, 1))
+    shown = show(document, facts, TEMPLATES["show_cause_wa_pending"])
+
+    def add(text: str) -> tuple[Facts, list[str], list[str]]:
+        return apply_changes(
+            facts,
+            shown,
+            [Change("add", "P2", text, source="S1")],
+            message="add the pension rule",
+            document=document,
+            order="",
+            passages=[PASSAGE],
+        )
+
+    same, done, unclear = add("Rule 5(1) gives full pension after 33 years.")
+    assert (same, done, unclear) == (facts, [], [f"{PENSION}, page 7"])
+    changed, done, unclear = add("Rule 5(1) gives full pension after 30 years.")
+    assert done and not unclear
+    assert [(r.law, r.page, r.origin) for r in changed.rules] == [(PENSION, 7, "edit")]
 
 
 def test_a_repealed_law_says_so_in_the_sentence() -> None:

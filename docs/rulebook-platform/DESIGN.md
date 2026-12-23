@@ -2123,3 +2123,10 @@ Having the components above does not make the system ready. Before officers rely
 - Scaling vector search in Postgres: https://clickhouse.com/resources/engineering/scale-vector-search-postgres
 - Hybrid search patterns with Postgres: https://crunchydata.com/blog/hybrid-vector-search
 - OWASP Top 10 for LLM Applications 2025 (summary): https://www.hackerone.com/blog/owasp-top-10-llms-2025-how-genai-risks-are-evolving
+
+## PR 2f: the manual inside letters, and drafts changed in the chat
+
+- **Rules come from the manual only.** For a court paper, `services/rulebook.py` searches the built-in book with what the petition claims; the model picks governing rules (`rule-pick-v1`) and `drafting/rules.py` keeps one only if its quotation and figures are in the passage. The affidavit "against the Rules" lists those laws, the speaking order states them in its reasons. The department's standard wording is offered only in retirement claims and only if the manual holds the laws it names. Without a rule the field stays empty and blocks the download.
+- **Ordinary letters** about a court paper get up to four passages of the manual (`letter-v8`); letters from any other PDF never do.
+- **Follow-up questions.** A reply that prepares a court document lists up to five missing details. The officer answers in simple words (`draft-answer-v1`); a value is taken only if it stands in their message, and a choice (also the decision) must be confirmed on the draft.
+- **Changing the format.** Every body paragraph has a key (`document.Part`). Removing, rewording and adding are kept as `Edit`s beside the facts, so untouched paragraphs stay exactly as the format has them, numbering and the verification clause follow, and each change can be undone. New wording may use only figures from the message, the draft, the court paper or the cited passage. Changes block the download until confirmed. The court's quoted words are not changed in the chat.

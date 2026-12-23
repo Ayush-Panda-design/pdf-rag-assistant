@@ -76,9 +76,10 @@ class Rulebook:
         """Those of these laws that the books hold, each with the page it starts on."""
         return [self._laws[title] for title in titles if title in self._laws]
 
-    def rules_for(self, claim: str) -> tuple[list[Rule], dict[str, Any] | None]:
-        """The rules that govern a claim, and the record of the model call that picked them. A
-        failure gives no rules instead of losing the draft."""
+    def rules_for(self, claim: str, *, about: str) -> tuple[list[Rule], dict[str, Any] | None]:
+        """The rules that govern a claim, picked knowing what the paper says `about` the person
+        claiming (a lecturer is not under the school teachers' rules), and the record of the model
+        call that picked them. A failure gives no rules instead of losing the draft."""
         try:
             hits = self._search(claim, _PASSAGES)
             if not hits:
@@ -86,7 +87,7 @@ class Rulebook:
             passages = _passages(hits)
             messages = [
                 LLMMessage(role="system" if m.role == "system" else "user", content=m.content)
-                for m in build_rule_pick_messages(claim, _blocks(passages))
+                for m in build_rule_pick_messages(f"{claim}\n{about}", _blocks(passages))
             ]
             timer = StageTimer()
             with timer.stage("llm"):

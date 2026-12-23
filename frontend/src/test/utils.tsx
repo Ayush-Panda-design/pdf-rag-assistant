@@ -96,6 +96,7 @@ export const CITATION: Citation = {
   page_start: 1,
   page_end: 1,
   section: "Annual Leave",
+  book: null,
   excerpt: "Every full-time employee is entitled to twenty days of paid annual leave.",
 };
 
