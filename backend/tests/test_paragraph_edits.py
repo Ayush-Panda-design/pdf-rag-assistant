@@ -161,6 +161,57 @@ def test_a_change_the_ai_made_still_has_to_be_confirmed(
     assert "unconfirmed_edits" not in codes(done)
 
 
+def ask(client: TestClient, draft: dict, message: str):  # type: ignore[no-untyped-def, type-arg]
+    return client.post(
+        f"{API}/drafts/{draft['id']}/messages",
+        json={"revision": draft["revision"], "message": message},
+    )
+
+
+def test_a_change_is_asked_for_beside_the_open_draft(
+    client: TestClient,
+    draft: dict,  # type: ignore[type-arg]
+    model: Model,
+) -> None:
+    before = shown(draft)
+    used = client.get(f"{API}/auth/usage").json()["chat_per_day"]["used"]
+    model.changes = [change("add", "P1", "That, the claim was received late.")]
+    reply = ask(client, draft, "after paragraph 1 say the claim was received late")
+    assert reply.status_code == 200, reply.text
+    body = reply.json()
+    assert "claim was received late" in body["answer"]
+    assert "confirm this on the draft" in body["answer"]
+    after = body["draft"]
+    assert after["revision"] == draft["revision"] + 1
+    assert after == client.get(f"{API}/drafts/{draft['id']}").json()
+    assert (before[0][0] or 0) + 1 in [n for n, t in shown(after) if "received late" in t]
+    assert "unconfirmed_edits" in codes(after)
+    assert client.get(f"{API}/auth/usage").json()["chat_per_day"]["used"] == used + 1
+
+    # Asked of the page as it was before: "paragraph 5" may be another one by now.
+    calls = len(model.calls(DRAFT_ANSWER_SYSTEM_PROMPT))
+    late = ask(client, draft, "remove paragraph 5")
+    assert late.status_code == 409 and late.json()["error"]["code"] == "DRAFT_CHANGED"
+    assert len(model.calls(DRAFT_ANSWER_SYSTEM_PROMPT)) == calls
+
+    # Nothing to change, or only thanks: the draft stays as it is and the app says so.
+    model.changes = []
+    for message in ("what is the weather", "thank you"):
+        unclear = ask(client, after, message).json()
+        assert "could not tell what to change" in unclear["answer"]
+        assert unclear["draft"] == after
+
+
+def test_an_empty_message_or_someone_else_s_draft_is_refused(
+    client: TestClient,
+    draft: dict,  # type: ignore[type-arg]
+) -> None:
+    assert ask(client, draft, "  ").status_code == 422
+    assert ask(client, draft, "x" * 2001).status_code == 422
+    unknown = {**draft, "id": "00000000-0000-0000-0000-000000000000"}
+    assert ask(client, unknown, "remove paragraph 5").status_code == 404
+
+
 def test_a_missing_detail_cannot_be_frozen_into_a_paragraph(
     client: TestClient,
     draft: dict,  # type: ignore[type-arg]

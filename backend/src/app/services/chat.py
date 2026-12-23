@@ -18,6 +18,7 @@ from app.drafting.word import LETTER, to_docx
 from app.prompt import (
     DRAFT_ANSWER_PROMPT_VERSION,
     DRAFT_CHANGE_UNCLEAR,
+    DRAFT_REQUEST_UNCLEAR,
     FORMAT_PICK_PROMPT_VERSION,
     LETTER_NEEDS_INFO_INTRO,
     SUGGESTED_TOPIC_QUESTION,
@@ -43,8 +44,8 @@ from app.schemas.chat import (
     Kind,
     LetterSegmentView,
 )
-from app.schemas.drafts import DraftView
-from app.services.drafting import LEAVE_RULE, USE_RULE, DraftingService
+from app.schemas.drafts import DraftMessageReply, DraftView
+from app.services.drafting import LEAVE_RULE, USE_RULE, DraftingService, DraftReply
 from app.services.formats import (
     FormatChoice,
     FormatPicker,
@@ -97,6 +98,17 @@ def _id_in(payload: Mapping[str, Any] | None, what: str) -> uuid.UUID | None:
     """The id of the draft or the order saved with a message."""
     saved = (payload or {}).get(what)
     return uuid.UUID(saved["id"]) if saved else None
+
+
+def _what_was_done(reply: DraftReply) -> str:
+    return render_draft_answered(
+        [(f.label, f.value or "") for f in reply.filled],
+        reply.changed,
+        chosen=any(f.status == "check" for f in reply.filled),
+        unclear_rules=reply.unclear_rules,
+        rule_not_found=reply.rule_not_found,
+        to_do=sum(i.severity == "blocking" for i in reply.draft.issues),
+    )
 
 
 def _typed_in(message: MessageRow) -> str:
@@ -642,15 +654,23 @@ class ChatService:
             return None
         if reply is None:
             return None
-        text = render_draft_answered(
-            [(f.label, f.value or "") for f in reply.filled],
-            reply.changed,
-            chosen=any(f.status == "check" for f in reply.filled),
-            unclear_rules=reply.unclear_rules,
-            rule_not_found=reply.rule_not_found,
-            to_do=sum(i.severity == "blocking" for i in reply.draft.issues),
-        )
-        return self._draft_turn(reply.draft, text, DRAFT_ANSWER_PROMPT_VERSION)
+        return self._draft_turn(reply.draft, _what_was_done(reply), DRAFT_ANSWER_PROMPT_VERSION)
+
+    def message_draft(
+        self, *, owner_id: str, draft_id: uuid.UUID, revision: int, message: str
+    ) -> DraftMessageReply:
+        """A message typed beside the open draft: the same changes as in the chat, on the page the
+        officer is looking at. It is not part of a saved chat; what it changes is kept in the
+        draft, where each change can be undone."""
+        reply = None
+        if not match_shortcut(message, awaiting_reply=False):
+            reply = self._drafting.apply_message(
+                owner_id=owner_id, draft_id=draft_id, message=message, revision=revision
+            )
+        if reply is None:
+            draft = self._drafting.get(owner_id=owner_id, draft_id=draft_id)
+            return DraftMessageReply(answer=DRAFT_REQUEST_UNCLEAR, draft=draft)
+        return DraftMessageReply(answer=_what_was_done(reply), draft=reply.draft)
 
     def _draft_turn(self, draft: DraftView, text: str, prompt_version: str) -> Turn:
         """A court document, with the questions whose answers would complete it. Whether a rule

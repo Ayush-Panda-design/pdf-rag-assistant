@@ -2,7 +2,14 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { authKeys } from "./auth";
 import { download, patchJson, postJson, request } from "./client";
-import type { DraftSummary, DraftTemplate, DraftView, UpdateDraftRequest } from "./types";
+import type {
+  DraftMessageReply,
+  DraftMessageRequest,
+  DraftSummary,
+  DraftTemplate,
+  DraftView,
+  UpdateDraftRequest,
+} from "./types";
 
 export const draftKeys = {
   forDocument: (documentId: string) => ["documents", documentId, "drafts"] as const,
@@ -57,6 +64,20 @@ export function useUpdateDraft(id: string) {
   return useMutation({
     mutationFn: (body: UpdateDraftRequest) => patchJson<DraftView>(`/drafts/${id}`, body),
     onSuccess: store,
+  });
+}
+
+/** Changes the draft as the officer asks in their own words. Counts as one message of the day. */
+export function useAskDraft(id: string) {
+  const store = useStore();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (body: DraftMessageRequest) =>
+      postJson<DraftMessageReply>(`/drafts/${id}/messages`, body),
+    onSuccess: (reply) => store(reply.draft),
+    // It was changed elsewhere, or the answer was lost on the way: show the draft as it is now.
+    onError: () => void queryClient.invalidateQueries({ queryKey: draftKeys.one(id) }),
+    onSettled: () => void queryClient.invalidateQueries({ queryKey: authKeys.usage }),
   });
 }
 

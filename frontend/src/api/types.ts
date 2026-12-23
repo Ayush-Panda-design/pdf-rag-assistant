@@ -88,3 +88,5 @@ export type DraftTemplate = Api.TemplateView;
 export type PreviewBlock = Api.PreviewBlock;
 export type UpdateDraftRequest = Api.UpdateDraftRequest;
 export type ParagraphChange = Api.ParagraphChange;
+export type DraftMessageReply = Api.DraftMessageReply;
+export type DraftMessageRequest = Api.DraftMessageRequest;

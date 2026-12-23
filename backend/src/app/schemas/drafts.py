@@ -6,7 +6,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-from app.schemas.text import PlainText
+from app.schemas.text import Message, PlainText
 
 FieldStatus = Literal["found", "check", "entered", "profile", "default"]
 
@@ -160,6 +160,18 @@ class UpdateDraftRequest(BaseModel):
     rule_answers: dict[str, bool] = Field(default_factory=dict, max_length=20)
     # Also save the deponent's details for the next draft.
     save_profile: bool = False
+
+
+class DraftMessageRequest(BaseModel):
+    """What the officer asks for in the chat beside the open draft."""
+
+    revision: int = Field(ge=1)
+    message: Message
+
+
+class DraftMessageReply(BaseModel):
+    answer: str
+    draft: DraftView
 
 
 class ChangeFormatRequest(BaseModel):

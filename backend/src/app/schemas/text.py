@@ -3,7 +3,7 @@
 import re
 from typing import Annotated, Any
 
-from pydantic import BeforeValidator
+from pydantic import BeforeValidator, StringConstraints
 
 _CONTROL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f]")  # neither Postgres nor Word holds these
 
@@ -15,3 +15,5 @@ def plain(value: Any) -> Any:
 
 
 PlainText = Annotated[str, BeforeValidator(plain)]
+# What someone writes to the assistant in one go.
+Message = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2000)]

@@ -566,12 +566,15 @@ class DraftingService:
         return asked
 
     def apply_message(
-        self, *, owner_id: str, draft_id: uuid.UUID, message: str
+        self, *, owner_id: str, draft_id: uuid.UUID, message: str, revision: int | None = None
     ) -> DraftReply | None:
         """Take facts and changes from what the officer wrote in the chat; None when the message
         is about something else. The court's quoted words can be given this way while there are
-        none, but never changed."""
+        none, but never changed. `revision` is the draft the officer was looking at, when it is
+        open: "paragraph 5" may be another one in a newer draft."""
         row = self._drafts.get(owner_id=owner_id, draft_id=draft_id)
+        if revision is not None and revision != row.revision:
+            raise DraftChanged()
         module = _template(row.template)
         facts = Facts.from_json(row.facts)
         open_rules = {f"rule_{n}": r for n, r in enumerate(doubts(facts.rules), start=1)}
