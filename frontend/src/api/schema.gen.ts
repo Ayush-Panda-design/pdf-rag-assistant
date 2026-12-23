@@ -137,6 +137,8 @@ export interface ChatResponse {
   dropped_claims: number;
   questions: string[];
   letter: LetterSegmentView[] | null;
+  letter_revision: number;
+  letter_original: string | null;
   options: string[];
   rule_question: string | null;
   issues: string[];
@@ -243,6 +245,12 @@ export interface EditView {
   confirmed: boolean;
 }
 
+/** A paragraph the officer may change on the page. */
+export interface EditableView {
+  key: string;
+  text: string;
+}
+
 export interface FieldView {
   name: string;
   label: string;
@@ -289,6 +297,13 @@ export interface PageView {
   text: string;
 }
 
+/** A paragraph the officer reworded, removed or added on the page. */
+export interface ParagraphChange {
+  action: "replace" | "remove" | "add";
+  key: string;
+  text?: string;
+}
+
 /** One block of the rendered document, drawn by the preview as the Word file lays it out. */
 export interface PreviewBlock {
   type: "paragraph" | "table" | "page_break";
@@ -298,6 +313,7 @@ export interface PreviewBlock {
   indent_first: boolean;
   runs: PreviewRun[];
   rows: string[][];
+  edit: EditableView | null;
 }
 
 export interface PreviewRun {
@@ -377,9 +393,15 @@ export interface UpdateDraftRequest {
   fields?: Record<string, string | null>;
   confirm?: string[];
   directions?: string[] | null;
+  paragraphs?: ParagraphChange[];
   undo_edits?: string[];
   rule_answers?: Record<string, boolean>;
   save_profile?: boolean;
+}
+
+export interface UpdateLetterRequest {
+  revision: number;
+  text: string;
 }
 
 export interface UploadResponse {

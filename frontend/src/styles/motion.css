@@ -132,6 +132,8 @@
   .chat-popover,
   .user-popover,
   .rule-question,
+  .letter-editor,
+  .paragraph-editor,
   .composer .attached-order,
   .messages-swapped {
     animation: rise 0.22s ease-out backwards;
@@ -172,6 +174,16 @@
 
   .turn-new :is(.bubble-label, .copy-row, .legend, .letter-issues, .interpreted) {
     animation: rise 0.4s ease-out 0.35s backwards;
+  }
+
+  /* Back from the editor, the letter is not a new message any more. */
+  .turn-new .letter-reopened .letter-body {
+    mask: none;
+    animation: fade 0.25s ease-out backwards;
+  }
+
+  .turn-new .letter-reopened :is(.letter-body .seg, .legend, .copy-row) {
+    animation: none;
   }
 
   .turn-new :is(.source, .options li, .questions li) {

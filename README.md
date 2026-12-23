@@ -58,6 +58,8 @@ refuses what it cannot support.
   it, each with its page. The rules come from the manual.
 - **Asks instead of guessing.** It asks for missing details, for the right format when that is
   unclear, and whether a doubtful rule applies, with the manual page to read first.
+- **Editing on the screen.** A letter is corrected as a whole, a court document paragraph by
+  paragraph. It needs no AI call and does not count towards the day's messages.
 - **Changes by chat.** "Make it shorter", "leave out the first rule", "change the officer's name".
 - **Word download** of letters and court documents.
 - **Saved chats**, private to each account, with several chats per document.
@@ -75,6 +77,8 @@ refuses what it cannot support.
 5. Answer what the app asks, in one message or several.
 6. Open the draft, check the points marked **Check this** against the page shown, and download the
    Word file. It can be downloaded once nothing is missing or unconfirmed.
+7. To correct the wording yourself, choose **Edit letter** under a letter, or the pencil beside a
+   paragraph of a court document. The Word file has your changes.
 
 A draft is a starting point. The officer decides the outcome, and should read the cited page before
 signing.
@@ -492,7 +496,11 @@ attached. A book of many laws needs the outline.
 - Each fact on the draft shows where it came from: a page of the order, the officer, saved details,
   or the usual wording.
 - An officer's own details can be saved for the next draft.
-- Changes to the standard wording are kept separately and can each be undone.
+- The pencil beside a paragraph on the page changes, removes or adds one; the numbering follows.
+  What the officer types counts as confirmed. What the AI changed for them in the chat does not,
+  until they tick it.
+- Changes to the standard wording are kept separately and can each be undone. The reasons and the
+  decision of a speaking order are kept in their own fields, and are changed there.
 - The draft can be moved to another format without reading the order again.
 
 To add a format, write a module with the same names as the existing ones and list it in
@@ -511,6 +519,11 @@ A letter is made of parts, each marked with where it came from:
 A letter that fails goes back to the model once with the reason. If it fails again, the app says so
 and does not show it as finished. Problems worth knowing before sending, such as a request over the
 allowed limit, are listed above the letter.
+
+When the officer edits a letter, a statement from the document keeps its page only while its wording
+is untouched. Once it is changed it is marked as the officer's own words, because the page no longer
+shows it. The first version is kept and can be brought back. The saved chat, the Word file and later
+requests in the chat use the edited text.
 
 ## Accounts, limits and administrators
 
@@ -563,6 +576,7 @@ every request and lets you try it.
 | `POST /chat` | Send a message |
 | `GET /chat/conversations?document_id=` | Saved chats about a document |
 | `GET /chat/history?document_id=` | One saved chat; the latest unless `conversation_id` is given |
+| `PATCH /chat/messages/{id}/letter` | Save changes typed into a letter |
 | `GET /chat/messages/{id}/letter.docx` | Download a letter |
 | `GET /drafts/templates` | The court document formats |
 | `POST /drafts` | Start a draft |
@@ -606,7 +620,7 @@ The `kind` of the reply says what it is:
 | `insufficient_context` | The document does not say |
 | `clarification` | A question back, with `options` |
 | `letter_needs_info` | Details to give, in `questions` |
-| `letter_ready` | The letter, its marked parts in `letter`, and `issues` to read first |
+| `letter_ready` | The letter, its marked parts in `letter`, and `issues` to read first. `letter_original` is its first text, once it was edited |
 | `letter_rejected` | The letter failed the checks twice |
 | `draft_ready` | A court document was prepared; `draft` says which |
 | `chat` | A greeting, help, or something not about the document |
@@ -641,7 +655,7 @@ npm run typecheck
 npm run build
 ```
 
-- The backend has close to 1,000 tests. They use a real Postgres and a fake AI, so they cost nothing
+- The backend has more than 1,000 tests. They use a real Postgres and a fake AI, so they cost nothing
   and contact nobody. Without the database, the tests that need it are skipped.
 - The Google Cloud Storage tests need an emulator (`TEST_GCS_ENDPOINT`) and are skipped without it.
   GitHub Actions always runs them.

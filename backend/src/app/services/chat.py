@@ -11,7 +11,7 @@ from typing import Any
 from sqlalchemy.orm import Session
 
 from app.core.dates import todays_date_line
-from app.core.errors import NotFoundError, ValidationFailed
+from app.core.errors import LetterChanged, NotFoundError, ValidationFailed
 from app.drafting.letter import letter_document, letter_file_name
 from app.drafting.questions import MAX_QUESTIONS
 from app.drafting.word import LETTER, to_docx
@@ -29,7 +29,7 @@ from app.prompt import (
 )
 from app.rag.ports import Embedder, RetrievedChunk
 from app.repositories.chunks import ChunkRepository
-from app.repositories.conversations import ConversationRepository
+from app.repositories.conversations import ConversationRepository, MessageRow
 from app.repositories.documents import DocumentRepository, DocumentRow
 from app.repositories.generations import GenerationRepository
 from app.schemas.chat import (
@@ -41,6 +41,7 @@ from app.schemas.chat import (
     CitationView,
     DraftLink,
     Kind,
+    LetterSegmentView,
 )
 from app.schemas.drafts import DraftView
 from app.services.drafting import LEAVE_RULE, USE_RULE, DraftingService
@@ -53,6 +54,7 @@ from app.services.formats import (
     names_a_format,
 )
 from app.services.intent import IntentClassifier, IntentResult
+from app.services.letter_edits import mark_changes, own_words
 from app.services.letters import LetterResponder
 from app.services.qa import QAResponder
 from app.services.rulebook import Rulebook, claim_in
@@ -95,6 +97,15 @@ def _id_in(payload: Mapping[str, Any] | None, what: str) -> uuid.UUID | None:
     """The id of the draft or the order saved with a message."""
     saved = (payload or {}).get(what)
     return uuid.UUID(saved["id"]) if saved else None
+
+
+def _typed_in(message: MessageRow) -> str:
+    """The officer's own words in a letter they changed on the screen; empty for any other."""
+    saved = message.payload or {}
+    if "drafted" not in saved:
+        return ""
+    letter = [LetterSegmentView(**s) for s in saved.get("letter") or []]
+    return own_words(letter) if letter else message.content
 
 
 class ChatService:
@@ -172,35 +183,81 @@ class ChatService:
                     )
                 )
                 continue
-            saved = message.payload or {}
-            kind: Kind = message.kind or "answer"  # type: ignore[assignment]
-            questions = saved.get("questions")
-            if questions is None and kind == "letter_needs_info":  # saved before payloads existed
-                lines = message.content.removeprefix(LETTER_NEEDS_INFO_INTRO).splitlines()
-                questions = [line.removeprefix("- ") for line in lines if line.startswith("- ")]
             items.append(
                 ChatHistoryItem(
-                    role="assistant",
-                    text=message.content,
-                    response=ChatResponse(
-                        kind=kind,
-                        answer=message.content,
-                        citations=[CitationView(**c) for c in message.citations or []],
-                        claims=saved.get("claims") or [],
-                        dropped_claims=saved.get("dropped_claims", 0),
-                        questions=questions or [],
-                        letter=saved.get("letter"),
-                        options=saved.get("options", []),
-                        rule_question=saved.get("rule_question"),
-                        issues=saved.get("issues", []),
-                        interpreted_as=saved.get("interpreted_as"),
-                        draft=saved.get("draft"),
-                        conversation_id=conversation.id,
-                        message_id=message.id,
-                    ),
+                    role="assistant", text=message.content, response=self._shown(message)
                 )
             )
         return ChatHistory(conversation_id=conversation.id, items=items)
+
+    @staticmethod
+    def _shown(message: MessageRow) -> ChatResponse:
+        """A saved reply as the page shows it."""
+        saved = message.payload or {}
+        kind: Kind = message.kind or "answer"  # type: ignore[assignment]
+        questions = saved.get("questions")
+        if questions is None and kind == "letter_needs_info":  # saved before payloads existed
+            lines = message.content.removeprefix(LETTER_NEEDS_INFO_INTRO).splitlines()
+            questions = [line.removeprefix("- ") for line in lines if line.startswith("- ")]
+        return ChatResponse(
+            kind=kind,
+            answer=message.content,
+            citations=[CitationView(**c) for c in message.citations or []],
+            claims=saved.get("claims") or [],
+            dropped_claims=saved.get("dropped_claims", 0),
+            questions=questions or [],
+            letter=saved.get("letter"),
+            letter_revision=saved.get("letter_revision", 0),
+            letter_original=saved["drafted"]["text"] if "drafted" in saved else None,
+            options=saved.get("options", []),
+            rule_question=saved.get("rule_question"),
+            issues=saved.get("issues", []),
+            interpreted_as=saved.get("interpreted_as"),
+            draft=saved.get("draft"),
+            conversation_id=message.conversation_id,
+            message_id=message.id,
+        )
+
+    def edit_letter(
+        self, *, owner_id: str, message_id: uuid.UUID, revision: int, text: str
+    ) -> ChatResponse:
+        """Save the officer's own changes to a finished letter. The Word file, the saved chat and
+        later requests such as "make it shorter" all use the new text. No model is asked.
+
+        The letter as first written is kept, and the changes are always compared with that, so
+        typing the old words back also brings back the page they came from."""
+        message = self._conversations.reply(
+            owner_id=owner_id, message_id=message_id, kind="letter_ready", lock=True
+        )
+        if text == message.content.strip():  # nothing new, or the same save sent twice
+            return self._shown(message)
+        saved = dict(message.payload or {})
+        if revision != saved.get("letter_revision", 0):
+            raise LetterChanged()
+        drafted = saved.pop("drafted", None) or {
+            "text": message.content,
+            "letter": saved.get("letter"),
+            "citations": message.citations or [],
+        }
+        letter, citations = drafted["letter"], drafted["citations"]
+        if text == drafted["text"].strip():
+            text = drafted["text"]
+        else:
+            saved["drafted"] = drafted
+            if letter:  # letters from before their parts were kept have no marks to update
+                marked = mark_changes(text, [LetterSegmentView(**s) for s in letter])
+                letter = [s.model_dump(mode="json") for s in marked]
+                cited = {c.source_id for s in marked for c in s.citations}
+                citations = [c for c in citations if c["source_id"] in cited]
+        self._conversations.rewrite(
+            message,
+            content=text,
+            citations=citations,
+            payload={**saved, "letter": letter, "letter_revision": revision + 1},
+        )
+        self._session.commit()
+        logger.info("letter_edited", extra={"ctx": {"message_id": str(message_id)}})
+        return self._shown(message)
 
     def export_letter(self, *, owner_id: str, message_id: uuid.UUID) -> tuple[str, bytes]:
         """A finished letter as a Word file (name, content), with exactly the saved wording."""
@@ -239,6 +296,7 @@ class ChatService:
                     content=m.content,
                     draft_id=_id_in(m.payload, "draft"),
                     order_id=_id_in(m.payload, "order"),
+                    typed=_typed_in(m),
                 )
                 for m in self._conversations.list_messages(conversation_id=conversation.id)
             ]

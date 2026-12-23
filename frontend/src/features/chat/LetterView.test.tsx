@@ -1,9 +1,17 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { chatResponse, CITATION } from "../../test/utils";
+import type { ChatResponse } from "../../api/types";
+import { apiError, chatResponse, CITATION, installFakeApi } from "../../test/utils";
 import { LetterView, separator } from "./LetterView";
+
+/** The letter as the chat shows it: what was saved takes the place of what was there. */
+function Shown({ first }: { first: ChatResponse }) {
+  const [response, setResponse] = useState(first);
+  return <LetterView response={response} onSaved={setResponse} />;
+}
 
 const LETTER = chatResponse({
   kind: "letter_ready",
@@ -104,6 +112,81 @@ describe("LetterView", () => {
       await userEvent.setup().click(screen.getByRole("button", { name: "Download Word file" }));
       expect(await screen.findByRole("alert")).toHaveTextContent("Couldn't connect");
       expect(screen.getByRole("button", { name: "Download Word file" })).toBeEnabled();
+    });
+  });
+
+  describe("editing", () => {
+    afterEach(() => vi.unstubAllGlobals());
+
+    const CHANGED = chatResponse({
+      ...LETTER,
+      answer: "Dear Madam,",
+      letter: [{ tag: "USER", text: "Dear Madam,", citations: [] }],
+      citations: [],
+      letter_revision: 1,
+      letter_original: LETTER.answer,
+    });
+
+    it("saves the officer's own wording and shows it as theirs", async () => {
+      const user = userEvent.setup();
+      const calls = installFakeApi(() => ({ json: CHANGED }));
+      render(<Shown first={LETTER} />);
+      await user.click(screen.getByRole("button", { name: "Edit letter" }));
+      const box = screen.getByLabelText("Edit the letter");
+      expect(box).toHaveValue(LETTER.answer);
+      expect(box).toHaveFocus();
+      // The old wording can't be downloaded or copied by mistake meanwhile.
+      expect(screen.queryByRole("button", { name: "Download Word file" })).not.toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Save changes" })).toBeDisabled();
+      await user.clear(box);
+      expect(screen.getByRole("button", { name: "Save changes" })).toBeDisabled();
+      await user.type(box, "Dear Madam,");
+      await user.click(screen.getByRole("button", { name: "Save changes" }));
+
+      expect(await screen.findByText("Your changes are saved.")).toBeInTheDocument();
+      expect(calls).toEqual([
+        {
+          method: "PATCH",
+          path: `/chat/messages/${LETTER.message_id}/letter`,
+          body: { revision: 0, text: "Dear Madam," },
+        },
+      ]);
+      expect(screen.getByText("Dear Madam,")).toHaveClass("seg-user");
+      expect(screen.getByText("Your details and changes")).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Edit letter" })).toHaveFocus();
+    });
+
+    it("leaves the letter as it was on Cancel", async () => {
+      const user = userEvent.setup();
+      const calls = installFakeApi(() => ({ json: CHANGED }));
+      render(<Shown first={LETTER} />);
+      await user.click(screen.getByRole("button", { name: "Edit letter" }));
+      await user.type(screen.getByLabelText("Edit the letter"), "Extra");
+      await user.click(screen.getByRole("button", { name: "Cancel" }));
+      expect(screen.getByTestId("letter-body")).toHaveTextContent("Leave needs two weeks notice.");
+      expect(calls).toEqual([]);
+    });
+
+    it("can bring back the first version", async () => {
+      const user = userEvent.setup();
+      render(<Shown first={CHANGED} />);
+      await user.click(screen.getByRole("button", { name: "Edit letter" }));
+      await user.click(screen.getByRole("button", { name: "Bring back the first version" }));
+      expect(screen.getByLabelText("Edit the letter")).toHaveValue(LETTER.answer);
+      expect(screen.getByRole("button", { name: "Save changes" })).toBeEnabled();
+      expect(screen.queryByRole("button", { name: /first version/ })).not.toBeInTheDocument();
+    });
+
+    it("keeps what was typed when it could not be saved", async () => {
+      const user = userEvent.setup();
+      installFakeApi(() => apiError(409, "LETTER_CHANGED", "This letter was changed in another window."));
+      render(<Shown first={LETTER} />);
+      await user.click(screen.getByRole("button", { name: "Edit letter" }));
+      await user.type(screen.getByLabelText("Edit the letter"), " P.S.");
+      await user.click(screen.getByRole("button", { name: "Save changes" }));
+      expect(await screen.findByRole("alert")).toHaveTextContent("changed in another window");
+      expect(screen.getByLabelText("Edit the letter")).toHaveValue(`${LETTER.answer} P.S.`);
+      expect(screen.getByRole("button", { name: "Save changes" })).toBeEnabled();
     });
   });
 

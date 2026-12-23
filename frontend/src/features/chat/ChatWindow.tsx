@@ -3,7 +3,7 @@ import type { RefObject } from "react";
 
 import { useOpenChat, useSendMessage } from "../../api/chat";
 import { useTopics } from "../../api/documents";
-import type { AttachedOrder, DocumentView } from "../../api/types";
+import type { AttachedOrder, ChatResponse, DocumentView } from "../../api/types";
 import { Icon } from "../../components/Icon";
 import { EmptyChatArt } from "../../components/Illustrations";
 import { config } from "../../config";
@@ -101,6 +101,15 @@ export function ChatWindow({ document, session, update, draft, setDraft, inputRe
     const failed = session.items.find((item) => item.id === itemId);
     update(documentId, (s) => ({ ...s, items: s.items.filter((item) => item.id !== itemId) }));
     void submit(message, false, failed?.role === "error" ? failed.retryOrder : null);
+  }
+
+  function onLetterSaved(itemId: string, response: ChatResponse) {
+    update(documentId, (s) => ({
+      ...s,
+      items: s.items.map((item) =>
+        item.id === itemId && item.role === "assistant" ? { ...item, response } : item,
+      ),
+    }));
   }
 
   function show(next: ChatSession) {
@@ -211,6 +220,7 @@ export function ChatWindow({ document, session, update, draft, setDraft, inputRe
             onRetry={onRetry}
             onChoose={onChoose}
             onOpenDraft={onDraft}
+            onLetterSaved={onLetterSaved}
             canRetry={!send.isPending}
             isNew={!earlier.has(item.id)}
             isLatest={index === session.items.length - 1}

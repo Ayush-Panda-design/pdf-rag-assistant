@@ -8,10 +8,11 @@ import {
   useRereadDraft,
   useUpdateDraft,
 } from "../../api/drafts";
-import type { DraftField, DraftIssue, DraftView } from "../../api/types";
+import type { DraftField, DraftIssue, DraftView, ParagraphChange } from "../../api/types";
 import { LoadingLines } from "../../components/Loading";
 import { describeError } from "../../lib/errors";
 import { DraftPreview } from "./DraftPreview";
+import type { Writing } from "./ParagraphEditor";
 import { OpenPageButton } from "../documents/PageViewer";
 
 const STATUS_TEXT: Record<string, string> = {
@@ -186,7 +187,8 @@ function Rules({
 
 const EDIT_LABEL = { remove: "Removed", replace: "Changed", add: "Added" } as const;
 
-/** What the officer changed in the format, in the chat: each can be undone, all are confirmed. */
+/** What the officer changed in the format: each can be undone, and what the AI changed for them in
+ * the chat is confirmed. */
 function Edits({
   edits,
   busy,
@@ -203,8 +205,8 @@ function Edits({
   if (edits.length === 0) {
     return (
       <p className="hint">
-        To remove, change or add a paragraph, ask for it in the chat, for example &ldquo;remove
-        paragraph 5&rdquo;.
+        To change, remove or add a paragraph, use the pencil beside it on the page. You can also ask
+        in the chat, for example &ldquo;remove paragraph 5&rdquo;.
       </p>
     );
   }
@@ -311,6 +313,8 @@ function Directions({
 export function DraftEditor({ id, onBack }: { id: string; onBack: () => void }) {
   const query = useDraft(id);
   const update = useUpdateDraft(id);
+  // Apart from `update`, so that a paragraph shows its own progress and its own error.
+  const rewrite = useUpdateDraft(id);
   const reread = useRereadDraft(id);
   const templates = useDraftTemplates().data ?? [];
   const changeFormat = useChangeFormat(id);
@@ -318,6 +322,7 @@ export function DraftEditor({ id, onBack }: { id: string; onBack: () => void }) 
   const [confirm, setConfirm] = useState<Set<string>>(new Set());
   const [directions, setDirections] = useState<string[] | null>(null);
   const [saveProfile, setSaveProfile] = useState(true);
+  const [writing, setWriting] = useState<Writing | null>(null);
   const [reviewed, setReviewed] = useState(false);
   const [downloadError, setDownloadError] = useState<string | null>(null);
   const [downloading, setDownloading] = useState(false);
@@ -360,6 +365,19 @@ export function DraftEditor({ id, onBack }: { id: string; onBack: () => void }) 
       directions: directions?.filter((t) => t.trim()) ?? undefined,
       save_profile: saveProfile && Object.keys(edits).some((n) => draft.fields.find((f) => f.name === n)?.profile),
     });
+  }
+
+  function saveParagraph(change: ParagraphChange) {
+    if (!draft) return;
+    rewrite.mutate(
+      { revision: draft.revision, paragraphs: [change] },
+      {
+        onSuccess: () => {
+          setWriting(null);
+          setReviewed(false);
+        },
+      },
+    );
   }
 
   async function download() {
@@ -506,7 +524,18 @@ export function DraftEditor({ id, onBack }: { id: string; onBack: () => void }) 
         </form>
 
         <div className="draft-side">
-          <DraftPreview blocks={draft.preview} />
+          <DraftPreview
+            blocks={draft.preview}
+            writing={writing}
+            setWriting={(next) => {
+              rewrite.reset();
+              setWriting(next);
+            }}
+            onSave={saveParagraph}
+            saving={rewrite.isPending}
+            blocked={dirty || update.isPending}
+            error={rewrite.error ? describeError(rewrite.error).message : null}
+          />
           <div className="draft-download">
             <label className="draft-confirm">
               <input type="checkbox" checked={reviewed} onChange={(e) => setReviewed(e.target.checked)} />
@@ -515,13 +544,13 @@ export function DraftEditor({ id, onBack }: { id: string; onBack: () => void }) 
             <button
               type="button"
               className="button button-primary pill"
-              disabled={!draft.can_export || dirty || !reviewed || downloading}
+              disabled={!draft.can_export || dirty || writing !== null || !reviewed || downloading}
               onClick={() => void download()}
             >
               {downloading ? "Preparing…" : "Download Word file"}
             </button>
-            {dirty && <p className="hint">Save your changes first.</p>}
-            {!draft.can_export && !dirty && <p className="hint">Fix the points marked above first.</p>}
+            {(dirty || writing !== null) && <p className="hint">Save your changes first.</p>}
+            {!draft.can_export && !dirty && writing === null && <p className="hint">Fix the points marked above first.</p>}
             {downloadError && (
               <p role="alert" className="draft-error">
                 {downloadError}

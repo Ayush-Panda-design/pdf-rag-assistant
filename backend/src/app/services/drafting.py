@@ -23,9 +23,17 @@ from app.core.errors import (
     DocumentNotReady,
     DraftChanged,
     DraftHasIssues,
+    ParagraphRefused,
     ValidationFailed,
 )
-from app.drafting.changes import apply_changes, show, without_repeats
+from app.drafting.changes import (
+    TypedChange,
+    apply_changes,
+    apply_typed,
+    editable,
+    show,
+    without_repeats,
+)
 from app.drafting.checks import Issue, blocking, check_edits, check_rules
 from app.drafting.edits import Change, undo
 from app.drafting.evidence import PageText, find_quote, tidy
@@ -75,9 +83,11 @@ from app.schemas.drafts import (
     DirectionView,
     DraftSummary,
     DraftView,
+    EditableView,
     EditView,
     FieldView,
     IssueView,
+    ParagraphChange,
     PreviewBlock,
     ProfileView,
     RuleView,
@@ -420,6 +430,7 @@ class DraftingService:
         directions: list[str] | None,
         save_profile: bool,
         undo_edits: Sequence[str] = (),
+        paragraphs: Sequence[ParagraphChange] = (),
         rule_answers: Mapping[str, bool] | None = None,
     ) -> DraftView:
         row = self._drafts.get(owner_id=owner_id, draft_id=draft_id)
@@ -449,6 +460,12 @@ class DraftingService:
         if "edits" in confirm:
             edits = [replace(e, status="entered") for e in edits]
         facts = replace(facts, edits=edits)
+        if paragraphs:
+            typed = [TypedChange(p.action, p.key, p.text) for p in paragraphs]
+            try:
+                facts = apply_typed(facts, module.render(facts, today=self._today()), typed, module)
+            except ValueError as error:
+                raise ParagraphRefused(str(error)) from None
         facts = _without_empty(facts)
 
         if directions is not None:
@@ -734,6 +751,8 @@ class DraftingService:
     def _view(self, row: DraftRow, facts: Facts) -> DraftView:
         module = _template(row.template)
         issues = self._issues(row.owner_id, facts, module)
+        document = module.render(facts, today=self._today())
+        wording = {p.key: p.text for p in document.parts if editable(p, facts)}
         return DraftView(
             id=row.id,
             document_id=row.document_id,
@@ -783,8 +802,12 @@ class DraftingService:
             ],
             can_export=not blocking(issues),
             preview=[
-                PreviewBlock.model_validate(b)
-                for b in module.render(facts, today=self._today()).to_json()
+                PreviewBlock(
+                    **block,
+                    edit=EditableView(key=key, text=wording[key]) if key in wording else None,
+                )
+                for block in document.to_json()
+                for key in [block.pop("key", None)]
             ],
             pages_read=facts.pages_read,
             pages_total=facts.pages_total,

@@ -2,9 +2,17 @@ import uuid
 from datetime import datetime
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, Field, StringConstraints
+from pydantic import BaseModel, BeforeValidator, Field, StringConstraints
+
+from app.schemas.text import plain
 
 Message = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2000)]
+
+LetterText = Annotated[
+    str,
+    StringConstraints(strip_whitespace=True, min_length=1, max_length=20_000),
+    BeforeValidator(plain),
+]
 
 Kind = Literal[
     "answer",
@@ -27,6 +35,11 @@ class ChatRequest(BaseModel):
     order_id: uuid.UUID | None = None
     # The browser's IANA time zone, e.g. "Asia/Kolkata", so "today" is the user's today.
     timezone: str | None = Field(default=None, max_length=64)
+
+
+class UpdateLetterRequest(BaseModel):
+    revision: int = Field(ge=0)  # the `letter_revision` the officer started from
+    text: LetterText
 
 
 class CitationView(BaseModel):
@@ -75,6 +88,8 @@ class ChatResponse(BaseModel):
     dropped_claims: int = 0  # answer: sentences left out because they cited nothing supplied
     questions: list[str] = Field(default_factory=list)  # letter_needs_info
     letter: list[LetterSegmentView] | None = None  # letter_ready
+    letter_revision: int = 0  # letter_ready: how often the officer has saved changes to it
+    letter_original: str | None = None  # letter_ready: as first written, once it was changed
     # clarification, chat: the choices offered. draft_ready: the answers to `rule_question`.
     options: list[str] = Field(default_factory=list)
     # draft_ready: a rule of the manual that may not fit the case, with its page in `citations`.
@@ -95,7 +110,7 @@ class ChatHistoryItem(BaseModel):
     role: Literal["user", "assistant"]
     text: str  # what the person typed (user messages)
     order: AttachedOrder | None = None  # the court order sent with it (user messages)
-    response: ChatResponse | None = None  # the reply, exactly as it was first shown (assistant)
+    response: ChatResponse | None = None  # the reply; a letter as last saved (assistant)
 
 
 class ChatListItem(BaseModel):

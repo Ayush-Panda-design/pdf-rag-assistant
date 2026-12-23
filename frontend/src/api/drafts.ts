@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { authKeys } from "./auth";
-import { download, postJson, request } from "./client";
+import { download, patchJson, postJson, request } from "./client";
 import type { DraftSummary, DraftTemplate, DraftView, UpdateDraftRequest } from "./types";
 
 export const draftKeys = {
@@ -55,12 +55,7 @@ export function useChangeFormat(id: string) {
 export function useUpdateDraft(id: string) {
   const store = useStore();
   return useMutation({
-    mutationFn: (body: UpdateDraftRequest) =>
-      request<DraftView>(`/drafts/${id}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body),
-      }),
+    mutationFn: (body: UpdateDraftRequest) => patchJson<DraftView>(`/drafts/${id}`, body),
     onSuccess: store,
   });
 }

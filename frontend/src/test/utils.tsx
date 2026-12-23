@@ -114,6 +114,8 @@ export function chatResponse(overrides: Partial<ChatResponse> = {}): ChatRespons
     dropped_claims: 0,
     questions: [],
     letter: null,
+    letter_revision: 0,
+    letter_original: null,
     options: [],
     rule_question: null,
     issues: [],

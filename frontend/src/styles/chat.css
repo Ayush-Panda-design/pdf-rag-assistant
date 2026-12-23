@@ -544,6 +544,68 @@
   border-bottom: 1px dotted var(--border);
 }
 
+/* Correcting a letter, or a paragraph of a court document, by hand */
+
+.letter-editor,
+.paragraph-editor {
+  display: grid;
+  gap: 10px;
+  font-family: Inter, system-ui, sans-serif;
+  font-size: 0.92rem;
+}
+
+.letter-editor label,
+.paragraph-editor label {
+  font-weight: 600;
+}
+
+.letter-editor textarea,
+.paragraph-editor textarea {
+  width: 100%;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--text);
+  resize: vertical;
+}
+
+.letter-editor textarea {
+  min-height: 320px;
+  max-height: 75vh;
+  padding: 24px;
+  field-sizing: content;
+  font: inherit;
+  font-size: 1rem;
+  line-height: 1.7;
+}
+
+.paragraph-editor {
+  margin: 0 -14% 14px;
+}
+
+.paragraph-editor textarea {
+  min-height: 100px;
+  max-height: 50vh;
+  padding: 10px 12px;
+  field-sizing: content;
+  font: 15px/1.5 "Times New Roman", Times, serif;
+}
+
+:is(.letter-editor, .paragraph-editor) .hint {
+  margin: 0;
+}
+
+.editor-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.editor-error {
+  margin: 0;
+  color: var(--error-text);
+}
+
 /* Message box */
 
 .composer {

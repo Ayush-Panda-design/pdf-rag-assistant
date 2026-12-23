@@ -762,6 +762,11 @@ def build_letter_messages(
     ]
 
 
+def render_hand_changes(typed: str) -> str:
+    """Said for the officer after a letter they changed on the screen."""
+    return f"I corrected that letter by hand. These parts of it are in my own words:\n{typed}"
+
+
 def render_questions(questions: Sequence[str]) -> str:
     return LETTER_NEEDS_INFO_INTRO + "\n" + "\n".join(f"- {q}" for q in questions)
 

@@ -6,6 +6,8 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
+from app.schemas.text import PlainText
+
 FieldStatus = Literal["found", "check", "entered", "profile", "default"]
 
 
@@ -79,6 +81,13 @@ class PreviewRun(BaseModel):
     italic: bool
 
 
+class EditableView(BaseModel):
+    """A paragraph the officer may change on the page."""
+
+    key: str
+    text: str  # its own wording, without the number the document gives it
+
+
 class PreviewBlock(BaseModel):
     """One block of the rendered document, drawn by the preview as the Word file lays it out."""
 
@@ -89,6 +98,7 @@ class PreviewBlock(BaseModel):
     indent_first: bool
     runs: list[PreviewRun]
     rows: list[list[str]]
+    edit: EditableView | None = None
 
 
 class DraftView(BaseModel):
@@ -125,6 +135,14 @@ class CreateDraftRequest(BaseModel):
     template: str = "show_cause_wa_pending"
 
 
+class ParagraphChange(BaseModel):
+    """A paragraph the officer reworded, removed or added on the page."""
+
+    action: Literal["replace", "remove", "add"]
+    key: str = Field(max_length=100)  # the paragraph; for add, the one the new paragraph follows
+    text: PlainText = Field(default="", max_length=3000)
+
+
 class UpdateDraftRequest(BaseModel):
     revision: int = Field(ge=1)
     # Field name -> new value (null or "" empties it). Every value given counts as the
@@ -134,6 +152,8 @@ class UpdateDraftRequest(BaseModel):
     confirm: list[str] = Field(default_factory=list, max_length=100)
     # The quoted paragraphs of the order, replacing the current ones, when given.
     directions: list[str] | None = Field(default=None, max_length=12)
+    # Paragraphs changed on the page, in the officer's own words.
+    paragraphs: list[ParagraphChange] = Field(default_factory=list, max_length=20)
     # Keys of changed paragraphs to put back as the format has them.
     undo_edits: list[str] = Field(default_factory=list, max_length=100)
     # For the key of a rule in doubt: whether it applies to this case and is to be used.

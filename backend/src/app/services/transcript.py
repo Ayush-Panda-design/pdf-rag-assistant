@@ -3,8 +3,9 @@
 import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass
+from typing import Literal
 
-from app.prompt import APPEAL_QUESTION, FORMAT_QUESTION, TranscriptTurn
+from app.prompt import APPEAL_QUESTION, FORMAT_QUESTION, TranscriptTurn, render_hand_changes
 
 
 @dataclass(frozen=True)
@@ -14,6 +15,7 @@ class HistoryItem:
     content: str
     draft_id: uuid.UUID | None = None  # the court document this reply prepared or changed
     order_id: uuid.UUID | None = None  # the court order attached to this message
+    typed: str = ""  # the officer's own words in a letter they changed on the screen
 
 
 # The letter is still open after these: more details or "try again" continue it.
@@ -97,6 +99,9 @@ def letter_transcript(
     When editing, the run continues back through the latest finished letter, skipping anything
     said since, to the request that started it. An earlier edit is followed back the same way, so
     the user's original details survive any number of edits. A new letter never follows back.
+
+    What the officer typed into a letter follows it as their own message: it may hold facts, such
+    as a corrected date, that they gave nowhere else.
     """
     run: list[HistoryItem] = []
     seeking = editing  # looking for the finished letter that is being changed
@@ -110,10 +115,12 @@ def letter_transcript(
         run.append(item)
         seeking = item.role == "user" and item.kind == LETTER_EDIT
     run.reverse()
-    turns = [
-        TranscriptTurn(role="user" if i.role == "user" else "assistant", content=i.content)
-        for i in run
-    ]
+    turns: list[TranscriptTurn] = []
+    for item in run:
+        role: Literal["user", "assistant"] = "user" if item.role == "user" else "assistant"
+        turns.append(TranscriptTurn(role=role, content=item.content))
+        if item.typed:
+            turns.append(TranscriptTurn(role="user", content=render_hand_changes(item.typed)))
     turns.append(TranscriptTurn(role="user", content=message))
     return turns
 

@@ -69,7 +69,14 @@ def arrange(parts: Sequence[Part], edits: Sequence[Edit]) -> list[Part]:
                 at, like = i + 1, out[i]
             out.insert(at, _added(edit, like))
     removed = {e.key for e in edits if e.action == "remove"}
-    return [p for p in out if p.key not in removed]
+    return [_named(p) for p in out if p.key not in removed]
+
+
+def _named(part: Part) -> Part:
+    """Its main paragraph carries the part's key, so that the page can tell which one it is."""
+    blocks = list(part.blocks)
+    blocks[part.main] = replace(blocks[part.main], key=part.key)
+    return replace(part, blocks=tuple(blocks))
 
 
 def _added(edit: Edit, like: Part | None) -> Part:

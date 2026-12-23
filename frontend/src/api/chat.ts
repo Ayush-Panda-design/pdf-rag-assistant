@@ -2,8 +2,14 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { authKeys } from "./auth";
 import { draftKeys } from "./drafts";
-import { ApiError, download, postJson, request } from "./client";
-import type { ChatHistory, ChatListItem, ChatRequest, ChatResponse } from "./types";
+import { ApiError, download, patchJson, postJson, request } from "./client";
+import type {
+  ChatHistory,
+  ChatListItem,
+  ChatRequest,
+  ChatResponse,
+  UpdateLetterRequest,
+} from "./types";
 
 /** e.g. "Asia/Kolkata"; undefined if the browser will not say. */
 function browserTimeZone(): string | undefined {
@@ -17,6 +23,11 @@ function browserTimeZone(): string | undefined {
 /** Downloads a finished letter as a Word file. */
 export function downloadLetter(messageId: string): Promise<void> {
   return download(`/chat/messages/${messageId}/letter.docx`, "Letter.docx");
+}
+
+/** Saves the officer's own changes to a finished letter. 409 if another window saved first. */
+export function saveLetter(messageId: string, body: UpdateLetterRequest): Promise<ChatResponse> {
+  return patchJson<ChatResponse>(`/chat/messages/${messageId}/letter`, body);
 }
 
 /** The saved chat for a document. It is read once; after that the open chat is the truth. */

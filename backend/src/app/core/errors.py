@@ -274,6 +274,21 @@ class DraftChanged(AppError):
     message = "This draft was changed in another window. Reload it to see the latest version."
 
 
+class ParagraphRefused(AppError):
+    status_code = 422
+    code = "PARAGRAPH_REFUSED"
+    message = "This paragraph can't be changed like that."
+
+
+class LetterChanged(AppError):
+    status_code = 409
+    code = "LETTER_CHANGED"
+    message = (
+        "This letter was changed in another window. Copy what you typed, then reload the page to "
+        "see the latest version."
+    )
+
+
 class DraftHasIssues(AppError):
     status_code = 409
     code = "DRAFT_HAS_ISSUES"

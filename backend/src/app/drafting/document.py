@@ -25,6 +25,7 @@ class Paragraph:
     number: int | None = None  # a numbered paragraph of the affidavit ("1.")
     space_after: bool = True
     indent_first: bool = False  # indent the first line (the deponent's opening paragraph)
+    key: str | None = None  # the part this is the main paragraph of
 
     @property
     def text(self) -> str:
@@ -110,6 +111,7 @@ class CourtDocument:
                         "style": block.style,
                         "number": block.number,
                         "indent_first": block.indent_first,
+                        "key": block.key,
                         "runs": [
                             {
                                 "text": r.text,
