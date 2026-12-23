@@ -8,7 +8,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import Engine, text
 
 from app.api.deps import get_current_owner
-from app.prompt import REFUSAL_TEXT, FormatPick
+from app.prompt import DRAFT_TOLD_SYSTEM_PROMPT, REFUSAL_TEXT, FormatPick
 from app.services.smalltalk import _OTHER_KINDS, _kind
 from tests.helpers import API, build_app, chat, qa_output, ready_document
 from tests.test_format_detection import ORDER, Model, draft_of, fields
@@ -86,6 +86,53 @@ def test_what_the_officer_told_first_stays_when_the_order_comes_later(case: Case
     assert draft["template"] == "show_cause_wa_pending_rules"
     assert draft["pages_total"] and second["draft"]["id"] != first["draft"]["id"]
     assert fields(draft)["wa_number"]["value"] == "2001"
+
+
+DETAILS = """Write the speaking order. We are rejecting the claim.
+File number: HE-PEN-2-CASE-0451-2026.
+College: Example College, At/P.O. Exampur, District Sampleganj.
+Decision: The claim is rejected, as the service was not approved."""
+GIVEN = [
+    ("file_number", "HE-PEN-2-CASE-0451-2026"),
+    ("institution", "Example College"),
+    ("institution_address", "At/P.O. Exampur, District Sampleganj"),
+    ("decision_text", "The claim is rejected, as the service was not approved."),
+]
+
+
+def _speaking(case: Case) -> None:
+    case.model.pick = FormatPick(format="speaking_order", evidence="Write the speaking order")
+
+
+def test_one_message_with_the_order_gives_what_the_order_does_not_hold(case: Case) -> None:
+    _speaking(case)
+    invented = ("petitioner_address", "Son of Somebody Else, Cuttack")
+    case.model.told = [*GIVEN, invented, ("wp_number", "451")]
+    reply = case.say(DETAILS, order_id=case.order)
+    got = fields(draft_of(case.client, reply))
+    assert {n: (got[n]["value"], got[n]["status"]) for n, _ in GIVEN} == {
+        n: (v, "entered") for n, v in GIVEN
+    }
+    # Only what the message says, and never over what was read from the order.
+    assert got["petitioner_address"]["value"] is None
+    assert (got["wp_number"]["value"] != "451") and got["wp_number"]["status"] == "found"
+    [call] = case.model.calls(DRAFT_TOLD_SYSTEM_PROMPT)
+    assert "file_number" in call[-1].content and "wp_number" not in call[-1].content
+    # The decision is the officer's to confirm.
+    assert (got["decision"]["value"], got["decision"]["status"]) == ("Claim rejected", "check")
+
+
+def test_the_draft_is_made_even_when_the_message_could_not_be_read(case: Case) -> None:
+    _speaking(case)
+    case.model.busy_on = DRAFT_TOLD_SYSTEM_PROMPT
+    got = fields(draft_of(case.client, case.say(DETAILS, order_id=case.order)))
+    assert got["file_number"]["value"] is None and got["wp_number"]["status"] == "found"
+
+
+def test_a_short_request_is_not_read_for_details(case: Case) -> None:
+    _speaking(case)
+    draft_of(case.client, case.say("Write the speaking order", order_id=case.order))
+    assert not case.model.calls(DRAFT_TOLD_SYSTEM_PROMPT)
 
 
 def _talk(reply: dict) -> str:  # type: ignore[type-arg]

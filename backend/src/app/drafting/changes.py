@@ -78,7 +78,7 @@ def show(document: CourtDocument, facts: Facts, module: Any) -> Shown:
     ]
     return Shown(
         fields=[
-            _field_line(spec, facts.value(name))
+            field_line(spec, facts.value(name))
             for name, spec in module.SPECS.items()
             if name not in by_line
         ],
@@ -104,7 +104,7 @@ class _RuleMarks:
         return f"; states rule {self._count}"
 
 
-def _field_line(spec: FieldSpec, value: str | None) -> str:
+def field_line(spec: FieldSpec, value: str | None) -> str:
     kind = f"choice: {' | '.join(spec.options)}" if spec.kind == "choice" else spec.kind
     line = f"{spec.name} ({kind}): {spec.group}, {spec.label}"
     return f"{line}. Present value: {tidy(value)[:200]}" if value else line
