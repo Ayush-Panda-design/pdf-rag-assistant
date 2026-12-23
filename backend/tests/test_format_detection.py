@@ -61,6 +61,7 @@ class Model:
         self.rule_not_found = False
         self.directions = DIRECTIONS
         self.doubt: dict[str, str] = {}  # makes the rule it picks one that may not fit
+        self.no_rule = False
         self.qa: Handler = lambda _messages: qa_output(answerable=False)
         self.llm = FakeLLM(self)
 
@@ -68,7 +69,7 @@ class Model:
         system = system_of(messages)
         if system == self.busy_on:
             raise ProviderBusy()
-        if system == INTENT_SYSTEM_PROMPT:
+        if system.startswith(INTENT_SYSTEM_PROMPT):
             return IntentOutput(
                 intent=self.intent,  # type: ignore[arg-type]
                 standalone_question=self.standalone,
@@ -94,10 +95,8 @@ class Model:
         if system == RULE_PICK_SYSTEM_PROMPT:
             shown = messages[-1].content
             number = shown[: shown.index("5. (1)")].count("<source id=")
-            return RulePick(
-                working="",
-                rules=[FULL_PENSION.model_copy(update={"source": f"S{number}", **self.doubt})],
-            )
+            rule = FULL_PENSION.model_copy(update={"source": f"S{number}", **self.doubt})
+            return RulePick(working="", rules=[] if self.no_rule else [rule])
         if system == LETTER_SYSTEM_PROMPT:
             return LetterModelOutput(
                 working="", status="needs_info", questions=["Your name?"], segments=[], issues=[]
@@ -464,6 +463,7 @@ def test_in_the_rule_book_the_officer_tells_the_case_and_gets_the_same_format(
     first = chat(client, manual_id, request).json()
     draft = draft_of(client, first)
     assert draft["pages_total"] is None
+    assert client.get(f"{API}/drafts").json()[0]["order"] is None
     got = fields(draft)
     assert (got["wa_number"]["value"], got["wa_number"]["status"]) == ("2001", "entered")
     # The faked extraction proposes facts that are not in the request: none is taken as true.

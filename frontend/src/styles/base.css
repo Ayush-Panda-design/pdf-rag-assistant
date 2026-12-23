@@ -1,4 +1,4 @@
-/* Design tokens, element defaults and controls used everywhere. */
+/* Design tokens, element defaults and the controls used everywhere. */
 
 :root {
   color-scheme: light;
@@ -9,6 +9,7 @@
   --muted: #6c6964;
   --border: #e4e1dc;
   --accent: #b8432a;
+  --coral: #ef6a4e;
   --ink: #2f2e2c;
   --ink-hover: #474542;
   --off: #cfcac3;
@@ -16,6 +17,8 @@
   --error-text: #8f2415;
   --info-bg: #f3ece4;
   --info-text: #5f4630;
+  --done-bg: #e3f1e6;
+  --done-text: #24593a;
   --doc-bg: #fbe3db;
   --user-bg: #fdf2cc;
   --side-bg: linear-gradient(170deg, #565b5f 0%, #5d5a5a 45%, #6f5f5c 100%);
@@ -25,9 +28,25 @@
   --side-active: rgb(255 255 255 / 0.16);
   --radius: 16px;
   --column: 760px;
+  --shadow: 0 1px 2px rgb(60 40 30 / 0.05), 0 8px 24px -12px rgb(60 40 30 / 0.22);
+  --shadow-high: 0 12px 32px rgb(60 40 30 / 0.2);
   --serif: "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif;
-  font-family: Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --sans: Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+
+  /* Motion is short, starts fast, and only moves or fades: both are free for the browser. */
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --press: 120ms;
+  --move: 200ms;
+  --shift: 10px;
+  font-family: var(--sans);
   line-height: 1.5;
+}
+
+/* Less motion was asked for: changes still fade, but nothing travels. */
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --shift: 0px;
+  }
 }
 
 * {
@@ -42,6 +61,7 @@ body {
 
 h1,
 h2,
+h3,
 p {
   margin: 0;
 }
@@ -52,8 +72,14 @@ h2 {
   font-weight: 400;
 }
 
+h3 {
+  font-size: 0.95rem;
+  font-weight: 600;
+}
+
 button,
 input,
+select,
 textarea {
   font: inherit;
   color: inherit;
@@ -70,6 +96,10 @@ button:disabled {
 :focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
+}
+
+[tabindex="-1"]:focus {
+  outline: 0;
 }
 
 .visually-hidden {
@@ -94,24 +124,26 @@ button:disabled {
 }
 
 .hint {
-  font-size: 0.85rem;
   color: var(--muted);
+  font-size: 0.85rem;
 }
 
-.icon-button {
-  display: grid;
-  flex: none;
-  place-items: center;
-  width: 36px;
-  height: 36px;
-  padding: 0;
-  border: 0;
-  border-radius: 10px;
-  background: transparent;
-}
+/* Buttons */
 
-.icon-button:hover {
-  background: var(--surface-2);
+.button,
+.icon-button,
+.link-button,
+.chip,
+.task,
+.row-open,
+.menu-item,
+.tab {
+  transition:
+    transform var(--press) var(--ease-out),
+    background-color var(--press) var(--ease-out),
+    border-color var(--press) var(--ease-out),
+    color var(--press) var(--ease-out),
+    opacity var(--press) var(--ease-out);
 }
 
 .button {
@@ -119,7 +151,7 @@ button:disabled {
   align-items: center;
   justify-content: center;
   gap: 8px;
-  padding: 8px 16px;
+  padding: 7px 16px;
   border: 1px solid var(--border);
   border-radius: 12px;
   background: var(--surface);
@@ -131,10 +163,6 @@ button:disabled {
 .button .icon {
   width: 17px;
   height: 17px;
-}
-
-.button:hover:not(:disabled) {
-  background: var(--surface-2);
 }
 
 .button:disabled {
@@ -151,12 +179,326 @@ button:disabled {
   color: #fff;
 }
 
-.button-primary:hover:not(:disabled) {
-  background: var(--ink-hover);
+.icon-button {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
 }
 
+.link-button {
+  padding: 4px 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font-size: 0.88rem;
+  text-align: left;
+}
+
+.buttons {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+}
+
+.chips,
+.options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.chip {
+  padding: 8px 14px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface);
+  font-size: 0.92rem;
+  text-align: left;
+}
+
+.chip:disabled {
+  opacity: 0.5;
+}
+
+:is(.button, .icon-button, .chip, .task, .send, .new-chat, .guest-login, .auth-submit):active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+@media (hover: hover) {
+  :is(.button, .icon-button, .chip):hover:not(:disabled) {
+    background: var(--surface-2);
+  }
+
+  .button-primary:hover:not(:disabled) {
+    background: var(--ink-hover);
+  }
+
+  .link-button:hover {
+    text-decoration: underline;
+  }
+}
+
+/* A small menu under its button */
+
+.menu {
+  position: relative;
+}
+
+.menu-list {
+  position: absolute;
+  z-index: 5;
+  top: calc(100% + 8px);
+  right: 0;
+  display: flex;
+  flex-direction: column;
+  width: min(400px, calc(100vw - 32px));
+  max-height: min(460px, 65vh);
+  padding: 6px;
+  overflow-y: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: var(--shadow-high);
+}
+
+.menu-item {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 2px;
+  padding: 10px 12px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  font-size: 0.94rem;
+  text-align: left;
+}
+
+.menu-item strong {
+  font-weight: 600;
+}
+
+.menu-item:is([aria-current], [aria-checked="true"]) {
+  background: var(--surface-2);
+}
+
+.menu-item-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Tabs */
+
+.tabs {
+  display: flex;
+  flex: none;
+  gap: 2px;
+  padding: 0 12px;
+  overflow-x: auto;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+  scrollbar-width: none;
+}
+
+.tab {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  padding: 13px 10px 11px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: none;
+  color: var(--muted);
+  font-size: 0.9rem;
+  font-weight: 600;
+  outline-offset: -3px;
+}
+
+.tab[aria-selected="true"] {
+  border-bottom-color: var(--accent);
+  color: var(--text);
+}
+
+.tab-count {
+  min-width: 20px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  font-size: 0.76rem;
+  line-height: 20px;
+  text-align: center;
+}
+
+.tab[aria-selected="true"] .tab-count {
+  background: var(--ink);
+  color: #fff;
+}
+
+/* A list of things to open: one row each, the whole row is the button. */
+
+.rows {
+  container: rows / inline-size;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  list-style: none;
+}
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  padding: 4px;
+}
+
+.row + .row {
+  border-top: 1px solid var(--border);
+}
+
+.row-open {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  min-height: 46px;
+  padding: 8px 12px;
+  border: 0;
+  border-radius: 12px;
+  background: none;
+  text-align: left;
+}
+
+.row-open > .icon {
+  color: var(--accent);
+}
+
+.row-open[aria-current] {
+  background: var(--surface-2);
+}
+
+.row-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-size: 0.95rem;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.row-name .hint {
+  display: block;
+  overflow: hidden;
+  font-weight: 400;
+  text-overflow: ellipsis;
+}
+
+.row-about,
+.row-when {
+  flex: none;
+  color: var(--muted);
+  font-size: 0.84rem;
+}
+
+.row-about {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.row-when {
+  min-width: 130px;
+  text-align: right;
+}
+
+@media (hover: hover) {
+  :is(.row-open, .menu-item):hover {
+    background: var(--surface-2);
+  }
+
+  .tab:hover {
+    color: var(--text);
+  }
+}
+
+.badge {
+  padding: 2px 10px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  color: var(--text);
+  font-size: 0.8rem;
+  white-space: nowrap;
+}
+
+.badge-alert {
+  background: var(--error-bg);
+  color: var(--error-text);
+}
+
+.badge-todo {
+  background: var(--user-bg);
+}
+
+.badge-done {
+  background: var(--done-bg);
+  color: var(--done-text);
+}
+
+.delete {
+  color: var(--muted);
+}
+
+.delete .icon {
+  width: 18px;
+  height: 18px;
+}
+
+.delete-check {
+  flex-basis: 100%;
+  margin: 4px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--error-bg);
+  color: var(--error-text);
+  font-size: 0.9rem;
+}
+
+.delete-check-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.delete-check-actions button {
+  padding: 5px 14px;
+  border: 1px solid var(--error-text);
+  border-radius: 999px;
+  background: transparent;
+}
+
+.delete-check-actions .danger {
+  background: var(--error-text);
+  color: #fff;
+}
+
+/* Notices */
+
 .message {
-  margin-top: 12px;
   padding: 10px 14px;
   border-radius: 12px;
   font-size: 0.9rem;
@@ -175,26 +517,81 @@ button:disabled {
   color: var(--info-text);
 }
 
-.spinner {
-  display: inline-block;
-  width: 14px;
-  height: 14px;
-  margin-right: 8px;
-  vertical-align: -2px;
-  border: 2px solid currentColor;
-  border-right-color: transparent;
-  border-radius: 50%;
-  animation: spin 0.8s linear infinite;
+.nothing {
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  padding: 48px 24px;
+  border: 1px dashed var(--off);
+  border-radius: var(--radius);
+  text-align: center;
 }
 
-@keyframes spin {
-  to {
-    transform: rotate(360deg);
+.nothing p {
+  max-width: 52ch;
+  color: var(--muted);
+}
+
+/* Grey bars where content will appear. They wait a moment, so a quick answer shows none. */
+
+.skeleton {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: 100%;
+  animation: fade-in 0.2s 0.3s backwards;
+}
+
+.skeleton i {
+  display: block;
+  height: 12px;
+  border-radius: 999px;
+  background: rgb(42 41 39 / 0.1);
+}
+
+.loading {
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+  width: calc(100% - 48px);
+  max-width: var(--column);
+  margin: 0 auto;
+  padding: 32px 0;
+}
+
+.loading-mine {
+  align-items: flex-end;
+}
+
+.loading-mine i {
+  width: 38%;
+  height: 40px;
+  border-radius: 16px;
+}
+
+/* However wide the screen is: the name keeps its line, and what else there is to say goes under it. */
+@container rows (max-width: 620px) {
+  .row-open {
+    flex-wrap: wrap;
+    gap: 2px 12px;
+  }
+
+  .row-name {
+    flex-basis: calc(100% - 40px);
+  }
+
+  .row-about {
+    margin-left: 32px;
+  }
+
+  .row-when {
+    min-width: 0;
+    text-align: left;
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .spinner {
-    animation: none;
+@media (max-width: 760px) {
+  .loading {
+    width: calc(100% - 32px);
   }
 }

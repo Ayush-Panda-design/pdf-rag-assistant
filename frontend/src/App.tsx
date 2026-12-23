@@ -1,23 +1,40 @@
-import { useEffect, useRef, useState } from "react";
+import { Activity, startTransition, useEffect, useState, ViewTransition } from "react";
 
+import { useReadAhead } from "./api/chat";
 import { ApiError } from "./api/client";
-import { useChatHistory } from "./api/chat";
 import { useDocument } from "./api/documents";
-import { Icon } from "./components/Icon";
-import { LoadingChat } from "./components/Loading";
+import { useReadDraftAhead } from "./api/drafts";
+import type { DocumentView } from "./api/types";
+import { LoadingPage } from "./components/Loading";
+import { Screen } from "./components/Screen";
+import { AdminUsers } from "./features/admin/AdminUsers";
 import { useAuth } from "./features/auth/AuthContext";
 import { ChatWindow } from "./features/chat/ChatWindow";
 import { Home } from "./features/chat/Home";
-import { sessionFromHistory, useChatSessions } from "./features/chat/useChatSessions";
-import { AdminUsers } from "./features/admin/AdminUsers";
-import { DocumentList } from "./features/documents/DocumentList";
-import { DraftWorkspace } from "./features/drafting/DraftWorkspace";
+import { useChatSessions } from "./features/chat/useChatSessions";
+import { useMessageBox } from "./features/chat/useMessageBox";
+import { DocumentsPage } from "./features/documents/DocumentsPage";
+import { DraftEditor } from "./features/drafting/DraftEditor";
+import { DraftsPage } from "./features/drafting/DraftsPage";
+import { OpenSidebar, SidebarContext } from "./features/layout/PageHead";
 import { Sidebar } from "./features/layout/Sidebar";
-import type { View } from "./features/layout/Sidebar";
+import type { PageName } from "./features/layout/Sidebar";
 import { Onboarding } from "./features/onboarding/Onboarding";
 import { useOnboarding } from "./features/onboarding/useOnboarding";
 import { describeError } from "./lib/errors";
+import { movePage } from "./lib/movePage";
+import type { Direction } from "./lib/movePage";
+import { useHistoryState } from "./lib/useHistoryState";
 import { useStoredState } from "./lib/useStoredState";
+
+/** What the page area shows. "chat" is the open document's chat, or the new-chat page without one. */
+type Page = { name: PageName } | { name: "draft"; id: string; from: PageName };
+
+/** Where the app is. The document stays open behind the other pages. */
+interface Place {
+  page: Page;
+  documentId: string | null;
+}
 
 /** Matches the CSS breakpoint below which the sidebar covers the page instead of sitting beside it. */
 const isNarrow = () => window.innerWidth <= 760;
@@ -25,182 +42,197 @@ const isNarrow = () => window.innerWidth <= 760;
 export default function App() {
   const { user, isGuest, openSignIn } = useAuth();
   const onboarding = useOnboarding();
-  const [storedId, setSelectedId] = useStoredState("pdfrag.selectedDocument");
-  const selectedId = isGuest ? null : storedId;
+  const [lastId, setLastId] = useStoredState("pdfrag.selectedDocument");
+  const [place, setPlace] = useHistoryState<Place>(user?.id ?? "", {
+    page: { name: "chat" },
+    documentId: isGuest ? null : lastId,
+  });
+  const { page, documentId: selectedId } = place;
   const document = useDocument(selectedId);
   const sessions = useChatSessions();
-  // The PDF whose drafts are open in place of its chat.
-  const [draftingFor, setDraftingFor] = useState<string | null>(null);
-  const [draftId, setDraftId] = useState<string | null>(null);
-  const opened = selectedId !== null && sessions.has(selectedId);
-  const history = useChatHistory(selectedId, !isGuest && !opened);
-  const { hydrate } = sessions;
-  const loadedHistory = history.data;
-  const [view, setView] = useState<View>("chat");
-  const [draft, setDraft] = useState("");
+  const box = useMessageBox();
   const [sidebarOpen, setSidebarOpen] = useState(() => !isNarrow());
-  const inputRef = useRef<HTMLTextAreaElement>(null);
+  const readAhead = useReadAhead();
+  const readDraftAhead = useReadDraftAhead();
+
+  const closeDocument = () => setPlace({ page, documentId: null }, { replace: true });
 
   // A remembered document may have been deleted; forget it instead of showing an error.
   useEffect(() => {
-    if (document.error instanceof ApiError && document.error.code === "NOT_FOUND") {
-      setSelectedId(null);
-    }
-  }, [document.error, setSelectedId]);
+    if (document.error instanceof ApiError && document.error.code === "NOT_FOUND") closeDocument();
+  }, [document.error]);
 
+  // The next visit starts with this document. Its chat is read here after a reload or a step back;
+  // when it is opened now, `openDocument` has done so.
   useEffect(() => {
-    if (selectedId && loadedHistory) hydrate(selectedId, sessionFromHistory(loadedHistory));
-  }, [selectedId, loadedHistory, hydrate]);
+    if (!isGuest) setLastId(selectedId);
+    if (selectedId && !sessions.get(selectedId)) void sessions.open(selectedId);
+  }, [selectedId]);
 
-  function go(next: View) {
-    setView(next);
-    if (isNarrow()) setSidebarOpen(false);
+  /** Shows another page. On a phone the sidebar, which lies over the page, closes with it. */
+  function go(
+    next: Page,
+    { documentId = selectedId, change = () => {}, direction = "switch" as Direction } = {},
+  ) {
+    movePage(() => {
+      change();
+      setPlace({ page: next, documentId });
+      if (isNarrow()) setSidebarOpen(false);
+    }, direction);
   }
 
-  function openChat(id: string | null) {
-    setSelectedId(id);
-    go("chat");
+  function openDocument(id: string) {
+    const change = () => {
+      if (!sessions.get(id)) void sessions.open(id);
+    };
+    go({ name: "chat" }, { documentId: id, change });
   }
 
-  function writeLetter() {
-    setDraft("Write a letter ");
-    go("chat");
-    window.setTimeout(() => inputRef.current?.focus());
+  function openSavedChat(documentId: string, chatId: string) {
+    const change = () => {
+      const isOpen = sessions.get(documentId)?.conversationId === chatId;
+      if (!isOpen) void sessions.open(documentId, chatId);
+    };
+    go({ name: "chat" }, { documentId, change, direction: "open" });
   }
+
+  function newChat() {
+    go({ name: "chat" }, { documentId: null, change: box.clear });
+    box.focus();
+  }
+
+  /** Sends what is in the box as the first message of a new chat about a document. */
+  function askIn({ id, built_in }: DocumentView) {
+    const message = box.take(built_in);
+    if (!message) return;
+    const change = () => void sessions.ask(id, message.text, { order: message.order, fresh: true });
+    go({ name: "chat" }, { documentId: id, change, direction: "open" });
+  }
+
+  function openDraft(id: string) {
+    readDraftAhead(id);
+    const from = page.name === "draft" ? page.from : page.name;
+    go({ name: "draft", id, from }, { direction: "open" });
+  }
+
+  const toggleSidebar = (open: boolean) => startTransition(() => setSidebarOpen(open));
+  const showSidebar = sidebarOpen ? null : () => toggleSidebar(true);
 
   return (
     <>
       <div className={`app${sidebarOpen ? "" : " app-wide"}`} inert={onboarding.open}>
         {sidebarOpen && (
           <>
-            <Sidebar
-              view={view}
-              selectedId={selectedId}
-              onNewChat={() => {
-                setDraft("");
-                openChat(null);
-              }}
-              onShowDocuments={() => go("documents")}
-              onShowAdmin={() => go("admin")}
-              onWriteLetter={writeLetter}
-              onSelect={openChat}
-              onClose={() => setSidebarOpen(false)}
-              onShowTour={onboarding.show}
-            />
-            <div className="scrim" onClick={() => setSidebarOpen(false)} />
-        </>
-      )}
-      <main className="main">
-        {(!sidebarOpen || isGuest) && (
-          <div className="topbar">
-            {!sidebarOpen && (
+            <ViewTransition default="none" enter="sidebar-in" exit="sidebar-out">
+              <Sidebar
+                page={page.name === "draft" ? "drafts" : page.name}
+                selectedId={selectedId}
+                onShow={(name) => go({ name })}
+                onNewChat={newChat}
+                onWriteLetter={() => {
+                  go({ name: "chat" });
+                  box.write("Write a letter ");
+                }}
+                onSelect={openDocument}
+                onPointAt={(id) => {
+                  if (!sessions.get(id)) readAhead(id);
+                }}
+                onClose={() => toggleSidebar(false)}
+                onShowTour={onboarding.show}
+              />
+            </ViewTransition>
+            <ViewTransition default="none" enter="fade-in" exit="fade-out">
+              <div className="scrim" onClick={() => toggleSidebar(false)} />
+            </ViewTransition>
+          </>
+        )}
+        <main className="main">
+          {isGuest && (
+            <div className="topbar">
+              <SidebarContext value={showSidebar}>
+                <OpenSidebar />
+              </SidebarContext>
+              <button type="button" className="button pill" onClick={() => openSignIn("login")}>
+                Log in
+              </button>
               <button
                 type="button"
-                className="icon-button"
-                aria-label="Open sidebar"
-                onClick={() => setSidebarOpen(true)}
+                className="button button-primary pill"
+                onClick={() => openSignIn("signup")}
               >
-                <Icon name="panel" />
+                Sign up
               </button>
-            )}
-            {isGuest && (
-              <div className="topbar-auth">
-                <button type="button" className="button pill" onClick={() => openSignIn("login")}>
-                  Log in
-                </button>
-                <button
-                  type="button"
-                  className="button button-primary pill"
-                  onClick={() => openSignIn("signup")}
-                >
-                  Sign up
-                </button>
-              </div>
-            )}
-          </div>
-        )}
-        <div className="page">
-          {view === "admin" && user?.is_admin ? (
-            <AdminUsers />
-          ) : view === "documents" ? (
-            <section className="library" aria-labelledby="library-title">
-              <header className="library-head">
-                <h1 id="library-title">Documents</h1>
-                <button type="button" className="button pill" onClick={() => openChat(null)}>
-                  <Icon name="plus" />
-                  Add a PDF
-                </button>
-              </header>
-              {isGuest ? (
-                <p className="hint">Log in to upload PDFs and see them here.</p>
-              ) : (
-                <DocumentList
-                  selectedId={selectedId}
-                  onSelect={openChat}
-                  onDeleted={(id) => {
-                    if (id === selectedId) setSelectedId(null);
-                  }}
-                />
-              )}
-            </section>
-          ) : !selectedId ? (
-            <Home
-              draft={draft}
-              setDraft={setDraft}
-              onUploaded={(uploaded) => openChat(uploaded.id)}
-              onOpen={openChat}
-              onStart={(id) => {
-                sessions.update(id, () => ({ conversationId: null, items: [] }));
-                openChat(id);
-              }}
-              inputRef={inputRef}
-            />
-          ) : document.data && opened && draftingFor === document.data.id ? (
-            <DraftWorkspace
-              key={document.data.id}
-              document={document.data}
-              initialId={draftId}
-              onBack={() => setDraftingFor(null)}
-              onStart={() => {
-                setDraftingFor(null);
-                setDraft("Prepare the document this order needs");
-                window.setTimeout(() => inputRef.current?.focus());
-              }}
-            />
-          ) : document.data && opened ? (
-            <ChatWindow
-              onDraft={(id) => {
-                setDraftId(id ?? null);
-                setDraftingFor(document.data?.id ?? null);
-              }}
-              key={document.data.id}
-              document={document.data}
-              session={sessions.get(document.data.id)}
-              update={sessions.update}
-              draft={draft}
-              setDraft={setDraft}
-              inputRef={inputRef}
-            />
-          ) : !document.isError && !history.isError ? (
-            <LoadingChat />
-          ) : (
-            <p className="page-note" role="status">
-              {document.isError
-                ? describeError(document.error).message
-                : history.isError
-                  ? describeError(history.error).message
-                  : ""}
-              {history.isError && (
-                <button type="button" className="button pill" onClick={() => void history.refetch()}>
-                  Try again
-                </button>
-              )}
-            </p>
+            </div>
           )}
-        </div>
-      </main>
-    </div>
-    {onboarding.open && <Onboarding name={user?.name ?? ""} onClose={onboarding.close} />}
+          <SidebarContext value={isGuest ? null : showSidebar}>
+            <div className="page">
+              {/* The chat stays as it was behind the other pages: the place in it, what was typed. */}
+              <Activity mode={page.name === "chat" ? "visible" : "hidden"}>
+                <Screen key={selectedId ?? "new"}>
+                  {!selectedId ? (
+                    <Home
+                      box={box}
+                      onAsk={askIn}
+                      onUploaded={(uploaded) => openDocument(uploaded.id)}
+                      onOpenDocument={openDocument}
+                      onOpenChat={openSavedChat}
+                      onOpenDraft={openDraft}
+                    />
+                  ) : document.data ? (
+                    <ChatWindow
+                      document={document.data}
+                      sessions={sessions}
+                      box={box}
+                      onOpenDraft={openDraft}
+                    />
+                  ) : (
+                    <div className="chat">
+                      <header className="chat-header">
+                        <OpenSidebar />
+                      </header>
+                      {document.isError ? (
+                        <div className="page-note" role="status">
+                          <p>{describeError(document.error).message}</p>
+                          <button type="button" className="button pill" onClick={() => void document.refetch()}>
+                            Try again
+                          </button>
+                        </div>
+                      ) : (
+                        <LoadingPage label="Opening your chat…" />
+                      )}
+                    </div>
+                  )}
+                </Screen>
+              </Activity>
+              {page.name === "draft" ? (
+                <Screen key={page.id}>
+                  <DraftEditor id={page.id} onBack={() => go({ name: page.from }, { direction: "back" })} />
+                </Screen>
+              ) : page.name === "drafts" ? (
+                <Screen key="drafts">
+                  <DraftsPage onOpen={openDraft} onPointAt={readDraftAhead} onNew={newChat} />
+                </Screen>
+              ) : page.name === "documents" ? (
+                <Screen key="documents">
+                  <DocumentsPage
+                    selectedId={selectedId}
+                    onSelect={openDocument}
+                    onUploaded={(uploaded) => openDocument(uploaded.id)}
+                    onDeleted={(id) => {
+                      if (id === selectedId) closeDocument();
+                    }}
+                  />
+                </Screen>
+              ) : page.name === "admin" && user?.is_admin ? (
+                <Screen key="admin">
+                  <AdminUsers />
+                </Screen>
+              ) : null}
+            </div>
+          </SidebarContext>
+        </main>
+      </div>
+      {onboarding.open && <Onboarding name={user?.name ?? ""} onClose={onboarding.close} />}
     </>
   );
 }

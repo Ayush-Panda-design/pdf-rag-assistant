@@ -221,6 +221,10 @@ export interface DraftSummary {
   id: string;
   template: string;
   title: string;
+  /** The court order's file name; null without an order. */
+  order: string | null;
+  /** How many points still block the download. */
+  to_do: number;
   created_at: string;
   updated_at: string;
   exported_at: string | null;

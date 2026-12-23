@@ -2,21 +2,23 @@ import { useUsage } from "../../api/auth";
 import { useDocuments } from "../../api/documents";
 import type { DocumentView } from "../../api/types";
 import { BrandMark, Icon } from "../../components/Icon";
+import type { IconName } from "../../components/Icon";
 import { LoadingLines } from "../../components/Loading";
 import { useAuth } from "../auth/AuthContext";
 import { UserMenu } from "../auth/UserMenu";
 import { readingStatus } from "../documents/readingStatus";
 
-export type View = "chat" | "documents" | "admin";
+export type PageName = "chat" | "drafts" | "documents" | "admin";
 
 interface Props {
-  view: View;
+  page: PageName;
   selectedId: string | null;
+  onShow: (page: PageName) => void;
   onNewChat: () => void;
-  onShowDocuments: () => void;
-  onShowAdmin: () => void;
   onWriteLetter: () => void;
   onSelect: (id: string) => void;
+  /** The pointer or the keyboard is on a document, so it is likely to be opened next. */
+  onPointAt: (id: string) => void;
   onClose: () => void;
   onShowTour: () => void;
 }
@@ -27,11 +29,12 @@ function byOrigin(documents: DocumentView[], builtIn: boolean): DocumentView[] {
 
 /** Each document has its own chat, so the list of documents is also the list of chats. */
 function DocumentLinks({
-  view,
+  page,
   selectedId,
   onSelect,
+  onPointAt,
   builtIn,
-}: Pick<Props, "view" | "selectedId" | "onSelect"> & { builtIn: boolean }) {
+}: Pick<Props, "page" | "selectedId" | "onSelect" | "onPointAt"> & { builtIn: boolean }) {
   const { isGuest } = useAuth();
   const { data, isError } = useDocuments(!isGuest);
 
@@ -43,7 +46,7 @@ function DocumentLinks({
   return (
     <ul className="side-list">
       {documents.map((document) => {
-        const active = view === "chat" && document.id === selectedId;
+        const active = page === "chat" && document.id === selectedId;
         return (
           <li key={document.id}>
             <button
@@ -51,6 +54,8 @@ function DocumentLinks({
               className={`side-link${active ? " side-active" : ""}`}
               aria-current={active ? "page" : undefined}
               title={document.filename}
+              onPointerEnter={() => onPointAt(document.id)}
+              onFocus={() => onPointAt(document.id)}
               onClick={() => onSelect(document.id)}
             >
               <span className="side-link-text">{document.filename}</span>
@@ -86,10 +91,33 @@ function UsageNote() {
   );
 }
 
+/** One of the app's own pages. */
+function PageLink({
+  to,
+  icon,
+  label,
+  count = 0,
+  page,
+  onShow,
+}: { to: PageName; icon: IconName; label: string; count?: number } & Pick<Props, "page" | "onShow">) {
+  const active = page === to;
+  return (
+    <button
+      type="button"
+      className={`side-item${active ? " side-active" : ""}`}
+      aria-current={active ? "page" : undefined}
+      onClick={() => onShow(to)}
+    >
+      <Icon name={icon} />
+      {label}
+      {count > 0 && <span className="side-count">{count}</span>}
+    </button>
+  );
+}
+
 export function Sidebar(props: Props) {
   const { user, isGuest, openSignIn } = useAuth();
   const documents = useDocuments(!isGuest).data ?? [];
-  const count = documents.length;
   const hasBooks = byOrigin(documents, true).length > 0;
 
   return (
@@ -113,31 +141,13 @@ export function Sidebar(props: Props) {
       </button>
 
       <nav className="side-nav" aria-label="Main">
-        <button
-          type="button"
-          className={`side-item${props.view === "documents" ? " side-active" : ""}`}
-          aria-current={props.view === "documents" ? "page" : undefined}
-          onClick={props.onShowDocuments}
-        >
-          <Icon name="folder" />
-          Documents
-          {count > 0 && <span className="side-count">{count}</span>}
-        </button>
         <button type="button" className="side-item" onClick={props.onWriteLetter}>
           <Icon name="pen" />
           Write a letter
         </button>
-        {user?.is_admin && (
-          <button
-            type="button"
-            className={`side-item${props.view === "admin" ? " side-active" : ""}`}
-            aria-current={props.view === "admin" ? "page" : undefined}
-            onClick={props.onShowAdmin}
-          >
-            <Icon name="folder" />
-            Admin: users
-          </button>
-        )}
+        <PageLink to="drafts" icon="drafts" label="Drafts" {...props} />
+        <PageLink to="documents" icon="folder" label="Documents" count={documents.length} {...props} />
+        {user?.is_admin && <PageLink to="admin" icon="people" label="Admin: users" {...props} />}
       </nav>
 
       {hasBooks && (

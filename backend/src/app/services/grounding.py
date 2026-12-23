@@ -6,6 +6,7 @@ from dataclasses import dataclass, field
 from typing import Literal
 
 from app.core.timing import StageTimer
+from app.drafting.rules import Rule
 from app.prompt import ContextBlock
 from app.rag.context import (
     ContextItem,
@@ -15,6 +16,7 @@ from app.rag.context import (
 )
 from app.rag.ports import NeighbourFetcher, RetrievedChunk, Retriever
 from app.schemas.chat import CitationView
+from app.schemas.drafts import RuleView
 from app.services.book_reader import BookReader
 from app.services.turn import GenerationRecord
 
@@ -141,6 +143,19 @@ class ContextProvider:
         if self._min_similarity is None:
             return True
         return max((c.similarity or 0.0) for c in chunks) >= self._min_similarity
+
+
+def rule_view(source_id: str, rule: Rule | RuleView) -> CitationView:
+    """The page of the manual that a rule stands on. It is found again by the book's name."""
+    return CitationView(
+        source_id=source_id,
+        chunk_id="",
+        page_start=rule.page,
+        page_end=rule.page,
+        section=rule.law,
+        excerpt=rule.excerpt,
+        book=rule.book,
+    )
 
 
 def citation_view(item: ContextItem) -> CitationView:

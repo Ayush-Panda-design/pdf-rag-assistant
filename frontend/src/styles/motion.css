@@ -1,8 +1,142 @@
-/* Waiting for a reply, and how replies arrive. Only new messages animate (.turn-new). */
+/* How things come and go. Everything here fades or moves by a few pixels, which the browser does
+   without drawing the page again. Pages are changed by <Screen> and movePage. */
+
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes fade-out {
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes from-side {
+  from {
+    opacity: 0;
+    transform: translateX(var(--from, 0));
+  }
+}
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(var(--shift));
+  }
+}
+
+@keyframes slide-in {
+  from {
+    transform: translateX(-100%);
+  }
+}
+
+@keyframes slide-out {
+  to {
+    transform: translateX(-100%);
+  }
+}
+
+@keyframes menu-in {
+  from {
+    opacity: 0;
+    transform: scale(0.97);
+  }
+}
+
+@keyframes pulse {
+  50% {
+    opacity: 0.45;
+  }
+}
+
+/* Pages: the old one leaves quickly, the new one follows. Opening something comes from the right,
+   going back from the left. */
+
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: 180ms;
+}
+
+::view-transition-old(.screen-out),
+::view-transition-old(.screen-out-open),
+::view-transition-old(.screen-out-back),
+::view-transition-old(.fade-out) {
+  animation: fade-out 90ms ease-out both;
+}
+
+::view-transition-new(.screen-in),
+::view-transition-new(.fade-in) {
+  animation: fade-in 180ms 40ms ease-out both;
+}
+
+::view-transition-new(.screen-in-open) {
+  --from: var(--shift);
+
+  animation: from-side var(--move) 40ms var(--ease-out) both;
+}
+
+::view-transition-new(.screen-in-back) {
+  --from: calc(-1 * var(--shift));
+
+  animation: from-side var(--move) 40ms var(--ease-out) both;
+}
+
+::view-transition-new(.sidebar-in) {
+  animation: slide-in 220ms var(--ease-out) both;
+}
+
+::view-transition-old(.sidebar-out) {
+  animation: slide-out 180ms var(--ease-out) both;
+}
+
+.fade-in,
+.draft-panel {
+  animation: fade-in 160ms ease-out;
+}
+
+/* Menus and windows grow a little from where they were opened, and close at once. */
+
+.menu-list {
+  transform-origin: top right;
+  animation: menu-in 140ms var(--ease-out);
+}
+
+.user-popover {
+  transform-origin: bottom center;
+  animation: menu-in 140ms var(--ease-out);
+}
+
+:is(.page-viewer[open], .auth-card, .tour) {
+  animation: menu-in var(--move) var(--ease-out);
+}
+
+.page-viewer::backdrop,
+.auth-overlay {
+  animation: fade-in var(--move) ease-out;
+}
+
+:is(.letter-editor, .paragraph-editor, .request-reply, .composer .attached-order, .source-words, .delete-check) {
+  animation: rise 180ms var(--ease-out);
+}
+
+/* Messages that arrive while the chat is being looked at. */
+
+.turn-new {
+  animation: rise 260ms var(--ease-out);
+}
+
+/* Back from the editor, a letter is not a new message any more. */
+.letter-reopened > .letter-body {
+  animation: fade-in 160ms ease-out;
+}
+
+/* Waiting for a reply: a page that is read, then written on. */
 
 .thinking {
   align-items: center;
-  gap: 18px;
 }
 
 .think-page {
@@ -10,18 +144,18 @@
   display: flex;
   flex: none;
   flex-direction: column;
-  gap: 7px;
-  width: 58px;
-  height: 74px;
-  padding: 13px 11px;
+  gap: 5px;
+  width: 40px;
+  height: 50px;
+  padding: 9px 7px;
   overflow: hidden;
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: 7px;
   background: var(--surface);
 }
 
 .think-page i {
-  height: 4px;
+  height: 3px;
   border-radius: 999px;
   background: var(--off);
   transform-origin: left;
@@ -44,41 +178,31 @@
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .thinking {
-    animation: rise 0.35s ease-out backwards;
+  .skeleton i {
+    animation: pulse 1.6s ease-in-out infinite;
   }
 
-  /* Searching: a light passes down the page and each line lights up under it. */
-  .think-page.is-searching::after {
+  .thinking {
+    animation: rise 260ms var(--ease-out);
+  }
+
+  .think-text,
+  .working {
+    animation: pulse 2s ease-in-out infinite;
+  }
+
+  /* Reading: a light passes down the page. */
+  .think-page.is-searching::after,
+  .read-doc::after {
     position: absolute;
     top: 0;
     right: 0;
     left: 0;
-    height: 26px;
-    border-bottom: 2px solid #ef6a4e;
+    height: 14px;
+    border-bottom: 2px solid var(--coral);
     background: linear-gradient(transparent, rgb(239 106 78 / 0.28));
     content: "";
     animation: scan 1.5s ease-in-out infinite alternate;
-  }
-
-  .think-page.is-searching i {
-    animation: lit 1.5s ease-in-out infinite alternate;
-  }
-
-  .think-page.is-searching i:nth-child(2) {
-    animation-delay: 0.12s;
-  }
-
-  .think-page.is-searching i:nth-child(3) {
-    animation-delay: 0.24s;
-  }
-
-  .think-page.is-searching i:nth-child(4) {
-    animation-delay: 0.36s;
-  }
-
-  .think-page.is-searching i:nth-child(5) {
-    animation-delay: 0.48s;
   }
 
   /* Writing: the lines are written one after another. */
@@ -102,141 +226,38 @@
     animation-delay: 1s;
   }
 
-  .think-text {
-    background: linear-gradient(90deg, var(--muted) 35%, #ef6a4e 50%, var(--muted) 65%) 100% 0 /
-      300% 100%;
-    background-clip: text;
-    color: transparent;
-    animation: shimmer 2.4s linear infinite;
+  .read-bar::after {
+    animation: slide 1.5s ease-in-out infinite;
   }
 
-  /* The message box has a light running round its edge while a reply is on its way. */
-  .composer-busy {
-    /* 1px more border and 1px less padding, so nothing moves when it starts. */
-    padding: 13px 13px 9px 17px;
-    border: 2px solid transparent;
-    background:
-      linear-gradient(var(--surface-2), var(--surface-2)) padding-box,
-      conic-gradient(
-          from var(--turn),
-          var(--border) 0 60%,
-          #f3b9a8 78%,
-          #ef6a4e 92%,
-          var(--border) 100%
-        )
-        border-box;
-    animation: orbit 2.8s linear infinite;
-  }
-
-  /* Menus, pages and chats that open: one short movement, the same everywhere. */
-  .chat-popover,
-  .user-popover,
-  .rule-question,
-  .letter-editor,
-  .paragraph-editor,
-  .composer .attached-order,
-  .messages-swapped {
-    animation: rise 0.22s ease-out backwards;
-  }
-
-  .page-viewer[open] {
-    animation: rise 0.25s ease-out backwards;
-  }
-
-  .page-viewer::backdrop {
-    animation: fade 0.25s ease-out backwards;
-  }
-
-  /* Arriving messages */
-  .turn-new .bubble-user {
-    transform-origin: bottom right;
-    animation: pop 0.28s ease-out backwards;
-  }
-
-  .turn-new .bubble-error {
-    animation: rise 0.3s ease-out backwards;
-  }
-
-  .turn-new .bubble-assistant .prose,
-  .turn-new .letter-body {
-    mask: linear-gradient(#000 45%, transparent 62%) 0 0 / 100% 300% no-repeat;
-    animation: reveal 1s ease-out backwards;
-  }
-
-  .turn-new .letter-body {
-    animation-duration: 1.6s;
-  }
-
-  /* The colours are marked on the letter once its text is there. */
-  .turn-new .letter-body .seg {
-    animation: mark 0.7s ease-out 1.2s backwards;
-  }
-
-  .turn-new :is(.bubble-label, .copy-row, .legend, .letter-issues, .interpreted) {
-    animation: rise 0.4s ease-out 0.35s backwards;
-  }
-
-  /* Back from the editor, the letter is not a new message any more. */
-  .turn-new .letter-reopened .letter-body {
-    mask: none;
-    animation: fade 0.25s ease-out backwards;
-  }
-
-  .turn-new .letter-reopened :is(.letter-body .seg, .legend, .copy-row) {
-    animation: none;
-  }
-
-  .turn-new :is(.source, .options li, .questions li) {
-    animation: rise 0.45s ease-out 0.5s backwards;
-  }
-
-  .turn-new :is(.source, .options li, .questions li):nth-child(2) {
-    animation-delay: 0.62s;
-  }
-
-  .turn-new :is(.source, .options li, .questions li):nth-child(3) {
-    animation-delay: 0.74s;
-  }
-
-  .turn-new :is(.source, .options li, .questions li):nth-child(n + 4) {
-    animation-delay: 0.86s;
+  .paper {
+    scroll-behavior: smooth;
   }
 }
 
-@property --turn {
-  inherits: false;
-  initial-value: 0deg;
-  syntax: "<angle>";
-}
+/* Less motion: the sidebar and the menus only fade. */
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-new(.sidebar-in),
+  :is(.menu-list, .user-popover, .page-viewer[open], .auth-card, .tour) {
+    animation-name: fade-in;
+  }
 
-@keyframes orbit {
-  to {
-    --turn: 360deg;
+  ::view-transition-old(.sidebar-out) {
+    animation-name: fade-out;
+  }
+
+  :is(.button, .icon-button, .chip, .task, .send, .new-chat, .guest-login, .auth-submit):active:not(:disabled) {
+    transform: none;
   }
 }
 
 @keyframes scan {
   from {
-    transform: translateY(-20px);
+    transform: translateY(-14px);
   }
 
   to {
-    transform: translateY(62px);
-  }
-}
-
-@keyframes lit {
-  0%,
-  30% {
-    background: var(--off);
-  }
-
-  55% {
-    background: #ef6a4e;
-  }
-
-  100% {
-    background: var(--off);
+    transform: translateY(40px);
   }
 }
 
@@ -257,41 +278,12 @@
   }
 }
 
-@keyframes shimmer {
+@keyframes slide {
+  from {
+    transform: translateX(-100%);
+  }
+
   to {
-    background-position: 0 0;
-  }
-}
-
-@keyframes rise {
-  from {
-    opacity: 0;
-    transform: translateY(12px);
-  }
-}
-
-@keyframes fade {
-  from {
-    opacity: 0;
-  }
-}
-
-@keyframes pop {
-  from {
-    opacity: 0;
-    transform: translateY(10px) scale(0.94);
-  }
-}
-
-@keyframes reveal {
-  from {
-    mask-position: 0 100%;
-  }
-}
-
-@keyframes mark {
-  from {
-    border-color: transparent;
-    background-color: transparent;
+    transform: translateX(300%);
   }
 }

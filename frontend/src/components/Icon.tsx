@@ -12,6 +12,16 @@ const PATHS = {
   close: "M6 6l12 12M18 6L6 18",
   chat: "M5 5h14v10h-8.5L6 19v-4H5z",
   lock: "M7 11V8a5 5 0 0 1 10 0v3M6 11h12v9H6z",
+  search: "M11 5a6 6 0 1 0 0 12 6 6 0 0 0 0-12zM15.5 15.5L20 20",
+  court: "M4 9l8-5 8 5M5 9h14M7 12v5M12 12v5M17 12v5M4 20h16",
+  drafts: "M8 3h7l4 4v10H8zM15 3v4h4M5 7v14h10",
+  book: "M5 5a2 2 0 0 1 2-2h12v15H7a2 2 0 0 0-2 2zM5 20a2 2 0 0 0 2 1h12v-3",
+  people: "M9 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM3.5 19a5.5 5.5 0 0 1 11 0M16 11a2.6 2.6 0 1 0-1-5M17 14a5 5 0 0 1 3.5 5",
+  back: "M19 12H5M11 6l-6 6 6 6",
+  down: "M6 9.5l6 6 6-6",
+  check: "M5 12.5l4.5 4.5L19 7.5",
+  bin: "M5 7h14M10 7V4.5h4V7M7 7l1 12.5h8L17 7M10.5 10.5v5.5M13.5 10.5v5.5",
+  alert: "M12 4l9 16H3zM12 10v4.5M12 17.2v.2",
 } as const;
 
 export type IconName = keyof typeof PATHS;

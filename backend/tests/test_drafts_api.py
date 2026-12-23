@@ -283,10 +283,34 @@ def test_bad_values_and_unknown_fields_are_refused(
             f"{API}/drafts/{draft['id']}", json={"revision": draft["revision"], "fields": body}
         )
         assert response.status_code == 422, body
+    # The reason is written for the officer: the page shows it under the detail.
+    typed = {"revision": draft["revision"], "fields": {"order_date": "22.13.2023"}}
+    refused = client.patch(f"{API}/drafts/{draft['id']}", json=typed).json()["error"]
+    assert refused["code"] == "DETAIL_REFUSED"
+    assert refused["message"].endswith("must be a date as DD.MM.YYYY.")
     unknown = client.post(
         f"{API}/drafts", json={"document_id": draft["document_id"], "template": "no_such_template"}
     )
     assert unknown.status_code == 422
+
+
+def test_every_draft_is_listed_with_its_order_and_what_is_left(
+    app: FastAPI, client: TestClient, tmp_path: Path, engine: Engine
+) -> None:
+    order = order_document(app, client, tmp_path)
+    first, second = new_draft(client, order), new_draft(client, order)
+    done = complete(client, first)  # saved last, so it comes first
+    listed = client.get(f"{API}/drafts").json()
+    assert [(d["id"], d["to_do"]) for d in listed] == [
+        (first["id"], len(blocking(done))),
+        (second["id"], len(blocking(second))),
+    ]
+    assert len(blocking(done)) < len(blocking(second))
+    assert {d["order"] for d in listed} == {"order.pdf"}
+    assert client.get(f"{API}/documents/{order}/drafts").json() == listed
+    with engine.begin() as conn:
+        conn.execute(text("UPDATE drafts SET owner_id = 'someone-else'"))
+    assert client.get(f"{API}/drafts").json() == []
 
 
 def test_edited_directions_are_checked_again(

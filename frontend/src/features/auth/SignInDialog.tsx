@@ -66,7 +66,7 @@ export function SignInDialog({ config, initialMode, onClose }: Props) {
         <p className="auth-subtitle">
           {signingUp
             ? "Chat with your PDFs and draft letters from them."
-            : "Sign in to chat with your PDFs."}
+            : "Sign in to ask about the rules and prepare letters."}
         </p>
 
         <form className="auth-form" onSubmit={submit} noValidate>

@@ -3,7 +3,7 @@ import { render } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { vi } from "vitest";
 
-import type { ChatListItem, ChatResponse, Citation, DocumentView } from "../api/types";
+import type { ChatListItem, ChatResponse, Citation, DocumentView, DraftSummary } from "../api/types";
 
 export function renderWithClient(ui: ReactElement) {
   const client = new QueryClient({
@@ -38,9 +38,13 @@ export const fakeTopics: string[] = [];
 /** Earlier chats the fake backend lists for any document; set per test, cleared after each. */
 export const fakeChats: ChatListItem[] = [];
 
+/** The drafts the fake backend lists; set per test, cleared after each. */
+export const fakeDrafts: DraftSummary[] = [];
+
 /** Background requests the whole app makes. With `withBackground` they are answered here. */
 function ambient(path: string): Reply | null {
   if (path === "/auth/usage") return { json: USAGE };
+  if (path === "/drafts") return { json: fakeDrafts };
   if (path.endsWith("/topics")) return { json: { topics: fakeTopics } };
   if (path.startsWith("/chat/conversations")) return { json: fakeChats };
   return null;

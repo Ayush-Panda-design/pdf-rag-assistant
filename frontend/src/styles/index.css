@@ -1,8 +1,9 @@
 @import "./base.css";
 @import "./layout.css";
+@import "./home.css";
 @import "./chat.css";
 @import "./documents.css";
+@import "./drafting.css";
 @import "./auth.css";
 @import "./onboarding.css";
 @import "./motion.css";
-@import "./polish.css";

@@ -125,6 +125,8 @@ class DraftSummary(BaseModel):
     id: uuid.UUID
     template: str
     title: str
+    order: str | None = Field(description="The court order's file name; null without an order.")
+    to_do: int = Field(description="How many points still block the download.")
     created_at: datetime
     updated_at: datetime
     exported_at: datetime | None

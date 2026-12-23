@@ -1,7 +1,9 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { MutationObserver, queryOptions, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useCallback } from "react";
 
 import { authKeys } from "./auth";
-import { draftKeys } from "./drafts";
+import { documentQuery } from "./documents";
+import { draftKeys, draftQuery } from "./drafts";
 import { ApiError, download, patchJson, postJson, request } from "./client";
 import type {
   ChatHistory,
@@ -30,32 +32,37 @@ export function saveLetter(messageId: string, body: UpdateLetterRequest): Promis
   return patchJson<ChatResponse>(`/chat/messages/${messageId}/letter`, body);
 }
 
-/** The saved chat for a document. It is read once; after that the open chat is the truth. */
-export function useChatHistory(documentId: string | null, enabled: boolean) {
-  return useQuery({
-    queryKey: ["chat-history", documentId],
-    enabled: enabled && documentId !== null,
-    staleTime: Infinity,
-    gcTime: 0,
-    queryFn: () => request<ChatHistory>(`/chat/history?document_id=${documentId}`),
+/** One saved chat about a document; without an id, the one used last. */
+export function savedChatQuery(documentId: string, chatId: string | null) {
+  const which = chatId ? `&conversation_id=${chatId}` : "";
+  return queryOptions({
+    queryKey: ["chat-history", documentId, chatId] as const,
+    staleTime: 60_000, // read ahead, it is used if it is opened soon
+    gcTime: 60_000,
+    queryFn: () => request<ChatHistory>(`/chat/history?document_id=${documentId}${which}`),
   });
+}
+
+/** Starts reading a chat that is about to be opened, while the pointer is still on its way. */
+export function useReadAhead() {
+  const queryClient = useQueryClient();
+  return useCallback(
+    (documentId: string, chatId: string | null = null) => {
+      void queryClient.prefetchQuery(savedChatQuery(documentId, chatId));
+      if (!chatId) void queryClient.prefetchQuery({ ...documentQuery(documentId), staleTime: 60_000 });
+    },
+    [queryClient],
+  );
 }
 
 const chatListKey = (documentId: string) => ["chats", documentId] as const;
 
 /** Every saved chat about a document, the one used last first. */
-export function useChats(documentId: string) {
+export function useChats(documentId: string | null) {
   return useQuery({
-    queryKey: chatListKey(documentId),
+    queryKey: chatListKey(documentId ?? ""),
+    enabled: documentId !== null,
     queryFn: () => request<ChatListItem[]>(`/chat/conversations?document_id=${documentId}`),
-  });
-}
-
-/** Reads one saved chat, to show it in place of the open one. */
-export function useOpenChat(documentId: string) {
-  return useMutation({
-    mutationFn: (chatId: string) =>
-      request<ChatHistory>(`/chat/history?document_id=${documentId}&conversation_id=${chatId}`),
   });
 }
 
@@ -103,18 +110,28 @@ export async function sendChat(
   }
 }
 
-export function useSendMessage() {
+/**
+ * Sends one message. The chat keeps track of it (useChatSessions), so nothing here redraws the
+ * page: that would cut short its movement when a message opens a chat.
+ */
+export function useSendMessage(): (body: ChatRequest) => Promise<ChatResponse> {
   const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: (body: ChatRequest) => sendChat({ ...body, timezone: browserTimeZone() }),
-    // Keep the "messages left today" line in the sidebar honest.
-    onSuccess: (response, sent) => {
-      void queryClient.invalidateQueries({ queryKey: chatListKey(sent.document_id) });
-      // The message may have changed a court document that was opened before.
-      if (response.draft) {
-        void queryClient.invalidateQueries({ queryKey: draftKeys.one(response.draft.id) });
-      }
-    },
-    onSettled: () => void queryClient.invalidateQueries({ queryKey: authKeys.usage }),
-  });
+  return useCallback(
+    (body) =>
+      new MutationObserver(queryClient, {
+        mutationFn: (sent: ChatRequest) => sendChat({ ...sent, timezone: browserTimeZone() }),
+        onSuccess: (response: ChatResponse, sent) => {
+          void queryClient.invalidateQueries({ queryKey: chatListKey(sent.document_id) });
+          if (response.draft) {
+            // The message has made this court document, or changed one that was opened before.
+            // It is what the officer opens next, so it is fetched already.
+            void queryClient.prefetchQuery(draftQuery(response.draft.id));
+            void queryClient.invalidateQueries({ queryKey: draftKeys.list });
+          }
+        },
+        // Keep the "messages left today" line in the sidebar honest.
+        onSettled: () => void queryClient.invalidateQueries({ queryKey: authKeys.usage }),
+      }).mutate(body),
+    [queryClient],
+  );
 }

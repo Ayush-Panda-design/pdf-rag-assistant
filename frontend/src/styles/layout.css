@@ -30,28 +30,44 @@
 .page {
   flex: 1;
   min-height: 0;
+  border-radius: inherit;
+}
+
+/* Each page scrolls in its own area, over the whole width, and leaves room for the scrollbar:
+   nothing moves sideways when it appears. Positioned, so that hidden labels scroll along. */
+:is(.home, .library, .messages, .paper, .draft-panel) {
+  position: relative;
+  overflow-y: auto;
+  scrollbar-color: rgb(42 41 39 / 0.25) transparent;
+  scrollbar-gutter: stable both-edges;
 }
 
 .page-note {
-  display: grid;
-  place-items: center;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
   height: 100%;
   padding: 24px;
   color: var(--muted);
+  text-align: center;
 }
 
+/* A visitor's way in. Everyone else has no bar here, only the page. */
 .topbar {
   display: flex;
+  flex: none;
   align-items: center;
+  justify-content: flex-end;
   gap: 8px;
-  min-height: 60px;
-  padding: 10px 20px;
+  min-height: 56px;
+  padding: 8px 20px;
 }
 
-.topbar-auth {
-  display: flex;
-  gap: 8px;
-  margin-left: auto;
+.topbar .open-sidebar {
+  margin-right: auto;
 }
 
 .scrim {
@@ -86,10 +102,6 @@
   white-space: nowrap;
 }
 
-.sidebar .icon-button:hover {
-  background: var(--side-hover);
-}
-
 .new-chat,
 .side-item,
 .side-link {
@@ -102,17 +114,16 @@
   background: transparent;
   font-size: 0.92rem;
   text-align: left;
+  transition:
+    transform var(--press) var(--ease-out),
+    background-color var(--press) var(--ease-out);
 }
 
 .new-chat {
   flex: none;
-  margin: 28px 0 14px;
+  margin: 24px 0 12px;
   padding: 12px 14px;
   background: var(--side-active);
-}
-
-.new-chat:hover {
-  background: rgb(255 255 255 / 0.22);
 }
 
 .side-nav {
@@ -126,14 +137,29 @@
   padding: 9px 14px;
 }
 
-.side-item:hover,
-.side-link:hover {
-  background: var(--side-hover);
+:is(.side-item, .side-link).side-active {
+  background: var(--side-active);
 }
 
-.side-item.side-active,
-.side-link.side-active {
-  background: var(--side-active);
+@media (hover: hover) {
+  .new-chat:hover {
+    background: rgb(255 255 255 / 0.22);
+  }
+
+  .sidebar .icon-button:hover,
+  :is(.side-item, .side-link):hover {
+    background: var(--side-hover);
+  }
+
+  :is(.side-item, .side-link).side-active:hover,
+  .user-button:hover {
+    background: var(--side-active);
+  }
+
+  .guest-login:hover,
+  .user-item:hover:not(:disabled) {
+    background: var(--surface-2);
+  }
 }
 
 .side-count {
@@ -150,10 +176,10 @@
 .side-section {
   flex: 1;
   min-height: 60px;
-  margin-top: 26px;
+  margin-top: 24px;
   overflow-y: auto;
-  scrollbar-width: thin;
   scrollbar-color: rgb(255 255 255 / 0.3) transparent;
+  scrollbar-width: thin;
 }
 
 /* Rulebooks take the room they need; the person's own documents scroll. */
@@ -168,9 +194,9 @@
 .side-title {
   margin-bottom: 8px;
   padding: 0 14px;
+  color: var(--side-muted);
   font-family: inherit;
   font-size: 0.88rem;
-  color: var(--side-muted);
 }
 
 .side-list {
@@ -196,14 +222,24 @@
 }
 
 .side-status {
-  font-size: 0.76rem;
   color: var(--side-muted);
+  font-size: 0.76rem;
 }
 
 .side-hint {
   padding: 0 14px;
-  font-size: 0.88rem;
   color: var(--side-muted);
+  font-size: 0.88rem;
+}
+
+.sidebar .skeleton {
+  gap: 6px;
+  padding: 0 4px;
+}
+
+.sidebar .skeleton i {
+  height: 34px;
+  background: rgb(255 255 255 / 0.14);
 }
 
 .guest-card {
@@ -225,10 +261,39 @@
   background: #fff;
   color: var(--ink);
   font-weight: 600;
+  transition: transform var(--press) var(--ease-out);
 }
 
-.guest-login:hover {
-  background: var(--surface-2);
+/* What is left of today's messages */
+
+.usage-note {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 12px 12px 0;
+  font-size: 0.78rem;
+}
+
+.usage-low {
+  color: #ffd2c6;
+  font-weight: 600;
+}
+
+.usage-bar {
+  height: 4px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: rgb(255 255 255 / 0.18);
+}
+
+.usage-fill {
+  height: 100%;
+  border-radius: inherit;
+  background: #fff;
+}
+
+.usage-fill.is-low {
+  background: #ff9b82;
 }
 
 /* Account menu */
@@ -236,7 +301,7 @@
 .user-menu {
   position: relative;
   flex: none;
-  margin-top: 14px;
+  margin-top: 12px;
 }
 
 .user-button {
@@ -251,23 +316,28 @@
   text-align: left;
 }
 
-.user-button:hover,
 .user-button[aria-expanded="true"] {
   background: var(--side-active);
 }
 
 .avatar {
+  display: grid;
   flex: none;
+  place-items: center;
   width: 32px;
   height: 32px;
+  border: 1px solid var(--border);
   border-radius: 50%;
+  background: var(--surface);
   object-fit: cover;
 }
 
+.avatar .brand-mark {
+  width: 18px;
+  height: 18px;
+}
+
 .avatar-initials {
-  display: grid;
-  place-items: center;
-  background: #fff;
   color: var(--ink);
   font-size: 0.78rem;
   font-weight: 600;
@@ -293,7 +363,7 @@
   padding: 8px;
   border-radius: var(--radius);
   background: var(--surface);
-  box-shadow: 0 12px 32px rgb(0 0 0 / 0.25);
+  box-shadow: var(--shadow-high);
   color: var(--text);
 }
 
@@ -361,10 +431,6 @@
   text-align: left;
 }
 
-.user-item:hover:not(:disabled) {
-  background: var(--surface-2);
-}
-
 .user-item:disabled {
   opacity: 0.5;
 }
@@ -397,7 +463,7 @@
   }
 
   .topbar {
-    min-height: 56px;
+    min-height: 52px;
     padding: 8px 12px;
   }
 }

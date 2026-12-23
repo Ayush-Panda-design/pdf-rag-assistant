@@ -83,7 +83,7 @@ def fake_llm(
 
     def handler(messages: Sequence[LLMMessage]) -> BaseModel:
         system = system_of(messages)
-        if system == INTENT_SYSTEM_PROMPT:
+        if system.startswith(INTENT_SYSTEM_PROMPT):
             latest = _latest_message(messages)
             return IntentOutput(
                 intent=intent(messages) if callable(intent) else intent,  # type: ignore[arg-type]

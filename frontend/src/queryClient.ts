@@ -2,6 +2,7 @@ import { MutationCache, QueryCache, QueryClient } from "@tanstack/react-query";
 
 import { ApiError } from "./api/client";
 import { authKeys } from "./api/auth";
+import { KEPT } from "./lib/useKept";
 
 /**
  * Retry transient failures (network, 5xx) a couple of times; never retry a 4xx.
@@ -21,6 +22,7 @@ export function createQueryClient(): QueryClient {
       },
     },
   });
+  client.setQueryDefaults([KEPT], { gcTime: Infinity });
   return client;
 }
 

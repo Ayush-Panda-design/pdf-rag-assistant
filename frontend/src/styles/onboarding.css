@@ -37,14 +37,7 @@
 .tour-scene {
   width: 100%;
   max-width: 300px;
-  animation: tour-in 0.35s ease-out;
-}
-
-@keyframes tour-in {
-  from {
-    opacity: 0;
-    transform: translateY(10px);
-  }
+  animation: rise 260ms var(--ease-out);
 }
 
 .tour-drop {
@@ -190,7 +183,6 @@
   height: 7px;
   border-radius: 999px;
   background: var(--off);
-  transition: width 0.2s;
 }
 
 .tour-dot.is-on {
@@ -206,15 +198,5 @@
 
   .tour-foot {
     padding: 16px 20px 20px;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .tour-scene {
-    animation: none;
-  }
-
-  .tour-dot {
-    transition: none;
   }
 }
