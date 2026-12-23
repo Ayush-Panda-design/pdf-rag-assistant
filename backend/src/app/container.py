@@ -12,14 +12,17 @@ from app.core.breaker import CircuitBreaker
 from app.core.config import Settings
 from app.core.errors import ProviderNotConfigured, StorageUnavailable
 from app.core.logging import register_secret
+from app.core.sarvam import SarvamApi
 from app.identity.google import GoogleIdTokenVerifier
 from app.llm.base import LLMClient
 from app.llm.gemini_client import GeminiLLMClient
+from app.llm.sarvam_client import SarvamLLMClient
 from app.rag.chunker import SectionChunker
 from app.rag.gemini_embedder import GeminiEmbedder
 from app.rag.gemini_keys import GeminiCredential, GeminiKeyManager
 from app.rag.pdf_loader import PyMuPdfLoader
 from app.rag.ports import Embedder
+from app.rag.sarvam_embedder import SarvamEmbedder
 from app.repositories.documents import DocumentRepository
 from app.repositories.jobs import PostgresJobQueue
 from app.repositories.retrieval import PgChunkReader, PgHybridRetriever
@@ -171,6 +174,18 @@ def gemini_credentials(settings: Settings) -> list[GeminiCredential]:
     return credentials
 
 
+def sarvam_api(settings: Settings) -> SarvamApi:
+    if settings.sarvam_api_key is None or not settings.sarvam_api_base_url:
+        raise ProviderNotConfigured("Sarvam settings are incomplete.")
+    api_key = settings.sarvam_api_key.get_secret_value().strip()
+    register_secret(api_key)
+    return SarvamApi(
+        api_key=api_key,
+        base_url=settings.sarvam_api_base_url,
+        timeout_seconds=settings.llm_timeout_seconds,
+    )
+
+
 def build_embedder(settings: Settings) -> Embedder:
     if settings.embedding_provider == "gemini":
         credentials = gemini_credentials(settings)
@@ -191,7 +206,28 @@ def build_embedder(settings: Settings) -> Embedder:
             retry_max_delay=settings.embedding_retry_max_seconds,
             base_url=settings.gemini_api_base_url,
         )
+    if settings.embedding_provider == "sarvam":
+        if not settings.sarvam_embedding_model or settings.embedding_dim is None:
+            raise ProviderNotConfigured("Sarvam embedding settings are incomplete.")
+        return SarvamEmbedder(
+            api=sarvam_api(settings),
+            model=settings.sarvam_embedding_model,
+            dimension=settings.embedding_dim,
+            batch_size=settings.embedding_batch_size,
+            requests_per_minute=settings.sarvam_embedding_requests_per_minute,
+            max_retries=settings.embedding_max_retries,
+            query_max_retries=settings.llm_max_retries,
+            retry_base_delay=settings.embedding_retry_base_seconds,
+            retry_max_delay=settings.embedding_retry_max_seconds,
+        )
     raise ProviderNotConfigured("The local embedding provider is not implemented yet.")
+
+
+def _breaker(settings: Settings) -> CircuitBreaker:
+    return CircuitBreaker(
+        failure_threshold=settings.llm_breaker_failures,
+        reset_seconds=settings.llm_breaker_reset_seconds,
+    )
 
 
 def build_llm(settings: Settings) -> LLMClient:
@@ -205,10 +241,19 @@ def build_llm(settings: Settings) -> LLMClient:
             timeout_seconds=settings.llm_timeout_seconds,
             max_retries=settings.llm_max_retries,
             base_url=settings.gemini_api_base_url,
-            breaker=CircuitBreaker(
-                failure_threshold=settings.llm_breaker_failures,
-                reset_seconds=settings.llm_breaker_reset_seconds,
-            ),
+            breaker=_breaker(settings),
+        )
+    if settings.llm_provider == "sarvam":
+        if not settings.sarvam_model:
+            raise ProviderNotConfigured("Sarvam LLM settings are incomplete.")
+        effort = settings.sarvam_reasoning_effort
+        return SarvamLLMClient(
+            api=sarvam_api(settings),
+            model=settings.sarvam_model,
+            max_output_tokens=settings.sarvam_max_output_tokens,
+            reasoning_effort=None if effort == "off" else effort,
+            max_retries=settings.llm_max_retries,
+            breaker=_breaker(settings),
         )
     raise ProviderNotConfigured("The Claude provider is not implemented yet.")
 

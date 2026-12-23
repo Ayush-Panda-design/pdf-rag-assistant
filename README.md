@@ -13,7 +13,7 @@ backend/src/app/
   core/          config, errors, logging, request context   (imports nothing else)
   prompt.py      every prompt and fixed user-facing text    (imports nothing else)
   db/            engine and session factory
-  llm/           LLMClient protocol (Gemini, Claude, fakes)
+  llm/           LLMClient protocol (Gemini, Sarvam, fakes)
   rag/           loader, chunker, embedder, retriever protocols
   storage/       FileStorage protocol
   jobs/          JobQueue protocol
@@ -72,6 +72,26 @@ for the free tier; raise it on a paid key), saves each part, and when the daily 
 and carries on by itself later (`JOB_QUOTA_PAUSE_MINUTES`). A 500-page manual takes about an hour, or
 several days if the daily limit is reached. The embedding
 model must return one vector per text; `gemini-embedding-2` merges a batch into one and will not work.
+
+### Use Sarvam instead of Gemini
+
+Set these in `backend/.env` and restart. `LLM_PROVIDER` (chat and drafting) and `EMBEDDING_PROVIDER`
+(search) are separate, so either can stay on Gemini.
+
+```
+LLM_PROVIDER=sarvam
+EMBEDDING_PROVIDER=sarvam
+SARVAM_API_KEY=<your key>
+SARVAM_API_BASE_URL=https://api.sarvam.ai
+SARVAM_MODEL=sarvam-105b
+SARVAM_EMBEDDING_MODEL=embeddinggemma-2
+EMBEDDING_DIM=768
+```
+
+After changing `EMBEDDING_PROVIDER`, delete each document and upload it again (uploading alone
+returns the stored copy): search data made by another model cannot be compared, and the app answers
+`EMBEDDING_MISMATCH`. `LLM_QUOTA_EXHAUSTED` with Sarvam means
+the account is out of credits.
 
 ## Accounts, sign-in and limits
 

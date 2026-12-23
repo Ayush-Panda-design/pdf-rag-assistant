@@ -287,8 +287,22 @@ python -m app.cli documents reprocess --dry-run   # list them
 python -m app.cli documents reprocess
 ```
 
-Drafting sends the order's text to the configured model. Court papers are confidential: use a
-paid Gemini or Vertex AI key, not the free tier, which may use what it is sent.
+Drafting sends the order's text to the configured model. Court papers are confidential. With
+Sarvam, set a retention period first (see "Using Sarvam"). With Gemini, use a paid Gemini or Vertex
+AI key, not the free tier, which may use what it is sent.
+
+## Using Sarvam
+
+1. In Render add `SARVAM_API_KEY`. In `render.yaml` set `LLM_PROVIDER` and `EMBEDDING_PROVIDER` to
+   `sarvam`. Add the key first: without it the app refuses to start.
+2. Delete each document and upload it again (uploading alone returns the stored copy). Search data
+   made with Gemini cannot be used with Sarvam.
+3. In Sarvam, open **Settings → Workspace → Data policy** and choose a retention period. Until you
+   do, it keeps what it is sent indefinitely. Do this before sending court papers.
+
+Sarvam counts requests, not chunks: one request carries `EMBEDDING_BATCH_SIZE` chunks, paced at
+`SARVAM_EMBEDDING_REQUESTS_PER_MINUTE`. When the credits run out, documents pause and carry on after
+a top-up. The rest of this file's advice on limits is about Gemini.
 
 ## Long documents and the AI limits
 
