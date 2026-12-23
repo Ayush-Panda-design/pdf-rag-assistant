@@ -175,6 +175,7 @@ export interface DocumentView {
   error: string | null;
   page_count: number | null;
   created_at: string;
+  built_in: boolean;
   progress: DocumentProgress | null;
 }
 
@@ -336,6 +337,7 @@ export interface UploadResponse {
   error: string | null;
   page_count: number | null;
   created_at: string;
+  built_in: boolean;
   progress: DocumentProgress | null;
   duplicate: boolean;
   queued_ahead: number | null;

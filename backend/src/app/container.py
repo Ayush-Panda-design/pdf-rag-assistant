@@ -4,6 +4,7 @@ This is the only module that knows which implementation backs each protocol.
 """
 
 import logging
+from collections.abc import Sequence
 from pathlib import Path
 
 from sqlalchemy.orm import Session, sessionmaker
@@ -20,6 +21,7 @@ from app.llm.sarvam_client import SarvamLLMClient
 from app.rag.chunker import SectionChunker
 from app.rag.gemini_embedder import GeminiEmbedder
 from app.rag.gemini_keys import GeminiCredential, GeminiKeyManager
+from app.rag.library import LibraryBook, read_library
 from app.rag.pdf_loader import PyMuPdfLoader
 from app.rag.ports import Embedder
 from app.rag.sarvam_embedder import SarvamEmbedder
@@ -37,6 +39,7 @@ from app.services.idempotency import IdempotencyService
 from app.services.ingestion import IngestionProcessor
 from app.services.intent import IntentClassifier
 from app.services.letters import LetterResponder
+from app.services.library import LibraryLoader
 from app.services.outbox_relay import OutboxRelay
 from app.services.qa import QAResponder
 from app.services.search import SearchService
@@ -269,6 +272,7 @@ class Container:
         llm: LLMClient | None = None,
         google: GoogleVerifier | None = None,
         storage: FileStorage | None = None,
+        books: Sequence[LibraryBook] | None = None,
     ) -> None:
         self._settings = settings
         self._session_factory = session_factory
@@ -287,6 +291,12 @@ class Container:
             chunk_size=settings.chunk_size_chars, overlap=settings.chunk_overlap_chars
         )
         self.embedder = embedder or build_embedder(settings)
+        if books is None:
+            books = read_library() if settings.library_enabled else []
+        self.library = LibraryLoader(
+            session_factory=session_factory, embedder=self.embedder, books=books
+        )
+        self._book_topics = {book.document_id: book.topics for book in books}
         self.processor = IngestionProcessor(
             session_factory=session_factory,
             storage=self.storage,
@@ -373,7 +383,7 @@ class Container:
         return DraftingService(session=session, llm=self.llm, temperature=0.0)
 
     def document_service(self, session: Session) -> DocumentService:
-        return DocumentService(session, self.storage)
+        return DocumentService(session, self.storage, book_topics=self._book_topics)
 
     def search_service(self, session: Session) -> SearchService:
         return SearchService(
@@ -408,4 +418,5 @@ class Container:
             ),
             formats=FormatPicker(llm=self.llm),
             drafting=self.drafting_service(session),
+            book_topics=self._book_topics,
         )

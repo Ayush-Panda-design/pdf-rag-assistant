@@ -20,6 +20,8 @@ class DocumentView(BaseModel):
     error: str | None
     page_count: int | None
     created_at: datetime
+    # A book that comes with the app: everyone can ask about it and nobody can delete it.
+    built_in: bool = False
     # Only while a document is processing, once there is something to report.
     progress: DocumentProgress | None = None
 

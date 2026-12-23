@@ -78,6 +78,16 @@ export const READY_DOC: DocumentView = {
   page_count: 3,
   progress: null,
   created_at: "2026-01-01T00:00:00Z",
+  built_in: false,
+};
+
+/** A book that comes with the app. */
+export const BOOK: DocumentView = {
+  ...READY_DOC,
+  id: "book-1",
+  filename: "The Example Manual",
+  page_count: 555,
+  built_in: true,
 };
 
 export const CITATION: Citation = {

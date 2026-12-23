@@ -7,6 +7,7 @@ import type { ChatHistory, DocumentView } from "./api/types";
 import { AuthContext } from "./features/auth/AuthContext";
 import {
   apiError,
+  BOOK,
   chatResponse,
   CITATION,
   fakeTopics,
@@ -64,6 +65,49 @@ describe("with no document selected", () => {
     );
     renderWithClient(<App />);
     await waitFor(() => expect(localStorage.getItem("pdfrag.selectedDocument")).toBeNull());
+  });
+});
+
+describe("a book built into the app", () => {
+  const withBook = (documents: DocumentView[]) =>
+    installFakeApi((call) => {
+      if (call.path === "/documents") return { json: documents };
+      if (call.path.startsWith("/chat/history")) return { json: { conversation_id: null, items: [] } };
+      const found = documents.find((d) => call.path === `/documents/${d.id}`);
+      if (found) return { json: found };
+      throw new Error(`unexpected request: ${call.method} ${call.path}`);
+    });
+
+  it("is offered on the new-chat page and opens without an upload", async () => {
+    withBook([BOOK]);
+    renderWithClient(<App />);
+    const books = await screen.findByRole("region", { name: "Rulebooks" });
+    expect(screen.queryByRole("region", { name: "Recent documents" })).not.toBeInTheDocument();
+    await userEvent.setup().click(within(books).getByRole("button", { name: /The Example Manual/ }));
+    expect(await screen.findByRole("heading", { name: "The Example Manual" })).toBeInTheDocument();
+    expect(message()).toBeEnabled();
+    expect(screen.queryByRole("button", { name: "Draft affidavit" })).not.toBeInTheDocument();
+  });
+
+  it("is listed apart from the person's own documents", async () => {
+    withBook([BOOK, READY_DOC]);
+    renderWithClient(<App />);
+    const books = await screen.findByRole("navigation", { name: "Rulebooks" });
+    expect(within(books).getByRole("button", { name: "The Example Manual" })).toBeInTheDocument();
+    const own = screen.getByRole("navigation", { name: "Your documents" });
+    expect(within(own).getByRole("button", { name: "policy.pdf" })).toBeInTheDocument();
+    expect(within(own).queryByRole("button", { name: "The Example Manual" })).not.toBeInTheDocument();
+    const recent = screen.getByRole("region", { name: "Recent documents" });
+    expect(within(recent).queryByText("The Example Manual")).not.toBeInTheDocument();
+  });
+
+  it("suggests the book when a message is sent with nothing open", async () => {
+    withBook([BOOK]);
+    renderWithClient(<App />);
+    await screen.findByRole("region", { name: "Rulebooks" });
+    await ask(userEvent.setup(), "When may I appeal?");
+    expect(screen.getByText(/Choose a rulebook below or add a PDF/)).toBeInTheDocument();
+    expect(message()).toHaveValue("When may I appeal?");
   });
 });
 

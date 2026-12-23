@@ -156,6 +156,15 @@
   scrollbar-color: rgb(255 255 255 / 0.3) transparent;
 }
 
+/* Rulebooks take the room they need; the person's own documents scroll. */
+.side-books {
+  flex: none;
+}
+
+.side-books + .side-section {
+  margin-top: 18px;
+}
+
 .side-title {
   margin-bottom: 8px;
   padding: 0 14px;

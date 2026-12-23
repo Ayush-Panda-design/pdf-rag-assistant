@@ -304,6 +304,10 @@ Sarvam counts requests, not chunks: one request carries `EMBEDDING_BATCH_SIZE` c
 `SARVAM_EMBEDDING_REQUESTS_PER_MINUTE`. When the credits run out, documents pause and carry on after
 a top-up. The rest of this file's advice on limits is about Gemini.
 
+The built-in Education Manual appears only with Sarvam embeddings. On the first start after the
+switch it shows as being set up for a minute or so; the log says `library_book_loaded` when it is
+done. It survives restarts, because it is in the database and not in the upload folder.
+
 ## Long documents and the AI limits
 
 Every chunk of a PDF counts as one Gemini request, so a 500-page manual is several thousand. The

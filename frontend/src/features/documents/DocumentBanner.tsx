@@ -2,6 +2,16 @@ import type { DocumentView } from "../../api/types";
 
 /** Explains why chatting is unavailable while a document is processing or failed. */
 export function DocumentBanner({ document }: { document: DocumentView }) {
+  if (document.built_in && document.status === "processing") {
+    return (
+      <p role="status" className="banner banner-info">
+        <span>
+          <strong>{document.filename}</strong> is being set up on the server. This happens once and
+          takes a minute or two. You can ask questions as soon as it's ready.
+        </span>
+      </p>
+    );
+  }
   if (document.status === "processing" && document.progress?.paused) {
     return (
       <p role="status" className="banner banner-info">

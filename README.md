@@ -98,6 +98,25 @@ returns the stored copy): search data made by another model cannot be compared, 
 `EMBEDDING_MISMATCH`. `LLM_QUOTA_EXHAUSTED` with Sarvam means
 the account is out of credits.
 
+## Books built into the app
+
+The Odisha Education Manual (555 pages) comes with the app: everyone who signs in sees it under
+**Rulebooks** and can ask about it or have letters written from it. Nobody uploads it, nobody can
+delete it, and it does not count towards anyone's limits. Each person's chats about it stay private.
+
+Its text and search data are in `backend/src/app/library/` (9 MB; the 99 MB PDF is not needed). At
+startup the app puts it in the database once, in the background, without calling an AI service.
+Later starts find it there. It takes about 55 MB of database space.
+
+- The search data was made with Sarvam's `embeddinggemma-2`. With any other `EMBEDDING_PROVIDER` or
+  model the book is hidden, and the log says `library_book_needs_other_embeddings`.
+- `LIBRARY_ENABLED=false` hides all built-in books.
+- To add or replace one, run `scripts/build_library.py` (its first lines show how) and commit the
+  folder. Keep the `--slug` when replacing, so that saved chats stay attached.
+- **The book's text becomes part of the repository.** Anyone who can read the repository can read it.
+- The PDF is a scan, and its text has reading errors. Answers show the page; check it before relying
+  on an exact figure.
+
 ## Accounts, sign-in and limits
 
 Visitors land in the chat and are asked to sign in when they send a message or upload a PDF; what

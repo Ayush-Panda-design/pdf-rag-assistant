@@ -20,6 +20,9 @@ const EXAMPLES = [
   "Write a letter based on this document",
 ];
 
+/** A whole book is too long to summarize in one answer. */
+const BOOK_EXAMPLES = ["Write a letter based on this document"];
+
 interface Props {
   document: DocumentView;
   session: ChatSession;
@@ -108,7 +111,7 @@ export function ChatWindow({ document, session, update, draft, setDraft, inputRe
       <header className="chat-header">
         <h1>{document.filename}</h1>
         {document.page_count !== null && <span className="hint">{document.page_count} pages</span>}
-        {onDraft && ready && (
+        {onDraft && ready && !document.built_in && (
           <button type="button" className="button pill chat-draft" onClick={() => onDraft()}>
             <Icon name="file" />
             Court documents
@@ -134,7 +137,7 @@ export function ChatWindow({ document, session, update, draft, setDraft, inputRe
             <EmptyChatArt />
             <h2>Ask about this document</h2>
             <p className="hint">
-              Answers come only from the PDF, with the pages they were found on.
+              Answers come only from {document.built_in ? "this book" : "the PDF"}, with the pages they were found on.
             </p>
             <div className="chips">
               {topics.map((topic) => (
@@ -148,7 +151,7 @@ export function ChatWindow({ document, session, update, draft, setDraft, inputRe
                   {topic}
                 </button>
               ))}
-              {EXAMPLES.map((example) => (
+              {(document.built_in ? BOOK_EXAMPLES : EXAMPLES).map((example) => (
                 <button
                   key={example}
                   type="button"

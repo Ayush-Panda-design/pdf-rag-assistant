@@ -1,5 +1,6 @@
 import { useUsage } from "../../api/auth";
 import { useDocuments } from "../../api/documents";
+import type { DocumentView } from "../../api/types";
 import { BrandMark, Icon } from "../../components/Icon";
 import { LoadingLines } from "../../components/Loading";
 import { useAuth } from "../auth/AuthContext";
@@ -20,18 +21,28 @@ interface Props {
   onShowTour: () => void;
 }
 
+function byOrigin(documents: DocumentView[], builtIn: boolean): DocumentView[] {
+  return documents.filter((document) => document.built_in === builtIn);
+}
+
 /** Each document has its own chat, so the list of documents is also the list of chats. */
-function DocumentLinks({ view, selectedId, onSelect }: Pick<Props, "view" | "selectedId" | "onSelect">) {
+function DocumentLinks({
+  view,
+  selectedId,
+  onSelect,
+  builtIn,
+}: Pick<Props, "view" | "selectedId" | "onSelect"> & { builtIn: boolean }) {
   const { isGuest } = useAuth();
   const { data, isError } = useDocuments(!isGuest);
 
   if (isGuest) return <p className="side-hint">Log in to upload PDFs and find them here.</p>;
   if (isError) return <p className="side-hint">Couldn't load your documents.</p>;
   if (!data) return <LoadingLines label="Loading documents…" lines={3} />;
-  if (data.length === 0) return <p className="side-hint">No documents yet.</p>;
+  const documents = byOrigin(data, builtIn);
+  if (documents.length === 0) return <p className="side-hint">No documents yet.</p>;
   return (
     <ul className="side-list">
-      {data.map((document) => {
+      {documents.map((document) => {
         const active = view === "chat" && document.id === selectedId;
         return (
           <li key={document.id}>
@@ -77,7 +88,9 @@ function UsageNote() {
 
 export function Sidebar(props: Props) {
   const { user, isGuest, openSignIn } = useAuth();
-  const count = useDocuments(!isGuest).data?.length ?? 0;
+  const documents = useDocuments(!isGuest).data ?? [];
+  const count = documents.length;
+  const hasBooks = byOrigin(documents, true).length > 0;
 
   return (
     <aside className="sidebar" aria-label="Sidebar">
@@ -127,11 +140,20 @@ export function Sidebar(props: Props) {
         )}
       </nav>
 
+      {hasBooks && (
+        <nav className="side-section side-books" aria-labelledby="books-title">
+          <h2 id="books-title" className="side-title">
+            Rulebooks
+          </h2>
+          <DocumentLinks {...props} builtIn />
+        </nav>
+      )}
+
       <nav className="side-section" aria-labelledby="documents-title">
         <h2 id="documents-title" className="side-title">
           Your documents
         </h2>
-        <DocumentLinks {...props} />
+        <DocumentLinks {...props} builtIn={false} />
       </nav>
 
       {!isGuest && <UsageNote />}

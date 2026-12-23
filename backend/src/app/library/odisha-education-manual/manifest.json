@@ -1,0 +1,18 @@
+{
+  "slug": "odisha-education-manual",
+  "filename": "The Odisha Education Manual with Code",
+  "page_count": 555,
+  "chunk_count": 4685,
+  "embedding_model": "embeddinggemma-2",
+  "embedding_dim": 768,
+  "topics": [
+    "The school improvement fund",
+    "School buildings and playgrounds",
+    "In-service training of teachers"
+  ],
+  "checksums": {
+    "pages.json.gz": "9dd6076e845fc9689d247291bd6b77efd98cc82fabf0b7c3d78539534f7867ce",
+    "chunks.json.gz": "9eedc4dac605d55c793cf64e686a19812ba5bb0a6f048d7050b4850c6672b07d",
+    "vectors.bin": "9f641f6d019eee4734301f75e36330ce7c8c7d0b5052e59c98971d60828970e2"
+  }
+}

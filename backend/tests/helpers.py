@@ -21,6 +21,7 @@ from app.prompt import (
     QAModelOutput,
 )
 from app.rag.fake_embedder import FakeEmbedder
+from app.rag.library import LibraryBook
 from app.services.auth import GoogleVerifier
 from tests.conftest import DIM, TEST_DB_URL, make_settings
 from tests.pdf_fixtures import LEAVE_POLICY, make_pdf
@@ -35,6 +36,7 @@ def build_app(
     embedder: FakeEmbedder | None = None,
     llm: LLMClient | None = None,
     google: GoogleVerifier | None = None,
+    books: Sequence[LibraryBook] = (),
     **overrides: object,
 ) -> FastAPI:
     settings = make_settings(
@@ -44,7 +46,11 @@ def build_app(
         **overrides,
     )
     return create_app(
-        settings, embedder=embedder or FakeEmbedder(dimension=DIM), llm=llm, google=google
+        settings,
+        embedder=embedder or FakeEmbedder(dimension=DIM),
+        llm=llm,
+        google=google,
+        books=books,
     )
 
 

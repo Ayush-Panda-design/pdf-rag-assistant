@@ -1,7 +1,7 @@
 """Application factory. Run with: uvicorn app.main:create_app --factory"""
 
 import threading
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Sequence
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
@@ -15,6 +15,7 @@ from app.core.config import Settings, get_settings
 from app.core.logging import configure_logging
 from app.db.session import create_db_engine, create_session_factory
 from app.llm.base import LLMClient
+from app.rag.library import LibraryBook
 from app.rag.ports import Embedder
 from app.services.auth import GoogleVerifier
 
@@ -25,13 +26,16 @@ def create_app(
     embedder: Embedder | None = None,
     llm: LLMClient | None = None,
     google: GoogleVerifier | None = None,
+    books: Sequence[LibraryBook] | None = None,
 ) -> FastAPI:
     settings = settings or get_settings()
     configure_logging(settings.log_level)
 
     engine = create_db_engine(settings.database_url, pool_size=settings.db_pool_size)
     session_factory = create_session_factory(engine)
-    container = Container(settings, session_factory, embedder=embedder, llm=llm, google=google)
+    container = Container(
+        settings, session_factory, embedder=embedder, llm=llm, google=google, books=books
+    )
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
@@ -39,6 +43,7 @@ def create_app(
         stop = threading.Event()
         # With WORKER_ENABLED=false the worker runs as its own service: python -m app.worker
         threads = container.worker.start(stop) if settings.worker_enabled else []
+        threads.append(container.library.start(stop))
         yield
         stop.set()
         for thread in threads:

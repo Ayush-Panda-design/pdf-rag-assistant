@@ -2,7 +2,7 @@
 
 import logging
 import uuid
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import replace
 
 from sqlalchemy.orm import Session
@@ -78,7 +78,9 @@ class ChatService:
         small_talk: SmallTalkResponder,
         formats: FormatPicker,
         drafting: DraftingService,
+        book_topics: Mapping[uuid.UUID, Sequence[str]] | None = None,
     ) -> None:
+        self._book_topics = book_topics or {}
         self._session = session
         self._documents = DocumentRepository(session)
         self._chunks = ChunkRepository(session)
@@ -95,7 +97,7 @@ class ChatService:
     def history(self, *, owner_id: str, document_id: uuid.UUID) -> ChatHistory:
         """The latest saved chat about a document, so it can be shown again after a reload,
         a logout or on another device. Asking for someone else's document is 'not found'."""
-        self._documents.get(owner_id=owner_id, document_id=document_id)
+        self._documents.get_readable(owner_id=owner_id, document_id=document_id)
         conversation = self._conversations.latest_for_document(
             owner_id=owner_id, document_id=document_id
         )
@@ -154,7 +156,7 @@ class ChatService:
         timezone: str | None = None,
     ) -> ChatResponse:
         today = todays_date_line(timezone)
-        document = self._documents.get(owner_id=owner_id, document_id=document_id)
+        document = self._documents.get_readable(owner_id=owner_id, document_id=document_id)
         ensure_searchable(document, self._embedder)
 
         history: list[HistoryItem] = []
@@ -169,9 +171,14 @@ class ChatService:
                 for m in self._conversations.list_messages(conversation_id=conversation.id)
             ]
 
-        topics = suggest_topics(
-            self._chunks.section_labels(owner_id=owner_id, document_id=document_id)
-        )
+        # The chat belongs to the person asking; the text belongs to whoever owns the document.
+        text_owner = document.owner_id
+        if document_id in self._book_topics:
+            topics = list(self._book_topics[document_id])
+        else:
+            topics = suggest_topics(
+                self._chunks.section_labels(owner_id=text_owner, document_id=document_id)
+            )
         recent = recent_turns(history)
         history = without_small_talk(history)
         picked_topic = message in topics and not pending_letter(history)
@@ -185,7 +192,7 @@ class ChatService:
         elif intent.intent == "letter" or intent.intent == "letter_edit":
             turn = self._letters.draft(
                 transcript=letter_transcript(history, message, editing=editing),
-                owner_id=owner_id,
+                owner_id=text_owner,
                 document_id=str(document_id),
                 today=today,
             )
@@ -196,7 +203,7 @@ class ChatService:
             turn = self._qa.answer(
                 question=intent.standalone_question,
                 typed=None if picked_topic else message,
-                owner_id=owner_id,
+                owner_id=text_owner,
                 document_id=str(document_id),
                 allow_clarification=not (
                     off_topic or picked_topic or last_was_clarification(history)

@@ -37,7 +37,10 @@ class SmallTalkResponder:
     ) -> Turn:
         values: dict[str, object] = {"filename": document.filename}
         if intent == "about_files":
-            values |= {"pages": _pages(document.page_count), "files": self._files(owner_id)}
+            values |= {
+                "pages": _pages(document.page_count),
+                "files": self._files(owner_id, document),
+            }
         elif intent == "help_limits":
             values |= self._limits(owner_id)
         options: list[str] = []
@@ -51,11 +54,13 @@ class SmallTalkResponder:
             options=options,
         )
 
-    def _files(self, owner_id: str) -> str:
+    def _files(self, owner_id: str, document: Any) -> str:
         files = self._documents.list_for_owner(owner_id=owner_id)
-        if len(files) == 1:
+        if document.built_in and not files:
+            return "It is built into the app. You have not uploaded any documents yourself."
+        if len(files) == 1 and not document.built_in:
             return "It is the only document you have uploaded."
-        lines = [f"You have {len(files)} documents:"]
+        lines = [f"You have uploaded {len(files)} document{'' if len(files) == 1 else 's'}:"]
         lines += [f"• {f.filename}{_pages(f.page_count)}" for f in files[:_MAX_FILES_LISTED]]
         if len(files) > _MAX_FILES_LISTED:
             lines.append(f"• and {len(files) - _MAX_FILES_LISTED} more")

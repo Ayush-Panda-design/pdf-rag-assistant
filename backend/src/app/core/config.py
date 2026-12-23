@@ -206,6 +206,8 @@ class Settings(BaseSettings):
     # The worker runs inside the API process (WORKER_ENABLED=true, the free single-service
     # deploy) or as its own process (`python -m app.worker`, with WORKER_ENABLED=false on the API).
     worker_enabled: bool = True
+    # Books shipped in app/library are put in the database at startup and shown to everyone.
+    library_enabled: bool = True
     worker_poll_seconds: float = Field(default=2.0, gt=0)
     # Two lanes, so one long document cannot hold up everyone else's: interactive threads take
     # only documents below BULK_MIN_PAGES; bulk threads take anything, oldest first.

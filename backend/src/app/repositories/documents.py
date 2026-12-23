@@ -1,13 +1,24 @@
-"""Document data access. Every function requires owner_id; there is no unscoped query."""
+"""Document data access. Every function requires owner_id; there is no unscoped query.
+
+`get` finds only the owner's own documents and is what anything that changes one must use. The
+`readable` functions also find the books built into the app, which everyone may read. Text and
+chunks are stored under the document's own owner_id, so read them with `document.owner_id`."""
 
 import uuid
 from collections.abc import Sequence
 
-from sqlalchemy import func, select
+from sqlalchemy import ColumnElement, and_, func, or_, select
 from sqlalchemy.orm import Session
 
 from app.core.errors import NotFoundError
-from app.db.models import Document
+from app.db.models import LIBRARY_OWNER, Document
+
+
+def _readable_by(owner_id: str) -> ColumnElement[bool]:
+    return or_(
+        Document.owner_id == owner_id,
+        and_(Document.owner_id == LIBRARY_OWNER, Document.status.in_(["ready", "processing"])),
+    )
 
 
 class DocumentRepository:
@@ -24,6 +35,15 @@ class DocumentRepository:
         """Another owner's document is reported as not found, never as forbidden."""
         document = self._session.scalar(
             select(Document).where(Document.id == document_id, Document.owner_id == owner_id)
+        )
+        if document is None:
+            raise NotFoundError("Document not found.")
+        return document
+
+    def get_readable(self, *, owner_id: str, document_id: uuid.UUID) -> Document:
+        """One of the owner's documents or a built-in book."""
+        document = self._session.scalar(
+            select(Document).where(Document.id == document_id, _readable_by(owner_id))
         )
         if document is None:
             raise NotFoundError("Document not found.")
@@ -93,4 +113,12 @@ class DocumentRepository:
     def list_for_owner(self, *, owner_id: str) -> Sequence[Document]:
         return self._session.scalars(
             select(Document).where(Document.owner_id == owner_id).order_by(Document.created_at)
+        ).all()
+
+    def list_readable(self, *, owner_id: str) -> Sequence[Document]:
+        """Built-in books first, then the owner's documents, oldest first."""
+        return self._session.scalars(
+            select(Document)
+            .where(_readable_by(owner_id))
+            .order_by((Document.owner_id == LIBRARY_OWNER).desc(), Document.created_at)
         ).all()
