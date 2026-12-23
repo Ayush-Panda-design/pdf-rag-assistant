@@ -14,6 +14,7 @@ _BLOCK_OVERHEAD_TOKENS = 24  # tags and page attributes around each chunk
 class ContextItem:
     source_id: str  # short id shown to the model, e.g. "S1"; mapped back to the chunk in code
     chunk: RetrievedChunk
+    book: str | None = None  # the built-in rule book it is from, when not the open document
 
 
 def estimate_tokens(text: str) -> int:

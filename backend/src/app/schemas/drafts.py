@@ -39,6 +39,29 @@ class DirectionView(BaseModel):
     status: FieldStatus
 
 
+class EditView(BaseModel):
+    """A paragraph of the format the officer removed, reworded or added."""
+
+    key: str
+    action: Literal["remove", "replace", "add"]
+    heading: str
+    text: str
+    was: str
+    confirmed: bool
+
+
+class RuleView(BaseModel):
+    """A rule of the built-in rule book on the claim. The officer decides whether it applies."""
+
+    book: str
+    law: str
+    provision: str
+    states: str
+    page: int
+    excerpt: str
+    origin: Literal["claim", "usual", "edit"]
+
+
 class IssueView(BaseModel):
     code: str
     severity: Literal["blocking", "warning", "info"]
@@ -73,6 +96,8 @@ class DraftView(BaseModel):
     revision: int
     fields: list[FieldView]
     directions: list[DirectionView]
+    edits: list[EditView]
+    rules: list[RuleView]
     issues: list[IssueView]
     can_export: bool
     preview: list[PreviewBlock]
@@ -102,10 +127,12 @@ class UpdateDraftRequest(BaseModel):
     # Field name -> new value (null or "" empties it). Every value given counts as the
     # officer's own, also when it equals what was extracted.
     fields: dict[str, str | None] = Field(default_factory=dict)
-    # Fields (or "directions") whose current values the officer has checked and accepts.
+    # Fields (or "directions" or "edits") whose current values the officer has checked and accepts.
     confirm: list[str] = Field(default_factory=list, max_length=100)
     # The quoted paragraphs of the order, replacing the current ones, when given.
     directions: list[str] | None = Field(default=None, max_length=12)
+    # Keys of changed paragraphs to put back as the format has them.
+    undo_edits: list[str] = Field(default_factory=list, max_length=100)
     # Also save the deponent's details for the next draft.
     save_profile: bool = False
 

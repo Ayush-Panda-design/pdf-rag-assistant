@@ -14,6 +14,7 @@ from app.llm.base import LLMMessage
 from app.llm.fake import FakeLLM
 from app.prompt import (
     APPEAL_QUESTION,
+    DRAFT_ANSWER_SYSTEM_PROMPT,
     DRAFT_EXTRACT_SYSTEM_PROMPT,
     FORMAT_PICK_SYSTEM_PROMPT,
     FORMAT_QUESTION,
@@ -21,6 +22,9 @@ from app.prompt import (
     LETTER_SYSTEM_PROMPT,
     ORDINARY_LETTER_OPTION,
     QA_SYSTEM_PROMPT,
+    DraftAnswer,
+    DraftAnswers,
+    DraftChange,
     DraftExtraction,
     FormatPick,
     IntentOutput,
@@ -39,6 +43,9 @@ class Model:
     def __init__(self) -> None:
         self.intent = "letter"
         self.pick = FormatPick(format="unknown", evidence="")
+        self.answers: list[tuple[str, str]] = []
+        self.changes: list[DraftChange] = []
+        self.rule_not_found = False
         self.llm = FakeLLM(self)
 
     def __call__(self, messages: Sequence[LLMMessage]) -> BaseModel:
@@ -47,6 +54,12 @@ class Model:
             return IntentOutput(intent=self.intent, standalone_question="q")  # type: ignore[arg-type]
         if system == FORMAT_PICK_SYSTEM_PROMPT:
             return self.pick
+        if system == DRAFT_ANSWER_SYSTEM_PROMPT:
+            return DraftAnswers(
+                answers=[DraftAnswer(field=f, value=v) for f, v in self.answers],
+                changes=self.changes,
+                rule_not_found=self.rule_not_found,
+            )
         if system == DRAFT_EXTRACT_SYSTEM_PROMPT:
             return DraftExtraction(
                 document_kind="writ_petition_order", facts=FACTS, directions=DIRECTIONS
@@ -161,7 +174,7 @@ def test_one_click_settles_the_format_without_asking_the_model_again(
     draft = draft_of(client, second)
     assert draft["template"] == "show_cause_wa_pending_rules"
     assert fields(draft)["wa_number"]["value"] == "2001"  # from the first message
-    assert fields(draft)["rules_relied_on"]["status"] == "check"
+    assert fields(draft)["rules_relied_on"]["value"] is None  # no manual here to take one from
     assert len(model.calls(FORMAT_PICK_SYSTEM_PROMPT)) == 1
     assert len(model.calls(INTENT_SYSTEM_PROMPT)) == 1
 
@@ -259,14 +272,139 @@ def test_a_wrong_format_is_changed_without_losing_anything(
     assert unknown.status_code == 422
 
 
-def test_reading_again_keeps_the_usual_wording_to_confirm(
+def test_the_chat_asks_for_what_is_missing_and_takes_the_answers(
+    client: TestClient, order: str, model: Model, engine: Engine
+) -> None:
+    model.pick = FormatPick(
+        format="show_cause_wa_pending", evidence="our W.A. No. 2001/2024 is pending"
+    )
+    first = chat(client, order, PENDING).json()
+    assert first["questions"][0].startswith("The contempt case number and year")
+    assert len(first["questions"]) <= 5
+    assert not any("writ appeal number" in q for q in first["questions"])  # already told
+    asked = {"conversation_id": first["conversation_id"]}
+
+    model.answers = [
+        ("contc_number", "7001"),
+        ("contc_year", "2024"),
+        ("interim_order", "no"),
+        ("deponent_joined_on", "12.06.2023"),
+        ("deponent_name", "Somebody Else"),  # not in the reply: not taken
+        ("deponent_age", "45"),
+    ]
+    said = "contempt case 7001 of 2024, no stay was given, the officer joined on 12 June 2023"
+    second = chat(client, order, said, **asked).json()
+    assert second["kind"] == "draft_ready" and second["draft"]["id"] == first["draft"]["id"]
+    assert "CONTC number: 7001" in second["answer"] and "Please confirm" in second["answer"]
+    got = fields(draft_of(client, second))
+    assert (got["contc_number"]["value"], got["contc_number"]["status"]) == ("7001", "entered")
+    assert got["deponent_joined_on"]["value"] == "12.06.2023"
+    assert (got["interim_order"]["value"], got["interim_order"]["status"]) == ("no", "check")
+    assert got["deponent_name"]["value"] is None and got["deponent_age"]["value"] is None
+    [about] = [q for q in second["questions"] if q.startswith("About the officer")]
+    assert "name" in about and "age" in about and "joined" not in about
+    with engine.connect() as conn:
+        kinds = set(conn.execute(text("SELECT kind FROM generations")).scalars())
+    assert "draft_answer" in kinds
+
+    # A question is still answered as a question, and "thanks" costs no call; both keep the draft.
+    model.answers, model.intent = [], "question"
+    model.pick = FormatPick(format="not_a_request", evidence="")
+    reply = chat(client, order, "What did the court say?", **asked).json()
+    assert reply["kind"] == "insufficient_context"
+
+
+def test_thanks_does_not_lose_the_open_questions(
     client: TestClient, order: str, model: Model
 ) -> None:
-    draft = client.post(
-        f"{API}/drafts", json={"document_id": order, "template": "speaking_order"}
+    model.pick = FormatPick(format="speaking_order", evidence="the speaking order")
+    first = chat(client, order, "Write the speaking order").json()
+    asked = {"conversation_id": first["conversation_id"]}
+    assert chat(client, order, "thanks", **asked).json()["kind"] == "chat"
+    assert not model.calls(DRAFT_ANSWER_SYSTEM_PROMPT)
+    model.answers = [("petitioner_post", "Head Clerk"), ("decision", "Claim rejected")]
+    reply = chat(client, order, "He was Head Clerk and we reject the claim", **asked).json()
+    got = fields(draft_of(client, reply))
+    assert got["petitioner_post"]["value"] == "Head Clerk"
+    # The decision is never taken as settled until the officer confirms it on the draft.
+    assert (got["decision"]["value"], got["decision"]["status"]) == ("Claim rejected", "check")
+
+
+def change(action: str, target: str, text: str = "", heading: str = "") -> DraftChange:
+    return DraftChange(action=action, target=target, text=text, heading=heading, source="")  # type: ignore[arg-type]
+
+
+def test_paragraphs_are_removed_added_and_changed_in_the_chat(
+    client: TestClient, order: str, model: Model
+) -> None:
+    model.pick = FormatPick(
+        format="show_cause_wa_pending", evidence="W.A. No. 2001/2024 is pending"
+    )
+    first = chat(client, order, PENDING).json()
+    asked = {"conversation_id": first["conversation_id"]}
+    before = paragraphs(draft_of(client, first))
+    assert before[1].startswith("That, I have studied the contempt petition")
+
+    model.changes = [
+        change("remove", "P2"),
+        change("add", "P5", "That, the claim was received late.", "DELAY"),
+        change("add", "P5", "That, the file is with the Finance Department."),
+        change("replace", "P1", "That, I joined on 01.01.1999."),  # a date nobody gave
+    ]
+    reply = chat(client, order, "remove paragraph 2 and say the claim came late", **asked).json()
+    assert reply["draft"]["id"] == first["draft"]["id"]
+    assert "removed" in reply["answer"] and "claim was received late" in reply["answer"]
+    draft = draft_of(client, reply)
+    after = paragraphs(draft)
+    assert after[:4] == [before[0], *before[2:5]]  # everything else is as it was, renumbered
+    assert after[4:6] == [
+        "That, the claim was received late.",
+        "That, the file is with the Finance Department.",
+    ]
+    assert "Paragraphs 01 are true to the best of my knowledge" in after[-1]
+    assert "Paragraphs 02 to 06 are true to my information" in after[-1]
+    codes = {i["code"]: i["severity"] for i in draft["issues"]}
+    assert codes["unconfirmed_edits"] == "blocking"
+    assert codes["paragraph_removed"] == codes["added_from_records"] == "warning"
+
+    # Put one back on the draft, confirm the rest.
+    removed = next(e for e in draft["edits"] if e["action"] == "remove")
+    saved = client.patch(
+        f"{API}/drafts/{draft['id']}",
+        json={"revision": draft["revision"], "undo_edits": [removed["key"]], "confirm": ["edits"]},
     ).json()
-    again = client.post(
-        f"{API}/drafts/{draft['id']}/reread", json={"revision": draft["revision"]}
-    ).json()
-    assert fields(again)["reasons"]["status"] == "check"
-    assert fields(again)["reasons"]["value"] == fields(draft)["reasons"]["value"]
+    assert paragraphs(saved)[1] == before[1]
+    assert "unconfirmed_edits" not in {i["code"] for i in saved["issues"]}
+    assert all(e["confirmed"] for e in saved["edits"])
+
+    # An added paragraph can be reworded, which must be confirmed again.
+    model.changes = [change("replace", "P6", "That, the claim was received very late.")]
+    again = draft_of(client, chat(client, order, "say very late", **asked).json())
+    assert "That, the claim was received very late." in paragraphs(again)
+    assert "unconfirmed_edits" in {i["code"] for i in again["issues"]}
+
+
+def test_an_edit_asked_for_later_still_reaches_the_draft(
+    client: TestClient, order: str, model: Model
+) -> None:
+    model.pick = FormatPick(format="speaking_order", evidence="the speaking order")
+    first = chat(client, order, "Write the speaking order").json()
+    asked = {"conversation_id": first["conversation_id"]}
+    model.intent = "question"
+    model.pick = FormatPick(format="not_a_request", evidence="")
+    chat(client, order, "What did the court say?", **asked)
+    model.intent, model.changes = "letter_edit", [change("remove", "P6")]
+    reply = chat(client, order, "remove the line that all concerned be informed", **asked).json()
+    assert reply["draft"]["id"] == first["draft"]["id"], reply
+    model.changes, model.intent = [], "letter_edit"
+    unclear = chat(client, order, "change it a bit", **asked).json()
+    assert unclear["kind"] == "chat" and "could not tell what to change" in unclear["answer"]
+
+    model.rule_not_found = True
+    none = chat(client, order, "add the rule on festival bonus", **asked).json()
+    assert "did not find that rule in the manual" in none["answer"]
+
+
+def paragraphs(draft: dict) -> list[str]:  # type: ignore[type-arg]
+    """The numbered paragraphs of an affidavit's preview."""
+    return ["".join(r["text"] for r in b["runs"]) for b in draft["preview"] if b["number"]]

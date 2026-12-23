@@ -17,7 +17,7 @@ class OutlineMismatch(ValueError):
 class Part:
     page: int
     starts: str  # the first words of the part on that page; empty when it starts the page
-    title: str
+    title: str  # empty for pages that hold no rules (contents, advertisements): not searched
 
 
 def read_outline(path: Path) -> list[Part]:
@@ -59,6 +59,8 @@ def chunk_by_outline(
 ) -> list[Chunk]:
     chunks: list[Chunk] = []
     for part, own in split_by_outline(pages, outline):
+        if not part.title:
+            continue
         for chunk in chunker.chunk(own, title=part.title):
             chunks.append(replace(chunk, chunk_index=len(chunks), section=part.title))
     return chunks

@@ -44,6 +44,37 @@ class PageBreak:
 
 Block = Paragraph | Table | PageBreak
 
+# What a deponent swears a paragraph of an affidavit on.
+Basis = Literal["knowledge", "records", "submission"]
+
+
+def line_key(field: str, index: int) -> str:
+    """The key of a paragraph that is one line of a field, and is changed there."""
+    return f"{field}#{index}"
+
+
+def line_of(key: str) -> tuple[str, int] | None:
+    field, found, index = key.partition("#")
+    return (field, int(index)) if found else None
+
+
+@dataclass(frozen=True)
+class Part:
+    """One paragraph of a document's body with what belongs to it (a quotation, an annexure
+    line). Its key names it whatever the case, so that an officer's change stays on it."""
+
+    key: str
+    blocks: tuple[Paragraph, ...]
+    numbered: bool = True
+    basis: Basis | None = None
+    main: int = 0  # which block holds the paragraph itself
+    heading: str = ""
+    fixed: bool = False  # a signature line, not a paragraph to change
+
+    @property
+    def text(self) -> str:
+        return self.blocks[self.main].text
+
 
 def para(text: str, **kwargs: Any) -> Paragraph:
     return Paragraph(runs=(Run(text),), **kwargs)
@@ -53,6 +84,7 @@ def para(text: str, **kwargs: Any) -> Paragraph:
 class CourtDocument:
     title: str
     blocks: Sequence[Block] = field(default_factory=tuple)
+    parts: Sequence[Part] = ()  # the body's paragraphs, in order, after the officer's changes
 
     def plain_text(self) -> str:
         """The whole document as text, for tests and for search."""

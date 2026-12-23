@@ -108,6 +108,13 @@ function AssistantContent({ response, canChoose, onChoose, onOpenDraft }: Conten
         <>
           <p className="bubble-label">Document prepared</p>
           <p className="prose">{response.answer}</p>
+          {response.questions.length > 0 && (
+            <ul className="questions">
+              {response.questions.map((question) => (
+                <li key={question}>{question}</li>
+              ))}
+            </ul>
+          )}
           {draft && onOpenDraft && (
             <button
               type="button"

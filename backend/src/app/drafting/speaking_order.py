@@ -7,6 +7,8 @@ own words, because the department's sample covers only a claim deferred for a pe
 """
 
 import re
+from collections.abc import Sequence
+from dataclasses import replace
 from datetime import date
 
 from app.drafting.affidavit import CASE_FIELDS, quote
@@ -18,8 +20,10 @@ from app.drafting.checks import (
     date_of,
     year_of,
 )
-from app.drafting.document import Block, CourtDocument, Paragraph, Run, para
+from app.drafting.document import Block, CourtDocument, Paragraph, Part, Run, line_key, para
+from app.drafting.edits import arrange, heading_of
 from app.drafting.fields import Facts, FieldSpec, FieldState
+from app.drafting.rules import Rule
 from app.drafting.word import PageStyle
 
 TEMPLATE_ID = "speaking_order"
@@ -104,8 +108,9 @@ FIELDS: tuple[FieldSpec, ...] = (
         "Reasons, one numbered paragraph per line",
         REASONS,
         "longtext",
-        help="These are the department's usual reasons in Block Grant pension claims. Keep only "
-        "what is true of this case, and answer every point the court asked to be considered.",
+        help="The app fills in only laws the rule book holds. Keep what is "
+        "true of this case, say how each rule applies to the petitioner, and answer every point "
+        "the court asked to be considered.",
         max_chars=12000,
     ),
     FieldSpec(
@@ -166,8 +171,14 @@ DEFAULTS = {
     "institution_head": "Principal",
 }
 # Offered to the officer, who must confirm or correct it before the order can be downloaded.
-PROPOSED = {
-    "reasons": "To comply with the direction of the Hon\u2019ble High Court, the matter has been "
+PROPOSED = ("reasons",)
+# The department's reasons in pension claims from Block Grant colleges, and the laws they rest on.
+USUAL_LAWS = (
+    "Aided Educational Institutions' Employees Retirement Benefit Rules, 1981",
+    "Non-Government Colleges etc. Grant-in-Aid Order, 1994 [Repealed]",
+)
+_USUAL_REASONS = (
+    "To comply with the direction of the Hon\u2019ble High Court, the matter has been "
     "reviewed. It has been determined that the rules applicable to employees of aided colleges "
     "under the 1994 Grant-in-Aid Order\u2014specifically those who are part of a common cadre and "
     "receive grants under the Direct Payment System\u2014are not automatically applicable to "
@@ -184,7 +195,24 @@ PROPOSED = {
     "orders to include employees of non-government aided colleges operating under the Block Grant "
     "Scheme. It is important to note that the Direct Payment System specifically pertains to "
     "employees of aided educational institutions that receive full salary cost as grant-in-aid."
-}
+)
+# A rule book cannot show that nothing else was ever ordered.
+_NOT_IN_RULES = "the Government has not issued any such orders"
+_REVIEWED = (
+    "To comply with the direction of the Hon\u2019ble High Court, the matter has been reviewed "
+    "with reference to the rules that govern the claim."
+)
+
+
+def proposed(rules: Sequence[Rule]) -> dict[str, str]:
+    """The rules found for this claim, one paragraph each, after the department's usual reasons
+    where they fit. Without a rule the reasons stay empty: a rule is never stated that the rule
+    book does not hold."""
+    usual = any(r.origin == "usual" for r in rules) and {r.law for r in rules} >= set(USUAL_LAWS)
+    stated = [r.sentence() for r in rules if r.origin == "claim"]
+    if not usual and not stated:
+        return {}
+    return {"reasons": "\n".join([_USUAL_REASONS if usual else _REVIEWED, *stated])}
 
 
 def derived_defaults(facts: Facts) -> dict[str, FieldState]:
@@ -233,6 +261,16 @@ def check(facts: Facts, *, today: date, profile_age_recorded: date | None = None
                 ("decision",),
             )
         )
+    if _NOT_IN_RULES in (facts.value("reasons") or ""):
+        issues.append(
+            Issue(
+                "not_in_rules",
+                "warning",
+                f"The reasons say that \u201c{_NOT_IN_RULES}\u201d. The manual cannot show this: "
+                "check that no such order has been issued since.",
+                ("reasons",),
+            )
+        )
     return [*issues, *check_reading(facts)]
 
 
@@ -260,80 +298,106 @@ def render(facts: Facts, *, today: date) -> CourtDocument:
         Paragraph(runs=(Run("ORDER", bold=True, underline=True),), align="center", style="heading"),
         para(f"{v('file_number')} /HE., Dated ________________ {today.year}", align="left"),
     ]
-    count = 0
+    parts: list[Part] = []
 
-    def numbered(text: str) -> None:
-        nonlocal count
-        count += 1
-        blocks.append(Paragraph(runs=(Run(f"({count}) ", bold=True), Run(text))))
+    def numbered(key: str, text: str, *after: Paragraph) -> None:
+        parts.append(Part(key, (para(text), *after)))
+
+    def plain(key: str, text: str) -> None:
+        parts.append(Part(key, (para(text, indent_first=True),), numbered=False))
 
     numbered(
+        "petition",
         f"The petitioner, {v('petitioner_name')}, {v('petitioner_post')}, from {place}, has filed "
-        f"writ petition W.P.(C) No. {wp}. {he} seeks {_sought(v('relief_sought'))}."
+        f"writ petition W.P.(C) No. {wp}. {he} seeks {_sought(v('relief_sought'))}.",
     )
     numbered(
+        "court_order",
         f"The {HON} High Court disposed of the writ petition by Order dated {v('order_date')}, "
-        "with the following observations."
+        "with the following observations.",
+        *quote([d.text for d in facts.directions] or ["[The court's direction]"]),
     )
-    blocks += quote([d.text for d in facts.directions] or ["[The court's direction]"])
     if facts.value("approval_order"):
         numbered(
+            "approval",
             "The petitioner\u2019s post was approved in accordance with the "
-            f"{v('approval_order').rstrip('.')}."
+            f"{v('approval_order').rstrip('.')}.",
         )
-    for reason in v("reasons").splitlines():
-        numbered(reason)
-
-    def plain(text: str) -> None:
-        blocks.append(para(text, indent_first=True))
+    for i, reason in enumerate(v("reasons").splitlines()):
+        numbered(line_key("reasons", i), reason)
 
     if facts.value("decision") == DEFERRED:
         numbered(
+            "appeal",
             f"That, the order of the {HON} High Court dated {v('related_order_date')}, passed in "
             f"{v('related_case')}, has been challenged by the State Government in the Division "
             f"Bench under W.A. No. {v('related_wa_number')}/{v('related_wa_year')}, which is "
-            "currently pending adjudication."
+            "currently pending adjudication.",
         )
         plain(
+            "deferred",
             "In view of the afore-mentioned facts, as the claim of the petitioner is yet to be "
             f"decided by the {HON} Division Bench, presently the State Government has hardly any "
             "scope to take a final decision in this matter till finalization of the above "
-            "referred Writ Appeal."
+            "referred Writ Appeal.",
         )
         plain(
+            "after_appeal",
             "The petitioner\u2019s claim can only be addressed after the disposal of the Writ "
-            "Appeal(s) filed by the State, which are currently pending in the higher forum."
+            "Appeal(s) filed by the State, which are currently pending in the higher forum.",
         )
     elif facts.value("decision"):
-        for line in v("decision_text").splitlines():
-            plain(line)
+        for i, line in enumerate(v("decision_text").splitlines()):
+            plain(line_key("decision_text", i), line)
     else:
-        plain(f"[{SPECS['decision'].label}]")
-    plain(
-        f"The direction of the {HON} Court has been accordingly complied with to the extent "
-        "stated above."
-    )
-    plain("All concerned may be informed accordingly.")
-
-    def memo(text: str) -> None:
-        blocks.append(
-            para(f"Memo No. ____________ /HE., Dated ________________ {today.year}", align="left")
+        parts.append(
+            Part(
+                "undecided",
+                (para(f"[{SPECS['decision'].label}]", indent_first=True),),
+                numbered=False,
+                fixed=True,
+            )
         )
-        plain(text)
-        blocks.append(para(v("copy_signatory"), align="right"))
+    plain(
+        "complied",
+        f"The direction of the {HON} Court has been accordingly complied with to the extent "
+        "stated above.",
+    )
+    plain("inform", "All concerned may be informed accordingly.")
+    signed = para(v("signatory"), align="right")
+    parts.append(Part("signatory", (signed,), numbered=False, fixed=True))
 
-    blocks.append(para(v("signatory"), align="right"))
+    def memo(key: str, text: str) -> None:
+        number = f"Memo No. ____________ /HE., Dated ________________ {today.year}"
+        copy = (
+            para(number, align="left"),
+            para(text, indent_first=True),
+            para(v("copy_signatory"), align="right"),
+        )
+        parts.append(Part(key, copy, numbered=False, main=1))
+
     retired = "Retired " if facts.value("petitioner_retired") == "yes" else ""
     memo(
+        "copy_petitioner",
         f"Copy forwarded to the {v('institution_head')}, {place} / {v('petitioner_name')}, "
-        f"{retired}{v('petitioner_post')}, {v('petitioner_address')} for information."
+        f"{retired}{v('petitioner_post')}, {v('petitioner_address')} for information.",
     )
     memo(
+        "copy_advocate_general",
         "Copy forwarded to the Advocate General, Odisha, Cuttack / Registrar, Judicial, Odisha "
         "High Court, Cuttack for information and necessary action with reference to W.P.(C) No. "
-        f"{wp}."
+        f"{wp}.",
     )
-    return CourtDocument(title=TITLE, blocks=tuple(blocks))
+    body = arrange(parts, facts.edits)
+    count = 0
+    for part in body:
+        blocks += heading_of(part)
+        first, *rest = part.blocks
+        if part.numbered:
+            count += 1
+            first = replace(first, runs=(Run(f"({count}) ", bold=True), *first.runs))
+        blocks += [first, *rest]
+    return CourtDocument(title=TITLE, blocks=tuple(blocks), parts=body)
 
 
 def file_name(facts: Facts) -> str:

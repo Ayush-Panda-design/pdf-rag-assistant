@@ -1,5 +1,6 @@
 """Shared by both responders: retrieve for a query, gate on relevance, pack the context."""
 
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import Literal
 
@@ -39,8 +40,17 @@ class GroundingContext:
                 page_end=i.chunk.page_end,
                 text=i.chunk.raw_text,
                 section=i.chunk.section,
+                rulebook=i.book,
             )
             for i in self.items
+        ]
+
+    def add_rules(self, found: Sequence[tuple[str, RetrievedChunk]]) -> None:
+        """Passages of a rule book, after the document's own and numbered on from them."""
+        first = len(self.items) + 1
+        self.items += [
+            ContextItem(source_id=f"S{n}", chunk=chunk, book=book)
+            for n, (book, chunk) in enumerate(found, start=first)
         ]
 
 
@@ -114,4 +124,5 @@ def citation_view(item: ContextItem) -> CitationView:
         page_end=chunk.page_end,
         section=chunk.section,
         excerpt=chunk.raw_text,
+        book=item.book,
     )

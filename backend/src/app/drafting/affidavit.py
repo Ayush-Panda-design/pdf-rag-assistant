@@ -9,17 +9,19 @@ between files). Only obvious typing slips are corrected ("do here by", "is my su
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date
-from typing import Literal
 
 from app.drafting.document import (
     Align,
+    Basis,
     Block,
     PageBreak,
     Paragraph,
+    Part,
     Run,
     Table,
     para,
 )
+from app.drafting.edits import Edit, arrange, heading_of
 from app.drafting.fields import Facts, FieldSpec, FieldState
 
 COURT = "IN THE HON\u2019BLE HIGH COURT OF ORISSA, CUTTACK"
@@ -192,8 +194,6 @@ def derived_defaults(facts: Facts) -> dict[str, FieldState]:
 
 # --- rendering --------------------------------------------------------------------------------
 
-Basis = Literal["knowledge", "records", "submission"]
-
 
 def value_of(facts: Facts, name: str, labels: Mapping[str, str] = _LABELS) -> str:
     """A field's value, or a visible gap the preview shows and export never contains."""
@@ -271,41 +271,66 @@ def quote(directions: Sequence[str]) -> list[Paragraph]:
 class Statements:
     """The affidavit's numbered paragraphs, each with what the deponent swears it on."""
 
-    items: list[tuple[Basis, list[Paragraph]]] = field(default_factory=list)
+    edits: Sequence[Edit] = ()  # the officer's changes to the format
+    items: list[Part] = field(default_factory=list)
 
-    def add(self, basis: Basis, text: str, *after: Paragraph) -> None:
-        self.items.append((basis, [para(text), *after]))
+    def add(self, key: str, basis: Basis, text: str, *after: Paragraph) -> None:
+        self.items.append(Part(key, (para(text), *after), basis=basis))
+
+    @property
+    def parts(self) -> list[Part]:
+        return arrange(self.items, self.edits)
 
     def verification(self) -> str:
-        by_basis: dict[Basis, list[int]] = {"knowledge": [], "records": [], "submission": []}
-        for number, (basis, _) in enumerate(self.items, start=1):
-            by_basis[basis].append(number)
+        clauses: list[str] = []
+        for basis, joined, sworn in (
+            (
+                "knowledge",
+                " and those statements made in Paragraphs ",
+                "true to the best of my knowledge and belief",
+            ),
+            (
+                "records",
+                " and those statements made in Paragraphs ",
+                "true to my information derived from the records",
+            ),
+            (
+                "submission",
+                " & the statements made in Paragraphs ",
+                f"my submissions to this {HON} Court",
+            ),
+        ):
+            numbers = [n for n, part in enumerate(self.parts, start=1) if part.basis == basis]
+            if numbers:  # an officer may have removed every paragraph of one kind
+                lead = joined if clauses else "That, the statements made above in Paragraphs "
+                clauses.append(f"{lead}{ranges(numbers)} are {sworn}")
         return (
-            f"That, the statements made above in Paragraphs {ranges(by_basis['knowledge'])} are "
-            "true to the best of my knowledge and belief and those statements made in Paragraphs "
-            f"{ranges(by_basis['records'])} are true to my information derived from the records & "
-            f"the statements made in Paragraphs {ranges(by_basis['submission'])} are my "
-            f"submissions to this {HON} Court. I believe the information to be true as per "
-            "available official records."
+            f"{''.join(clauses)}. I believe the information to be true as per available official "
+            "records."
         )
 
     def blocks(self) -> list[Paragraph]:
         out: list[Paragraph] = []
-        for number, (_, (first, *rest)) in enumerate(self.items, start=1):
-            out += [Paragraph(runs=first.runs, number=number), *rest]
-        out.append(Paragraph(runs=(Run(self.verification()),), number=len(self.items) + 1))
+        parts = self.parts
+        for number, part in enumerate(parts, start=1):
+            first, *rest = part.blocks
+            out += [*heading_of(part), Paragraph(runs=first.runs, number=number), *rest]
+        if parts:
+            out.append(Paragraph(runs=(Run(self.verification()),), number=len(parts) + 1))
         return out
 
 
 def add_introduction(statements: Statements, facts: Facts) -> None:
     """The paragraphs every affidavit opens with: who swears it, the petition and the order."""
     statements.add(
+        "joined",
         "knowledge",
         f"That, I have joined as {value_of(facts, 'deponent_designation')} in the "
         f"{value_of(facts, 'deponent_department')} on {value_of(facts, 'deponent_joined_on')}. "
         f"({value_of(facts, 'deponent_joined_session')}).",
     )
     statements.add(
+        "studied",
         "knowledge",
         "That, I have studied the contempt petition and understood the contents "
         "thereof. Therefore, I am competent to swear this affidavit in my official capacity.",
@@ -318,12 +343,14 @@ def add_introduction(statements: Statements, facts: Facts) -> None:
         else ""
     )
     statements.add(
+        "petition",
         "records",
         f"That, the petitioner in the captioned contempt matter had earlier filed "
         f"W.P.(C) No. {value_of(facts, 'wp_number')} of {value_of(facts, 'wp_year')} before the "
         f"{HON} Court {value_of(facts, 'relief_sought').rstrip('. ')}{retirement}.",
     )
     statements.add(
+        "court_order",
         "records",
         f"That, the {HON} Court by order dated {value_of(facts, 'order_date')} disposed of the "
         "writ petition with the following observation and direction:",
@@ -336,6 +363,7 @@ def add_interim_order(statements: Statements, facts: Facts, wa: str) -> None:
         return
     text = facts.value("interim_order_text") or "[The stay or status-quo direction]"
     statements.add(
+        "interim_order",
         "records",
         f"That, the {HON} Division Bench by order dated "
         f"{value_of(facts, 'interim_order_date')} passed in W.A. No. {wa} has directed as "

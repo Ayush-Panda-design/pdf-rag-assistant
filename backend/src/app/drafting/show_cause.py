@@ -1,6 +1,7 @@
 """Template: show-cause affidavit in a contempt case, writ appeal pending (High Court of Orissa).
 The wording is the department's own, taken from its "WA pending" affidavits."""
 
+from collections.abc import Sequence
 from datetime import date
 
 from app.drafting.affidavit import (
@@ -32,6 +33,7 @@ from app.drafting.checks import (
 )
 from app.drafting.document import CourtDocument
 from app.drafting.fields import Facts
+from app.drafting.rules import Rule
 from app.drafting.word import AFFIDAVIT as PAGE_STYLE
 
 __all__ = ["DEFAULTS", "PAGE_STYLE", "derived_defaults", "file_name"]
@@ -45,7 +47,13 @@ WHEN = (
 
 FIELDS = (*CASE_FIELDS, *APPEAL_FIELDS, *INTERIM_FIELDS, *DEPONENT_FIELDS)
 SPECS = {spec.name: spec for spec in FIELDS}
-PROPOSED: dict[str, str] = {}
+PROPOSED: tuple[str, ...] = ()
+USUAL_LAWS: tuple[str, ...] = ()
+
+
+def proposed(rules: Sequence[Rule]) -> dict[str, str]:
+    """This format has no place for rules; the officer sees them beside the draft."""
+    return {}
 
 
 def check(facts: Facts, *, today: date, profile_age_recorded: date | None = None) -> list[Issue]:
@@ -62,9 +70,10 @@ def check(facts: Facts, *, today: date, profile_age_recorded: date | None = None
 
 def render(facts: Facts, *, today: date) -> CourtDocument:
     wa = f"{value_of(facts, 'wa_number')}/{value_of(facts, 'wa_year')}"
-    statements = Statements()
+    statements = Statements(facts.edits)
     add_introduction(statements, facts)
     statements.add(
+        "appeal",
         "records",
         f"That after receipt of the kind orders of the {HON} Court and after due "
         f"examination of the kind orders as above, the State had preferred W.A. No. {wa} "
@@ -80,6 +89,7 @@ def render(facts: Facts, *, today: date) -> CourtDocument:
     )
     add_interim_order(statements, facts, wa)
     statements.add(
+        "regard",
         "submission",
         regard(
             facts,
@@ -89,6 +99,7 @@ def render(facts: Facts, *, today: date) -> CourtDocument:
         ),
     )
     statements.add(
+        "prayer",
         "submission",
         "That, the present Deponent therefore, most humbly prays for time till "
         "disposal of writ appeal to produce full and final compliance report in the matter and "
@@ -97,5 +108,7 @@ def render(facts: Facts, *, today: date) -> CourtDocument:
     )
     annexure = f"Copy of the status report of W.A. No. {wa}"
     return CourtDocument(
-        title=TITLE, blocks=layout(facts, statements, annexure=annexure, today=today)
+        title=TITLE,
+        blocks=layout(facts, statements, annexure=annexure, today=today),
+        parts=statements.parts,
     )

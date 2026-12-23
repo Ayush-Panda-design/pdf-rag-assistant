@@ -51,6 +51,8 @@ function draft(overrides: Partial<DraftView> = {}): DraftView {
         indent_first: false,
         runs: [{ text: "W.A. No. [W.A. number]/2024", bold: true, underline: false, italic: false }] },
     ],
+    edits: [],
+    rules: [],
     pages_read: 2,
     pages_total: 2,
     created_at: "2026-01-01T00:00:00Z",
@@ -71,6 +73,43 @@ describe("DraftEditor", () => {
     expect(screen.getByText("2 things to fix before downloading")).toBeInTheDocument();
     expect(screen.getByText("[W.A. number]")).toHaveClass("pv-gap");
     expect(screen.getByRole("button", { name: "Download Word file" })).toBeDisabled();
+  });
+
+  it("shows the manual's rules on the claim with their law, page and passage", async () => {
+    const rule = {
+      book: "The Example Manual",
+      law: "Example Retirement Rules, 1981",
+      provision: "Rule 5(1)",
+      states: "full pension needs thirty years of service",
+      page: 443,
+      excerpt: "5. (1) Full pension is payable after thirty years.",
+      origin: "claim" as const,
+    };
+    installFakeApi(() => ({ json: draft({ rules: [rule] }) }));
+    renderWithClient(<DraftEditor id="draft-1" onBack={() => {}} />);
+    expect(await screen.findByText("Rule 5(1), Example Retirement Rules, 1981")).toBeInTheDocument();
+    expect(screen.getByText("p. 443")).toBeInTheDocument();
+    expect(screen.getByText("It provides that full pension needs thirty years of service.")).toBeInTheDocument();
+    expect(screen.getByText(rule.excerpt)).toBeInTheDocument();
+  });
+
+  it("lists changed paragraphs, undoes one and confirms the rest", async () => {
+    const edits: DraftView["edits"] = [
+      { key: "studied", action: "remove", heading: "", text: "", was: "That, I have studied it.", confirmed: false },
+      { key: "added-1", action: "add", heading: "DELAY", text: "The claim was late.", was: "", confirmed: false },
+    ];
+    const calls = installFakeApi(() => ({ json: draft({ edits }) }));
+    renderWithClient(<DraftEditor id="draft-1" onBack={() => {}} />);
+    expect(await screen.findByText("DELAY: The claim was late.")).toBeInTheDocument();
+    const [first] = screen.getAllByRole("button", { name: "Undo" });
+    fireEvent.click(first!);
+    await waitFor(() => expect(calls.some((c) => c.method === "PATCH")).toBe(true));
+    expect(calls.find((c) => c.method === "PATCH")?.body).toEqual({ revision: 3, undo_edits: ["studied"] });
+    await waitFor(() => expect(screen.getAllByRole("button", { name: "Undo" })[0]).toBeEnabled());
+    fireEvent.click(screen.getByLabelText("I have read these changes and they are right"));
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(calls.filter((c) => c.method === "PATCH")).toHaveLength(2));
+    expect(calls.filter((c) => c.method === "PATCH")[1]?.body).toMatchObject({ confirm: ["edits"] });
   });
 
   it("sends the officer's corrections and confirmations with the revision", async () => {

@@ -32,6 +32,7 @@ class CitationView(BaseModel):
     page_end: int
     section: str | None
     excerpt: str
+    book: str | None = None  # the built-in rule book, when it is not the open document
 
 
 class ClaimView(BaseModel):

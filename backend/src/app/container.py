@@ -14,6 +14,7 @@ from app.core.config import Settings
 from app.core.errors import ProviderNotConfigured, StorageUnavailable
 from app.core.logging import register_secret
 from app.core.sarvam import SarvamApi
+from app.db.models import LIBRARY_OWNER
 from app.identity.google import GoogleIdTokenVerifier
 from app.llm.base import LLMClient
 from app.llm.gemini_client import GeminiLLMClient
@@ -42,6 +43,7 @@ from app.services.letters import LetterResponder
 from app.services.library import LibraryLoader
 from app.services.outbox_relay import OutboxRelay
 from app.services.qa import QAResponder
+from app.services.rulebook import Rulebook, laws_in
 from app.services.search import SearchService
 from app.services.smalltalk import SmallTalkResponder
 from app.services.storage_cleanup import StorageCleanup, StorageReconciler
@@ -296,6 +298,8 @@ class Container:
         self.library = LibraryLoader(
             session_factory=session_factory, embedder=self.embedder, books=books
         )
+        self._book_names = {book.document_id: book.filename for book in books}
+        self._laws = laws_in({book.filename: book.sections() for book in books})
         self._book_topics = {book.document_id: book.topics for book in books}
         self.processor = IngestionProcessor(
             session_factory=session_factory,
@@ -380,7 +384,18 @@ class Container:
 
     def drafting_service(self, session: Session) -> DraftingService:
         # Extraction copies facts; it must not vary between runs.
-        return DraftingService(session=session, llm=self.llm, temperature=0.0)
+        return DraftingService(
+            session=session, llm=self.llm, temperature=0.0, rulebook=self._rulebook(session)
+        )
+
+    def _rulebook(self, session: Session) -> Rulebook:
+        return Rulebook(
+            retriever=PgHybridRetriever(session, self.embedder),
+            books=self._book_names,
+            laws=self._laws,
+            owner_id=LIBRARY_OWNER,
+            llm=self.llm,
+        )
 
     def document_service(self, session: Session) -> DocumentService:
         return DocumentService(session, self.storage, book_topics=self._book_topics)
@@ -418,5 +433,6 @@ class Container:
             ),
             formats=FormatPicker(llm=self.llm),
             drafting=self.drafting_service(session),
+            rulebook=self._rulebook(session),
             book_topics=self._book_topics,
         )

@@ -67,6 +67,14 @@ class LibraryBook:
             index, first, last, section, heading, text = row
             yield Chunk(index, first, last, section, text, heading + text), list(values)
 
+    def sections(self) -> dict[str, tuple[int, str]]:
+        """The first page and passage of every section, without unpacking the vectors."""
+        first: dict[str, tuple[int, str]] = {}
+        for _, page, _, section, _, text in json.loads(gzip.decompress(self._read(1))):
+            if section:
+                first.setdefault(section, (page, text))
+        return first
+
     def _read(self, which: int) -> bytes:
         name = _FILES[which]
         data = (self.folder / name).read_bytes()

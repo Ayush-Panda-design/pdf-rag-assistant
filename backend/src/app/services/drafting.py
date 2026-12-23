@@ -1,15 +1,17 @@
 """Court-document drafts: read the attached order, let the officer check and complete the facts,
 render the department's format and export it to Word.
 
-The model is used for one thing only, proposing facts from the order with page and quote
-(prompt `draft-extract-v2`); app.drafting checks each against the PDF text. The document's
-wording comes from the template the officer chose. Nothing is exported while a check blocks it.
+The model proposes facts from the order with page and quote, rules from the rule book, and what an
+officer's chat message fills in or changes; app.drafting checks each against the text it came
+from. The document's wording comes from the template the officer chose and their own changes.
+Nothing is exported while a check blocks it.
 """
 
 import logging
 import time
 import uuid
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass, replace
 from datetime import date, datetime, timedelta, timezone
 from typing import Any
 
@@ -22,7 +24,9 @@ from app.core.errors import (
     DraftHasIssues,
     ValidationFailed,
 )
-from app.drafting.checks import Issue, blocking
+from app.drafting.changes import apply_changes, show
+from app.drafting.checks import Issue, blocking, check_edits
+from app.drafting.edits import Change, undo
 from app.drafting.evidence import PageText, find_quote, tidy
 from app.drafting.fields import (
     Direction,
@@ -32,12 +36,17 @@ from app.drafting.fields import (
     clean_value,
 )
 from app.drafting.intake import Proposal, accept_directions, accept_facts, facts_in_request
+from app.drafting.questions import accept_answers, questions
+from app.drafting.rules import Rule, about_pension
 from app.drafting.templates import EXTRACT_SPECS, PROFILE_SPECS, TEMPLATES
 from app.drafting.word import to_docx
 from app.llm.base import LLMClient, LLMMessage
 from app.prompt import (
+    DRAFT_ANSWER_PROMPT_VERSION,
     DRAFT_EXTRACT_PROMPT_VERSION,
+    DraftAnswers,
     DraftExtraction,
+    build_draft_answer_messages,
     build_draft_extract_messages,
 )
 from app.repositories.documents import DocumentRepository
@@ -53,12 +62,15 @@ from app.schemas.drafts import (
     DirectionView,
     DraftSummary,
     DraftView,
+    EditView,
     FieldView,
     IssueView,
     PreviewBlock,
     ProfileView,
+    RuleView,
     TemplateView,
 )
+from app.services.rulebook import Rulebook, claim_in
 from app.services.turn import generation_record
 
 logger = logging.getLogger("app.drafting")
@@ -67,10 +79,21 @@ IST = timezone(timedelta(hours=5, minutes=30))
 # How much of the PDF the model reads. A court order is a few pages; a longer upload is read
 # from the start, and the draft says how much was read.
 MAX_SOURCE_CHARS = 80_000
+MAX_ORDER_CHARS = 20_000  # shown again when the officer changes the draft in the chat
 
 
 def today_in_india() -> date:
     return datetime.now(IST).date()
+
+
+@dataclass(frozen=True)
+class DraftReply:
+    """A draft after the officer's chat message was applied to it."""
+
+    draft: DraftView
+    filled: list[FieldView]
+    changed: list[str]  # in words, for the officer
+    rule_not_found: bool = False
 
 
 class DraftingService:
@@ -80,12 +103,14 @@ class DraftingService:
         session: Session,
         llm: LLMClient,
         temperature: float,
+        rulebook: Rulebook,
         today: Callable[[], date] = today_in_india,
         max_source_chars: int = MAX_SOURCE_CHARS,
     ) -> None:
         self._session = session
         self._llm = llm
         self._temperature = temperature
+        self._rulebook = rulebook
         self._today = today
         self._max_chars = max_source_chars
         self._drafts = DraftRepository(session)
@@ -135,13 +160,18 @@ class DraftingService:
             raise DocumentNotReady()
         pages = self._source(owner_id, document_id)
 
-        start = self._start(owner_id, module)
         extracted, directions, read, record = self._extract(pages)
+        rules, picked = self._rules(extracted, pages, module)
         facts = Facts(
-            fields={**start, **extracted, **facts_in_request(request)},
+            fields={
+                **self._start(owner_id, module, rules),
+                **extracted,
+                **facts_in_request(request),
+            },
             directions=directions,
             pages_read=read,
             pages_total=len(pages),
+            rules=rules,
         )
         facts = facts.with_fields(module.derived_defaults(facts))
         row = self._drafts.add(
@@ -151,7 +181,7 @@ class DraftingService:
             template_version=module.TEMPLATE_VERSION,
             facts=facts.to_json(),
         )
-        self._record(owner_id, row.id, record)
+        self._record(owner_id, row.id, record, picked)
         self._session.commit()
         logger.info(
             "draft_created",
@@ -166,12 +196,27 @@ class DraftingService:
         )
         return self._view(row, facts)
 
-    def _start(self, owner_id: str, module: Any) -> dict[str, FieldState]:
+    def _rules(
+        self, extracted: Mapping[str, FieldState], pages: list[PageText], module: Any
+    ) -> tuple[list[Rule], dict[str, Any] | None]:
+        relief = extracted.get("relief_sought")
+        claim = (relief and relief.value) or claim_in(pages)
+        rules, record = self._rulebook.rules_for(claim)
+        return self._with_usual(rules, claim, module), record
+
+    def _with_usual(self, rules: Sequence[Rule], claim: str, module: Any) -> list[Rule]:
+        """Add the laws that this format's standard wording names, if the rule book has them."""
+        found = [r for r in rules if r.origin != "usual"]
+        if not about_pension(claim, found):
+            return found
+        have = {r.law for r in found if r.origin == "claim"}
+        return [*found, *self._rulebook.laws([n for n in module.USUAL_LAWS if n not in have])]
+
+    def _start(self, owner_id: str, module: Any, rules: Sequence[Rule]) -> dict[str, FieldState]:
         """What a draft knows before the order is read: the usual wording and the officer."""
         return {
             **{name: FieldState(value, "default") for name, value in module.DEFAULTS.items()},
-            # Usual wording the officer must confirm for this case; it blocks the download.
-            **{name: FieldState(value, "check") for name, value in module.PROPOSED.items()},
+            **_proposed(module, rules),
             **{
                 name: FieldState(value, "profile")
                 for name, value in self.profile(owner_id).fields.items()
@@ -194,11 +239,15 @@ class DraftingService:
             for n, s in facts.fields.items()
             if s.status != "default" and not (s.status == "check" and n in old)
         }
+        rules = self._with_usual(facts.rules, facts.value("relief_sought") or "", module)
         facts = Facts(
-            fields={**self._start(owner_id, module), **kept},
+            fields={**self._start(owner_id, module, rules), **kept},
             directions=facts.directions,
             pages_read=facts.pages_read,
             pages_total=facts.pages_total,
+            # Written for the old format: kept, and confirmed again in the new one.
+            edits=[replace(e, status="check") for e in facts.edits],
+            rules=rules,
         )
         facts = facts.with_fields(module.derived_defaults(facts))
         self._save(row, revision, facts, template=(module.TEMPLATE_ID, module.TEMPLATE_VERSION))
@@ -212,6 +261,7 @@ class DraftingService:
         facts = Facts.from_json(row.facts)
         pages = self._source(owner_id, row.document_id)
         extracted, directions, read, record = self._extract(pages)
+        rules, picked = self._rules(extracted, pages, module)
         kept = {n: s for n, s in facts.fields.items() if s.status in ("entered", "profile")}
         dropped = {
             n: FieldState(None, "check")
@@ -220,20 +270,20 @@ class DraftingService:
         }
         officer_directions = any(d.status == "entered" for d in facts.directions)
         facts = Facts(
-            fields={**facts.fields, **dropped, **extracted, **kept},
+            fields={**facts.fields, **dropped, **_proposed(module, rules), **extracted, **kept},
             directions=facts.directions if officer_directions else directions,
             pages_read=read,
             pages_total=len(pages),
+            edits=facts.edits,
+            rules=[
+                *rules,
+                *(r for r in facts.rules if r.origin == "edit"),
+            ],  # those of the edits stay
         )
-        facts = Facts(
-            fields={n: s for n, s in facts.fields.items() if s.value is not None},
-            directions=facts.directions,
-            pages_read=facts.pages_read,
-            pages_total=facts.pages_total,
-        )
+        facts = _without_empty(facts)
         facts = facts.with_fields(module.derived_defaults(facts))
         self._save(row, revision, facts)
-        self._record(owner_id, row.id, record)
+        self._record(owner_id, row.id, record, picked)
         self._session.commit()
         return self.get(owner_id=owner_id, draft_id=draft_id)
 
@@ -264,6 +314,7 @@ class DraftingService:
         confirm: list[str],
         directions: list[str] | None,
         save_profile: bool,
+        undo_edits: Sequence[str] = (),
     ) -> DraftView:
         row = self._drafts.get(owner_id=owner_id, draft_id=draft_id)
         module = _template(row.template)
@@ -280,7 +331,7 @@ class DraftingService:
                 quote=old.quote if same and old else None,
             )
         for name in confirm:
-            if name == "directions":
+            if name in ("directions", "edits"):
                 continue
             old = facts.fields.get(name)
             if name not in module.SPECS:
@@ -288,12 +339,11 @@ class DraftingService:
             if old is not None and old.value and name not in updates:
                 updates[name] = FieldState(old.value, "entered", old.page, old.quote)
         facts = facts.with_fields(updates)
-        facts = Facts(
-            fields={n: s for n, s in facts.fields.items() if s.value is not None},
-            directions=facts.directions,
-            pages_read=facts.pages_read,
-            pages_total=facts.pages_total,
-        )
+        edits = undo(facts.edits, undo_edits)
+        if "edits" in confirm:
+            edits = [replace(e, status="entered") for e in edits]
+        facts = replace(facts, edits=edits)
+        facts = _without_empty(facts)
 
         if directions is not None:
             pages = [
@@ -308,21 +358,14 @@ class DraftingService:
                 new_directions.append(
                     Direction(text, page, "found" if page is not None else "entered")
                 )
-            facts = Facts(
-                fields=facts.fields,
-                directions=new_directions,
-                pages_read=facts.pages_read,
-                pages_total=facts.pages_total,
-            )
+            facts = replace(facts, directions=new_directions)
         elif "directions" in confirm:
-            facts = Facts(
-                fields=facts.fields,
+            facts = replace(
+                facts,
                 directions=[
                     Direction(d.text, d.page, "found" if d.status == "found" else "entered")
                     for d in facts.directions
                 ],
-                pages_read=facts.pages_read,
-                pages_total=facts.pages_total,
             )
         facts = facts.with_fields(module.derived_defaults(facts))
         self._save(row, revision, facts)
@@ -333,6 +376,93 @@ class DraftingService:
             )
         self._session.commit()
         return self.get(owner_id=owner_id, draft_id=draft_id)
+
+    def questions(self, draft: DraftView) -> list[str]:
+        """What to ask the officer for; everything can also be filled in on the draft."""
+        missing = [n for i in draft.issues if i.code == "missing" for n in i.fields]
+        return questions(missing, _template(draft.template).SPECS)
+
+    def apply_message(
+        self, *, owner_id: str, draft_id: uuid.UUID, message: str
+    ) -> DraftReply | None:
+        """Take facts and changes from what the officer wrote in the chat; None when the message
+        is about something else. The court's quoted words are never changed this way."""
+        row = self._drafts.get(owner_id=owner_id, draft_id=draft_id)
+        module = _template(row.template)
+        facts = Facts.from_json(row.facts)
+        document = module.render(facts, today=self._today())
+        shown = show(document, facts, module)
+        source = self.source(owner_id=owner_id, document_id=row.document_id)
+        order = "\n".join(p.text for p in source)[:MAX_ORDER_CHARS]
+        passages, blocks = self._rulebook.passages(
+            f"{message} {facts.value('relief_sought') or ''}"
+        )
+        messages = [
+            LLMMessage(role="system" if m.role == "system" else "user", content=m.content)
+            for m in build_draft_answer_messages(
+                shown.fields, shown.paragraphs, order, blocks, message
+            )
+        ]
+        started = time.perf_counter()
+        response = self._llm.generate_structured(
+            messages=messages, schema=DraftAnswers, temperature=self._temperature
+        )
+        record = generation_record(
+            kind="draft_answer",
+            prompt_version=DRAFT_ANSWER_PROMPT_VERSION,
+            messages=messages,
+            schema=DraftAnswers,
+            response=response,
+            temperature=self._temperature,
+            latency_ms=(time.perf_counter() - started) * 1000,
+        )
+        self._record(owner_id, row.id, record.as_row())
+        output = response.parsed
+        by_line = {name for name, _ in shown.lines.values()}
+        given = accept_answers(
+            module.SPECS,
+            module.SPECS.keys() - by_line,
+            [(a.field, a.value) for a in output.answers],
+            message,
+        )
+        given = {n: s for n, s in given.items() if s.value != facts.value(n)}
+        changed, done = apply_changes(
+            facts,
+            shown,
+            [Change(c.action, c.target, c.text, c.heading, c.source) for c in output.changes],
+            message=message,
+            document=document,
+            order=order,
+            passages=passages,
+        )
+        if not given and not done:
+            self._session.commit()
+            if not output.rule_not_found:
+                return None
+            return DraftReply(self._view(row, facts), [], [], rule_not_found=True)
+        facts = changed.with_fields(given)
+        facts = _without_empty(facts)
+        facts = facts.with_fields(module.derived_defaults(facts))
+        self._save(row, row.revision, facts)
+        self._session.commit()
+        logger.info(
+            "draft_changed_in_chat",
+            extra={
+                "ctx": {
+                    "draft_id": str(draft_id),
+                    "facts": len(given),
+                    "proposed": len(output.changes),
+                    "changed": len(done),
+                }
+            },
+        )
+        view = self.get(owner_id=owner_id, draft_id=draft_id)
+        return DraftReply(
+            view,
+            [f for f in view.fields if f.name in given],
+            done,
+            rule_not_found=output.rule_not_found,
+        )
 
     def export(self, *, owner_id: str, draft_id: uuid.UUID) -> tuple[str, bytes]:
         row = self._drafts.get(owner_id=owner_id, draft_id=draft_id)
@@ -401,12 +531,12 @@ class DraftingService:
         ).as_row()
         return fields, directions, len(read), record
 
-    def _record(self, owner_id: str, draft_id: uuid.UUID, record: dict[str, Any]) -> None:
+    def _record(self, owner_id: str, draft_id: uuid.UUID, *records: dict[str, Any] | None) -> None:
         GenerationRepository(self._session).add_many(
             owner_id=owner_id,
             conversation_id=None,
             message_id=None,
-            records=[record],
+            records=[record for record in records if record is not None],
             draft_id=draft_id,
         )
 
@@ -436,7 +566,7 @@ class DraftingService:
             today=self._today(),
             profile_age_recorded=date.fromisoformat(recorded) if recorded else None,
         )
-        return result
+        return [*result, *check_edits(facts, affidavit="deponent_name" in module.SPECS)]
 
     def _view(self, row: DraftRow, facts: Facts) -> DraftView:
         module = _template(row.template)
@@ -470,6 +600,18 @@ class DraftingService:
             directions=[
                 DirectionView(text=d.text, page=d.page, status=d.status) for d in facts.directions
             ],
+            edits=[
+                EditView(
+                    key=e.key,
+                    action=e.action,
+                    heading=e.heading,
+                    text=e.text,
+                    was=e.was,
+                    confirmed=e.status == "entered",
+                )
+                for e in facts.edits
+            ],
+            rules=[RuleView.model_validate(rule.to_json()) for rule in facts.rules],
             issues=[
                 IssueView(
                     code=i.code, severity=i.severity, message=i.message, fields=list(i.fields)
@@ -487,6 +629,15 @@ class DraftingService:
             updated_at=row.updated_at,
             exported_at=row.exported_at,
         )
+
+
+def _without_empty(facts: Facts) -> Facts:
+    return replace(facts, fields={n: s for n, s in facts.fields.items() if s.value is not None})
+
+
+def _proposed(module: Any, rules: Sequence[Rule]) -> dict[str, FieldState]:
+    """Usual wording and rules the officer must confirm for this case; they block the download."""
+    return {name: FieldState(value, "check") for name, value in module.proposed(rules).items()}
 
 
 def _template(template: str) -> Any:

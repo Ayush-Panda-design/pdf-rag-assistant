@@ -11,20 +11,27 @@ import json
 from pydantic import BaseModel
 
 from app.prompt import (
+    DRAFT_ANSWER_PROMPT_VERSION,
+    DRAFT_ANSWER_SYSTEM_PROMPT,
     FORMAT_PICK_PROMPT_VERSION,
     FORMAT_PICK_SYSTEM_PROMPT,
     INTENT_PROMPT_VERSION,
     INTENT_SYSTEM_PROMPT,
     LETTER_PROMPT_VERSION,
+    LETTER_RULEBOOK_RULE,
     LETTER_SYSTEM_PROMPT,
     PROMPT_VERSION,
     QA_CLARIFY_RULE,
     QA_NO_CLARIFY_RULE,
     QA_SYSTEM_PROMPT,
+    RULE_PICK_PROMPT_VERSION,
+    RULE_PICK_SYSTEM_PROMPT,
+    DraftAnswers,
     FormatPick,
     IntentOutput,
     LetterModelOutput,
     QAModelOutput,
+    RulePick,
 )
 
 PINNED = {
@@ -47,7 +54,11 @@ def test_each_prompt_version_names_exactly_one_prompt_and_schema() -> None:
         PROMPT_VERSION: _fingerprint(
             QA_SYSTEM_PROMPT + QA_CLARIFY_RULE + QA_NO_CLARIFY_RULE, QAModelOutput
         ),
-        LETTER_PROMPT_VERSION: _fingerprint(LETTER_SYSTEM_PROMPT, LetterModelOutput),
+        LETTER_PROMPT_VERSION: _fingerprint(
+            LETTER_SYSTEM_PROMPT + LETTER_RULEBOOK_RULE, LetterModelOutput
+        ),
+        DRAFT_ANSWER_PROMPT_VERSION: _fingerprint(DRAFT_ANSWER_SYSTEM_PROMPT, DraftAnswers),
+        RULE_PICK_PROMPT_VERSION: _fingerprint(RULE_PICK_SYSTEM_PROMPT, RulePick),
         FORMAT_PICK_PROMPT_VERSION: _fingerprint(FORMAT_PICK_SYSTEM_PROMPT, FormatPick),
         INTENT_PROMPT_VERSION: _fingerprint(INTENT_SYSTEM_PROMPT, IntentOutput),
     }

@@ -73,6 +73,42 @@ def check_fields(fields: Sequence[FieldSpec], facts: Facts) -> list[Issue]:
     return issues
 
 
+def check_edits(facts: Facts, *, affidavit: bool) -> list[Issue]:
+    """What the officer changed in the format: confirmed by them, and a word on what is gone."""
+    issues: list[Issue] = []
+    if any(e.status not in ACCEPTED for e in facts.edits):
+        issues.append(
+            Issue(
+                "unconfirmed_edits",
+                "blocking",
+                "Read the paragraphs you removed, changed or added, and confirm them.",
+                ("edits",),
+            )
+        )
+    for edit in facts.edits:
+        if edit.action == "remove":
+            issues.append(
+                Issue(
+                    "paragraph_removed",
+                    "warning",
+                    f"This format normally says: \u201c{edit.was[:140]}\u2026\u201d. You removed "
+                    "it: check that the rest still reads correctly without it.",
+                    ("edits",),
+                )
+            )
+    if affidavit and any(e.action == "add" for e in facts.edits):
+        issues.append(
+            Issue(
+                "added_from_records",
+                "warning",
+                "The affidavit says that the paragraphs you added are true from the official "
+                "records. Make sure the records show them.",
+                ("edits",),
+            )
+        )
+    return issues
+
+
 def check_dates(facts: Facts, *, today: date) -> list[Issue]:
     """The petition, the order, the contempt case and the appeal must follow one another."""
     issues: list[Issue] = []

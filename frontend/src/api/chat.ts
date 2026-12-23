@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { authKeys } from "./auth";
+import { draftKeys } from "./drafts";
 import { ApiError, download, postJson, request } from "./client";
 import type { ChatHistory, ChatRequest, ChatResponse } from "./types";
 
@@ -78,6 +79,12 @@ export function useSendMessage() {
   return useMutation({
     mutationFn: (body: ChatRequest) => sendChat({ ...body, timezone: browserTimeZone() }),
     // Keep the "messages left today" line in the sidebar honest.
+    onSuccess: (response) => {
+      // The message may have changed a court document that was opened before.
+      if (response.draft) {
+        void queryClient.invalidateQueries({ queryKey: draftKeys.one(response.draft.id) });
+      }
+    },
     onSettled: () => void queryClient.invalidateQueries({ queryKey: authKeys.usage }),
   });
 }

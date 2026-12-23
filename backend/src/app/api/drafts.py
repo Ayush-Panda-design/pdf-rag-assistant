@@ -77,6 +77,7 @@ def update_draft(
         confirm=body.confirm,
         directions=body.directions,
         save_profile=body.save_profile,
+        undo_edits=body.undo_edits,
     )
 
 

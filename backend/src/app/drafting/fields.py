@@ -6,7 +6,9 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from typing import Any, Literal
 
+from app.drafting.edits import Edit
 from app.drafting.evidence import parse_date, tidy
+from app.drafting.rules import Rule
 
 Kind = Literal["number", "year", "date", "text", "longtext", "choice"]
 
@@ -56,6 +58,8 @@ class Facts:
     directions: Sequence[Direction] = ()
     pages_read: int | None = None  # how many pages of the source the model saw
     pages_total: int | None = None
+    edits: Sequence[Edit] = ()  # paragraphs the officer removed, reworded or added
+    rules: Sequence[Rule] = ()  # what the rule book says on the claim, for the officer to confirm
 
     def value(self, name: str) -> str | None:
         state = self.fields.get(name)
@@ -72,6 +76,8 @@ class Facts:
             ],
             "pages_read": self.pages_read,
             "pages_total": self.pages_total,
+            "edits": [edit.to_json() for edit in self.edits],
+            "rules": [rule.to_json() for rule in self.rules],
         }
 
     @classmethod
@@ -92,6 +98,8 @@ class Facts:
             ],
             pages_read=data.get("pages_read"),
             pages_total=data.get("pages_total"),
+            edits=[Edit.from_json(e) for e in data.get("edits") or []],
+            rules=[Rule.from_json(r) for r in data.get("rules") or []],
         )
 
     def with_fields(self, updates: Mapping[str, FieldState]) -> "Facts":

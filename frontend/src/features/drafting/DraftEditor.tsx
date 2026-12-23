@@ -127,6 +127,88 @@ function Issues({ issues }: { issues: DraftIssue[] }) {
   );
 }
 
+function Rules({ rules }: { rules: DraftView["rules"] }) {
+  if (rules.length === 0) return null;
+  return (
+    <section className="draft-group draft-rules" aria-labelledby="draft-rules-title">
+      <h2 id="draft-rules-title">Rules from the manual on this claim</h2>
+      <p className="hint">
+        Found by the AI in the scanned manual. Compare each one with the page before you rely on it;
+        whether it applies to the petitioner is your decision.
+      </p>
+      <ul>
+        {rules.map((rule, i) => (
+          <li key={i}>
+            <strong>{rule.provision ? `${rule.provision}, ${rule.law}` : rule.law}</strong>{" "}
+            <span className="source-page">p. {rule.page}</span>
+            {rule.states ? (
+              <p>It provides that {rule.states}.</p>
+            ) : rule.origin === "usual" ? (
+              <p>Named in the department&apos;s standard wording. This is where it starts.</p>
+            ) : (
+              <p>Used in wording you asked for in the chat.</p>
+            )}
+            <details>
+              <summary>Read the passage</summary>
+              <p className="draft-quote">{rule.excerpt}</p>
+            </details>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+const EDIT_LABEL = { remove: "Removed", replace: "Changed", add: "Added" } as const;
+
+/** What the officer changed in the format, in the chat: each can be undone, all are confirmed. */
+function Edits({
+  edits,
+  busy,
+  confirmed,
+  setConfirmed,
+  onUndo,
+}: {
+  edits: DraftView["edits"];
+  busy: boolean;
+  confirmed: boolean;
+  setConfirmed: (value: boolean) => void;
+  onUndo: (key: string) => void;
+}) {
+  if (edits.length === 0) {
+    return (
+      <p className="hint">
+        To remove, change or add a paragraph, ask for it in the chat, for example &ldquo;remove
+        paragraph 5&rdquo;.
+      </p>
+    );
+  }
+  return (
+    <section className="draft-group draft-rules" aria-labelledby="draft-edits-title">
+      <h2 id="draft-edits-title">Your changes to the format</h2>
+      <ul>
+        {edits.map((edit) => (
+          <li key={edit.key}>
+            <strong>{EDIT_LABEL[edit.action]}</strong>
+            <p className="draft-quote">
+              {edit.action === "remove" ? edit.was : [edit.heading, edit.text].filter(Boolean).join(": ")}
+            </p>
+            <button type="button" className="button pill" disabled={busy} onClick={() => onUndo(edit.key)}>
+              Undo
+            </button>
+          </li>
+        ))}
+      </ul>
+      {edits.some((edit) => !edit.confirmed) && (
+        <label className="draft-confirm">
+          <input type="checkbox" checked={confirmed} onChange={(e) => setConfirmed(e.target.checked)} />
+          I have read these changes and they are right
+        </label>
+      )}
+    </section>
+  );
+}
+
 function Directions({
   draft,
   editing,
@@ -281,8 +363,8 @@ export function DraftEditor({ id, onBack }: { id: string; onBack: () => void }) 
         )}
       </header>
       <p className="banner banner-info">
-        The AI only copies facts from the order; the wording is the department's format. Every
-        value shows where it came from. Read the whole draft before it is sworn or signed.
+        The facts are copied from the order, the rules come from the manual and the wording is the
+        department's format. Every value shows where it came from. Read the whole draft before it is sworn or signed.
       </p>
       {templates.length > 1 && (
         <div className="draft-format">
@@ -316,6 +398,19 @@ export function DraftEditor({ id, onBack }: { id: string; onBack: () => void }) 
             save();
           }}
         >
+          <Rules rules={draft.rules} />
+          <Edits
+            edits={draft.edits}
+            busy={dirty || update.isPending}
+            confirmed={confirm.has("edits")}
+            setConfirmed={(checked) => {
+              const next = new Set(confirm);
+              if (checked) next.add("edits");
+              else next.delete("edits");
+              setConfirm(next);
+            }}
+            onUndo={(key) => update.mutate({ revision: draft.revision, undo_edits: [key] })}
+          />
           {groups.map(([group, fields]) => (
             <fieldset key={group} className="draft-group">
               <legend>{group}</legend>

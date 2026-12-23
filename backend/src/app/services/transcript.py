@@ -1,5 +1,6 @@
 """Which earlier messages belong to the letter currently being drafted. Pure, no database."""
 
+import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass
 
@@ -11,6 +12,7 @@ class HistoryItem:
     role: str  # "user" | "assistant"
     kind: str | None
     content: str
+    draft_id: uuid.UUID | None = None  # the court document this reply prepared or changed
 
 
 # The letter is still open after these: more details or "try again" continue it.
@@ -42,6 +44,19 @@ def pending_letter(history: Sequence[HistoryItem]) -> bool:
 def finished_letter(history: Sequence[HistoryItem]) -> bool:
     """True when this conversation has a finished letter that could be edited."""
     return any(i.role == "assistant" and i.kind == "letter_ready" for i in history)
+
+
+def open_draft(history: Sequence[HistoryItem]) -> uuid.UUID | None:
+    """The court document the last reply was about: the next message probably completes it."""
+    return history[-1].draft_id if history else None
+
+
+def latest_draft(history: Sequence[HistoryItem]) -> uuid.UUID | None:
+    """The court document to change, when it is the last thing written in this conversation."""
+    for item in reversed(history):
+        if item.draft_id is not None or item.kind == "letter_ready":
+            return item.draft_id
+    return None
 
 
 def open_format_question(history: Sequence[HistoryItem]) -> tuple[str, list[str]] | None:

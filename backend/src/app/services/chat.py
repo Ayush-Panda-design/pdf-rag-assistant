@@ -4,20 +4,27 @@ import logging
 import uuid
 from collections.abc import Mapping, Sequence
 from dataclasses import replace
+from typing import Any
 
 from sqlalchemy.orm import Session
 
 from app.core.dates import todays_date_line
+from app.core.errors import NotFoundError
 from app.drafting.letter import letter_document, letter_file_name
+from app.drafting.questions import MAX_QUESTIONS
 from app.drafting.word import LETTER, to_docx
 from app.prompt import (
+    DRAFT_ANSWER_PROMPT_VERSION,
+    DRAFT_CHANGE_UNCLEAR,
     FORMAT_PICK_PROMPT_VERSION,
     LETTER_NEEDS_INFO_INTRO,
     SUGGESTED_TOPIC_QUESTION,
     TranscriptTurn,
+    render_draft_answered,
+    render_draft_questions,
     render_draft_ready,
 )
-from app.rag.ports import Embedder
+from app.rag.ports import Embedder, RetrievedChunk
 from app.repositories.chunks import ChunkRepository
 from app.repositories.conversations import ConversationRepository
 from app.repositories.documents import DocumentRepository
@@ -30,6 +37,7 @@ from app.schemas.chat import (
     DraftLink,
     Kind,
 )
+from app.schemas.drafts import DraftView
 from app.services.drafting import DraftingService
 from app.services.formats import (
     FormatChoice,
@@ -41,6 +49,7 @@ from app.services.formats import (
 from app.services.intent import IntentClassifier, IntentResult
 from app.services.letters import LetterResponder
 from app.services.qa import QAResponder
+from app.services.rulebook import Rulebook, claim_in
 from app.services.search import ensure_searchable
 from app.services.shortcuts import match_shortcut
 from app.services.smalltalk import SmallTalkResponder
@@ -50,7 +59,9 @@ from app.services.transcript import (
     HistoryItem,
     finished_letter,
     last_was_clarification,
+    latest_draft,
     letter_transcript,
+    open_draft,
     open_format_question,
     pending_letter,
     recent_turns,
@@ -66,6 +77,11 @@ def _normalise(text: str) -> str:
     return " ".join(text.casefold().split()).rstrip("?.! ")
 
 
+def _draft_id(payload: Mapping[str, Any] | None) -> uuid.UUID | None:
+    draft = (payload or {}).get("draft")
+    return uuid.UUID(draft["id"]) if draft else None
+
+
 class ChatService:
     def __init__(
         self,
@@ -78,6 +94,7 @@ class ChatService:
         small_talk: SmallTalkResponder,
         formats: FormatPicker,
         drafting: DraftingService,
+        rulebook: Rulebook,
         book_topics: Mapping[uuid.UUID, Sequence[str]] | None = None,
     ) -> None:
         self._book_topics = book_topics or {}
@@ -93,6 +110,7 @@ class ChatService:
         self._small_talk = small_talk
         self._formats = formats
         self._drafting = drafting
+        self._rulebook = rulebook
 
     def history(self, *, owner_id: str, document_id: uuid.UUID) -> ChatHistory:
         """The latest saved chat about a document, so it can be shown again after a reload,
@@ -167,7 +185,12 @@ class ChatService:
                 owner_id=owner_id, conversation_id=conversation_id, document_id=document_id
             )
             history = [
-                HistoryItem(role=m.role, kind=m.kind, content=m.content)
+                HistoryItem(
+                    role=m.role,
+                    kind=m.kind,
+                    content=m.content,
+                    draft_id=_draft_id(m.payload),
+                )
                 for m in self._conversations.list_messages(conversation_id=conversation.id)
             ]
 
@@ -182,12 +205,34 @@ class ChatService:
         recent = recent_turns(history)
         history = without_small_talk(history)
         picked_topic = message in topics and not pending_letter(history)
-        intent, choice, asked = self._understand(
-            message, history, recent, owner_id, document_id, picked_topic=picked_topic
+        drafted = open_draft(history)
+        turn = (
+            self._change_draft(owner_id, drafted, message)
+            if drafted is not None and not picked_topic
+            else None
         )
+        if turn is not None:
+            intent = IntentResult(intent="letter", standalone_question=message)
+            choice, asked = None, [message]
+        else:
+            intent, choice, asked = self._understand(
+                message, history, recent, owner_id, document_id, picked_topic=picked_topic
+            )
+            changing = latest_draft(history) if intent.intent == "letter_edit" else None
+            if changing is not None:
+                if changing != drafted:  # otherwise it was tried above
+                    turn = self._change_draft(owner_id, changing, message)
+                turn = turn or Turn(
+                    kind="chat",
+                    text=DRAFT_CHANGE_UNCLEAR,
+                    prompt_version=DRAFT_ANSWER_PROMPT_VERSION,
+                    reason="change_unclear",
+                )
         interpreted_as: str | None = None
-        editing = intent.intent == "letter_edit"
-        if choice is not None and choice.outcome in ("draft", "ask"):
+        editing = intent.intent == "letter_edit" and turn is None
+        if turn is not None:
+            pass
+        elif choice is not None and choice.outcome in ("draft", "ask"):
             turn = self._court_document(choice, asked, owner_id, document_id)
         elif intent.intent == "letter" or intent.intent == "letter_edit":
             turn = self._letters.draft(
@@ -195,6 +240,7 @@ class ChatService:
                 owner_id=text_owner,
                 document_id=str(document_id),
                 today=today,
+                rules=self._rules_for(owner_id, document_id),
             )
         elif intent.intent == "question" or intent.intent == "off_topic":
             # The router can't see the document, so "off topic" is only a guess: search anyway,
@@ -288,6 +334,14 @@ class ChatService:
             message_id=reply,
         )
 
+    def _rules_for(self, owner_id: str, document_id: uuid.UUID) -> list[tuple[str, RetrievedChunk]]:
+        """What the rule book says on the matter of a court paper. Letters from any other PDF use
+        that PDF alone: a company's leave policy has nothing to do with the department's rules."""
+        pages = self._drafting.source(owner_id=owner_id, document_id=document_id)
+        if not looks_like_court_paper(pages):
+            return []
+        return self._rulebook.for_letter(claim_in(pages))
+
     def _understand(
         self,
         message: str,
@@ -317,6 +371,8 @@ class ChatService:
                 [message],
             )
         intent = self._route(message, history, recent, picked_topic=picked_topic)
+        if intent.intent == "letter_edit" and latest_draft(history) is not None:
+            return intent, None, [message]
         wanted = intent.intent == "letter" and not pending_letter(history)
         if not (wanted or (not picked_topic and names_a_format(message))):
             return intent, None, [message]
@@ -353,10 +409,39 @@ class ChatService:
             found=sum(f.status == "found" for f in draft.fields),
             to_do=sum(i.severity == "blocking" for i in draft.issues),
         )
+        return self._draft_turn(draft, text, FORMAT_PICK_PROMPT_VERSION)
+
+    def _change_draft(self, owner_id: str, draft_id: uuid.UUID, message: str) -> Turn | None:
+        """Complete or change a court document as the officer's message says; None when it is
+        about something else."""
+        if match_shortcut(message, awaiting_reply=False):
+            return None
+        try:
+            reply = self._drafting.apply_message(
+                owner_id=owner_id, draft_id=draft_id, message=message
+            )
+        except NotFoundError:  # deleted meanwhile
+            return None
+        if reply is None:
+            return None
+        text = render_draft_answered(
+            [(f.label, f.value or "") for f in reply.filled],
+            reply.changed,
+            chosen=any(f.status == "check" for f in reply.filled),
+            rule_not_found=reply.rule_not_found,
+            to_do=sum(i.severity == "blocking" for i in reply.draft.issues),
+        )
+        return self._draft_turn(reply.draft, text, DRAFT_ANSWER_PROMPT_VERSION)
+
+    def _draft_turn(self, draft: DraftView, text: str, prompt_version: str) -> Turn:
+        """A court document, with the questions whose answers would complete it."""
+        questions = self._drafting.questions(draft)
+        asked = questions[:MAX_QUESTIONS]
         return Turn(
             kind="draft_ready",
-            text=text,
-            prompt_version=FORMAT_PICK_PROMPT_VERSION,
+            text=text + render_draft_questions(len(asked), more=len(questions) > len(asked)),
+            prompt_version=prompt_version,
+            questions=asked,
             draft=DraftLink(id=draft.id, template=draft.template, title=draft.title),
         )
 
@@ -383,7 +468,7 @@ class ChatService:
         return self._classifier.classify(
             message,
             pending_letter=letter_open,
-            finished_letter=finished_letter(history),
+            finished_letter=finished_letter(history) or latest_draft(history) is not None,
             recent=recent,
         )
 

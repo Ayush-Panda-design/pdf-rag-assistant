@@ -21,6 +21,7 @@ function SourceCard({ citation, number }: { citation: Citation; number?: number 
           </span>
           <span className="source-page">{pageLabel(citation)}</span>
         </span>
+        {citation.book && <span className="source-book">From {citation.book}</span>}
         <span className="source-excerpt">{citation.excerpt}</span>
         <span className="source-more">{open ? "Show less" : "Read excerpt"}</span>
       </button>

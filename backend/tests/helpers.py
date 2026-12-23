@@ -85,7 +85,7 @@ def fake_llm(
                 intent=intent(messages) if callable(intent) else intent,  # type: ignore[arg-type]
                 standalone_question=standalone(latest) if standalone else latest,
             )
-        if system == LETTER_SYSTEM_PROMPT:
+        if system.startswith(LETTER_SYSTEM_PROMPT):
             if letter is None:
                 raise AssertionError("unexpected letter call")
             return letter(messages)

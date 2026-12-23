@@ -10,6 +10,7 @@ describe("a prepared court document", () => {
     const response = chatResponse({
       kind: "draft_ready",
       answer: "I have prepared this: Speaking order.",
+      questions: ["Whether the petitioner has retired"],
       citations: [],
       draft: { id: "draft-7", template: "speaking_order", title: "Speaking order" },
     });
@@ -25,6 +26,7 @@ describe("a prepared court document", () => {
       />,
     );
     expect(screen.getByText("I have prepared this: Speaking order.")).toBeInTheDocument();
+    expect(screen.getByText("Whether the petitioner has retired")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Open, check and download" }));
     expect(onOpenDraft).toHaveBeenCalledWith("draft-7");
   });

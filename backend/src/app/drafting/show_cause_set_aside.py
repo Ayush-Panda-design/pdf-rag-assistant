@@ -6,6 +6,7 @@ That is a strong thing to swear, so what the appeal order did is asked for piece
 compared with the words of the appeal order the officer quotes."""
 
 import re
+from collections.abc import Sequence
 from datetime import date
 
 from app.drafting import affidavit
@@ -37,6 +38,7 @@ from app.drafting.checks import (
 )
 from app.drafting.document import CourtDocument
 from app.drafting.fields import Facts, FieldSpec
+from app.drafting.rules import Rule
 from app.drafting.word import AFFIDAVIT as PAGE_STYLE
 
 __all__ = ["PAGE_STYLE", "derived_defaults", "file_name"]
@@ -100,7 +102,14 @@ FIELDS = (
 SPECS = {spec.name: spec for spec in FIELDS}
 _LABELS = {spec.name: spec.label for spec in FIELDS}
 DEFAULTS = {**affidavit.DEFAULTS, "contemnor_label": "Opp. Party"}
-PROPOSED: dict[str, str] = {}
+PROPOSED: tuple[str, ...] = ()
+USUAL_LAWS: tuple[str, ...] = ()
+
+
+def proposed(rules: Sequence[Rule]) -> dict[str, str]:
+    """This format has no place for rules; the officer sees them beside the draft."""
+    return {}
+
 
 # Whether the quoted appeal order says what the affidavit says it does.
 _SET_ASIDE = re.compile(r"set(?:s|ting)?[\s-]+aside|quash", re.IGNORECASE)
@@ -185,9 +194,10 @@ def render(facts: Facts, *, today: date) -> CourtDocument:
     wa, wa_long = f"{v('wa_number')}/{v('wa_year')}", f"{v('wa_number')} of {v('wa_year')}"
     order, decided = v("order_date"), v("wa_order_date")
     wp = f"{v('wp_number')} of {v('wp_year')}"
-    statements = Statements()
+    statements = Statements(facts.edits)
     add_introduction(statements, facts)
     statements.add(
+        "appeal",
         "records",
         f"That after receipt of the kind orders of the {HON} Court and after due examination of "
         f"the kind orders, the State had preferred W.A. No. {wa} before this {HON} Court. The "
@@ -213,6 +223,7 @@ def render(facts: Facts, *, today: date) -> CourtDocument:
         else ""
     )
     statements.add(
+        "set_aside",
         "records",
         f"That, the Division Bench of the {HON} High Court vide order dated {decided} passed in "
         f"the writ appeal has set aside the order of the learned Single Bench dated {order} "
@@ -226,6 +237,7 @@ def render(facts: Facts, *, today: date) -> CourtDocument:
         ),
     )
     statements.add(
+        "no_cause",
         "submission",
         "That, the present contempt petition has been filed for non-compliance of the order dated "
         f"{order} passed in W.P.(C) No. {wp}, which has already been set aside by the {HON} "
@@ -235,6 +247,7 @@ def render(facts: Facts, *, today: date) -> CourtDocument:
         f"{wp} as it has already been set aside.",
     )
     statements.add(
+        "regard",
         "submission",
         regard(
             facts,
@@ -244,12 +257,14 @@ def render(facts: Facts, *, today: date) -> CourtDocument:
         ),
     )
     statements.add(
+        "leave",
         "submission",
         f"That, the present Deponent therefore, craves leave of the {HON} Court to do the needful "
         f"with regard to compliance of the kind orders to be passed in the W.P.(C) No. {wp} soon "
         "after its disposal.",
     )
     statements.add(
+        "prayer",
         "submission",
         f"That, considering the facts and submissions stated above, this {HON} Court may please "
         "consider the non-maintainability of the present contempt petition as it arises from the "
@@ -263,5 +278,7 @@ def render(facts: Facts, *, today: date) -> CourtDocument:
         f"{wa_long}"
     )
     return CourtDocument(
-        title=TITLE, blocks=layout(facts, statements, annexure=annexure, today=today)
+        title=TITLE,
+        blocks=layout(facts, statements, annexure=annexure, today=today),
+        parts=statements.parts,
     )

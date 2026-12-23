@@ -24,9 +24,20 @@ APPEAL_ORDER = (
     "6. This Court while setting aside the impugned order remands the writ petition to the "
     "learned Single Judge.\n7. Till such time, the status quo shall be maintained by the parties."
 )
+THREE_LAWS = (
+    "Orissa Education (Leave of Teachers and other Members of the Staff of Aided Educational "
+    "Institutions) Rules, 1977\n"
+    "Orissa Aided Educational Institutions\u2019 Employees Retirement Benefit Rules, 1981\n"
+    "Orissa Aided Educational Institutions General Provident Funds Rules, 1983"
+)
+REASONS = (
+    "The rules for colleges under the 1994 Grant-in-Aid Order do not apply to colleges under a "
+    "later order (Block Grant).\nRule 3 of the Example Retirement Benefit Rules, 1981 covers the "
+    "Direct Payment System."
+)
 EXTRA: dict[str, dict[str, str]] = {
     "show_cause_wa_pending": {},
-    "show_cause_wa_pending_rules": dict(show_cause_rules.PROPOSED),
+    "show_cause_wa_pending_rules": {"rules_relied_on": THREE_LAWS},
     "show_cause_order_set_aside": {
         "wa_order_date": "08.08.2024",
         "wa_order_text": APPEAL_ORDER,
@@ -36,7 +47,7 @@ EXTRA: dict[str, dict[str, str]] = {
         "wp_still_pending": "yes",
     },
     "speaking_order": {
-        **speaking_order.PROPOSED,
+        "reasons": REASONS,
         "petitioner_post": "Head Clerk",
         "petitioner_retired": "yes",
         "institution": "Example College, Exampur",
@@ -147,9 +158,7 @@ def test_the_rules_affidavit_follows_the_department_s_format() -> None:
 
 
 def test_the_usual_rules_must_be_confirmed_by_the_officer() -> None:
-    proposed = facts(RULES).with_fields(
-        {"rules_relied_on": FieldState(show_cause_rules.PROPOSED["rules_relied_on"], "check")}
-    )
+    proposed = facts(RULES).with_fields({"rules_relied_on": FieldState(THREE_LAWS, "check")})
     issues = [i for i in show_cause_rules.check(proposed, today=TODAY) if i.severity == "blocking"]
     assert [(i.code, i.fields) for i in issues] == [("unconfirmed", ("rules_relied_on",))]
     assert "page" not in issues[0].message  # it did not come from the order

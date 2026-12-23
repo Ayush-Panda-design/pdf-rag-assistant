@@ -138,6 +138,7 @@ export interface CitationView {
   page_end: number;
   section: string | null;
   excerpt: string;
+  book: string | null;
 }
 
 /**
@@ -203,6 +204,8 @@ export interface DraftView {
   revision: number;
   fields: FieldView[];
   directions: DirectionView[];
+  edits: EditView[];
+  rules: RuleView[];
   issues: IssueView[];
   can_export: boolean;
   preview: PreviewBlock[];
@@ -211,6 +214,16 @@ export interface DraftView {
   created_at: string;
   updated_at: string;
   exported_at: string | null;
+}
+
+/** A paragraph of the format the officer removed, reworded or added. */
+export interface EditView {
+  key: string;
+  action: "remove" | "replace" | "add";
+  heading: string;
+  text: string;
+  was: string;
+  confirmed: boolean;
 }
 
 export interface FieldView {
@@ -283,6 +296,17 @@ export interface RereadRequest {
   revision: number;
 }
 
+/** A rule of the built-in rule book on the claim. The officer decides whether it applies. */
+export interface RuleView {
+  book: string;
+  law: string;
+  provision: string;
+  states: string;
+  page: number;
+  excerpt: string;
+  origin: "claim" | "usual" | "edit";
+}
+
 export interface SearchHit {
   chunk_id: string;
   page_start: number;
@@ -327,6 +351,7 @@ export interface UpdateDraftRequest {
   fields?: Record<string, string | null>;
   confirm?: string[];
   directions?: string[] | null;
+  undo_edits?: string[];
   save_profile?: boolean;
 }
 

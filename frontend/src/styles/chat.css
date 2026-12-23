@@ -305,6 +305,11 @@
   font-weight: 600;
 }
 
+.source-book {
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
 .source-excerpt {
   display: -webkit-box;
   overflow: hidden;
