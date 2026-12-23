@@ -206,6 +206,17 @@ export interface DraftLink {
   document_id: string | null;
 }
 
+export interface DraftMessageReply {
+  answer: string;
+  draft: DraftView;
+}
+
+/** What the officer asks for in the chat beside the open draft. */
+export interface DraftMessageRequest {
+  revision: number;
+  message: string;
+}
+
 export interface DraftSummary {
   id: string;
   template: string;

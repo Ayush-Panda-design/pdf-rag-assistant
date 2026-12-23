@@ -1,4 +1,4 @@
-import { Fragment } from "react";
+import { Fragment, useEffect, useRef } from "react";
 
 import type { ParagraphChange, PreviewBlock } from "../../api/types";
 import { Icon } from "../../components/Icon";
@@ -14,6 +14,14 @@ interface Props {
   /** Something else on the draft is not saved yet, and would be lost. */
   blocked: boolean;
   error: string | null;
+  /** The page before the last change asked for in the chat, to show what is different now. */
+  before?: PreviewBlock[] | null;
+}
+
+/** The words of a block without its number: a paragraph that only moved down is not a new one. */
+function wording(block: PreviewBlock): string {
+  const text = [block.runs.map((run) => run.text).join(""), ...block.rows.flat()].join("\n");
+  return text.replace(/^\(\d+\)\s*/, "");
 }
 
 function editLabel({ number, edit }: PreviewBlock): string {
@@ -22,7 +30,27 @@ function editLabel({ number, edit }: PreviewBlock): string {
 }
 
 /** The draft as the Word file lays it out: the same blocks the server renders to .docx. */
-export function DraftPreview({ blocks, writing, setWriting, onSave, saving, blocked, error }: Props) {
+export function DraftPreview({ blocks, writing, setWriting, onSave, saving, blocked, error, before }: Props) {
+  const paper = useRef<HTMLDivElement>(null);
+  const old = new Set(before?.map(wording));
+  const isNew = (block: PreviewBlock) => Boolean(before) && block.type === "paragraph" && !old.has(wording(block));
+
+  // Bring the place of the change into view: the first block that is not as it was.
+  useEffect(() => {
+    if (!before || !paper.current) return;
+    const place = blocks.findIndex((block, i) => !before[i] || wording(block) !== wording(before[i]));
+    const block = paper.current.children[place];
+    if (!block) return;
+    const page = paper.current;
+    // After the reply has been written beside it: the page gives way to it and gets shorter.
+    const later = window.setTimeout(() => {
+      const down = block.getBoundingClientRect().top - page.getBoundingClientRect().top;
+      page.scrollTop += down - 24;
+    }, 60);
+    return () => window.clearTimeout(later);
+    // Only when a new change arrives, not when the officer edits the page afterwards.
+  }, [before]);
+
   const editor = writing && (
     <ParagraphEditor
       writing={writing}
@@ -34,7 +62,7 @@ export function DraftPreview({ blocks, writing, setWriting, onSave, saving, bloc
     />
   );
   return (
-    <div className="draft-paper" aria-label="Preview of the document">
+    <div ref={paper} className="draft-paper" aria-label="Preview of the document">
       {blocks.map((block, i) => {
         if (block.type === "page_break") return <hr key={i} className="pv-break" aria-label="New page" />;
         if (block.type === "table") {
@@ -62,7 +90,7 @@ export function DraftPreview({ blocks, writing, setWriting, onSave, saving, bloc
         const open = edit && writing?.key === edit.key;
         if (open && writing.action === "replace") return <Fragment key={i}>{editor}</Fragment>;
         const paragraph = (
-          <p key={i} className={`pv pv-${block.align ?? "justify"} pv-${block.style ?? "body"}${block.indent_first ? " pv-indent" : ""}`}>
+          <p key={i} className={`pv pv-${block.align ?? "justify"} pv-${block.style ?? "body"}${block.indent_first ? " pv-indent" : ""}${isNew(block) ? " pv-new" : ""}`}>
             {block.number !== null && <span className="pv-num">{block.number}.</span>}
             {block.runs.map((run, r) => {
               // Gaps the officer still has to fill show as [Label]; mark them so they stand out.

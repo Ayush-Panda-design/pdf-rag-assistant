@@ -477,6 +477,82 @@
   gap: 12px;
 }
 
+/* Side by side, the page gives way to the chat, so the box and the download stay in view. */
+@media (min-width: 1001px) {
+  .draft-side {
+    display: flex;
+    flex-direction: column;
+    max-height: calc(100dvh - 12px);
+  }
+
+  .draft-side > * {
+    flex: none;
+  }
+
+  .draft-side > .draft-paper {
+    flex: 0 1 auto;
+    min-height: 280px;
+    max-height: none;
+  }
+}
+
+/* Asking for changes beside the page. */
+.draft-chat {
+  display: grid;
+  gap: 10px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 14px 16px;
+}
+
+.draft-chat h2 {
+  font-size: 1rem;
+  margin: 0;
+}
+
+.draft-chat > .hint {
+  margin: 0;
+}
+
+.draft-chat-log {
+  display: grid;
+  gap: 14px;
+  max-height: max(110px, 15vh);
+  overflow-y: auto;
+}
+
+.draft-chat-log:empty {
+  display: none;
+}
+
+.draft-chat-turn {
+  display: grid;
+  gap: 10px;
+}
+
+.draft-chat-turn .bubble-user {
+  justify-self: end;
+  padding: 8px 12px;
+}
+
+.draft-chat-turn p {
+  margin: 0;
+}
+
+.draft-chat .composer {
+  width: 100%;
+  margin: 0;
+}
+
+.draft-form {
+  transition: opacity 0.2s;
+}
+
+.draft-form[inert] {
+  opacity: 0.6;
+}
+
 .draft-download {
   display: grid;
   gap: 8px;
@@ -492,7 +568,7 @@
   border: 1px solid var(--border);
   box-shadow: 0 2px 10px rgb(0 0 0 / 0.06);
   padding: 32px 18%;
-  max-height: 70vh;
+  max-height: 56vh;
   overflow-y: auto;
   font-family: "Times New Roman", Times, serif;
   font-size: 15px;
@@ -503,6 +579,26 @@
 .pv {
   position: relative;
   margin: 0 0 8px;
+}
+
+/* Changed by the last request in the chat. */
+.pv-new {
+  background: #fff3c4;
+  box-shadow: 0 0 0 4px #fff3c4;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .draft-paper {
+    scroll-behavior: smooth;
+  }
+
+  .pv-new {
+    animation: fade 0.5s ease-out backwards;
+  }
+
+  .draft-chat-wait {
+    animation: rise 0.3s ease-out backwards;
+  }
 }
 
 .pv-edit {

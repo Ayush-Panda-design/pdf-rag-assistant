@@ -61,6 +61,7 @@ refuses what it cannot support.
 - **Editing on the screen.** A letter is corrected as a whole, a court document paragraph by
   paragraph. It needs no AI call and does not count towards the day's messages.
 - **Changes by chat.** "Make it shorter", "leave out the first rule", "change the officer's name".
+  For a court document the box is also under the open page, which shows each change at once.
 - **Word download** of letters and court documents.
 - **Saved chats**, private to each account, with several chats per document.
 
@@ -502,6 +503,11 @@ attached. A book of many laws needs the outline.
 - The pencil beside a paragraph on the page changes, removes or adds one; the numbering follows.
   What the officer types counts as confirmed. What the AI changed for them in the chat does not,
   until they tick it.
+- The box under the page takes the same requests as the chat ("make paragraph 5 shorter", "the file
+  number is 123"). The page moves to the change and marks what is new. It is one AI call and counts
+  as one message. It works only on the version of the draft that is on the screen, so "paragraph 5"
+  is always the one the officer sees. These requests are not kept in the saved chat; the changes
+  are kept in the draft.
 - Changes to the standard wording are kept separately and can each be undone. The reasons and the
   decision of a speaking order are kept in their own fields, and are changed there.
 - The draft can be moved to another format without reading the order again.
@@ -585,6 +591,7 @@ every request and lets you try it.
 | `POST /drafts` | Start a draft |
 | `GET /documents/{id}/drafts` | Drafts made from a document |
 | `GET`, `PATCH`, `DELETE /drafts/{id}` | Read, change or delete a draft |
+| `POST /drafts/{id}/messages` | Change a draft as asked in plain words |
 | `POST /drafts/{id}/format` | Move a draft to another format |
 | `POST /drafts/{id}/reread` | Read the order again |
 | `GET /drafts/{id}/document.docx` | Download a draft |

@@ -1306,6 +1306,11 @@ RULE_NOT_FOUND = (
     "I did not find that rule in the manual, so I have not written it. Tell me the law or the rule "
     "number, or give me the exact wording."
 )
+DRAFT_REQUEST_UNCLEAR = (  # beside the open draft, where nothing else is answered
+    "I could not tell what to change. Name the paragraph and what to do, for example \u201cmake "
+    "paragraph 5 shorter\u201d or \u201cafter paragraph 4 add that the claim was received "
+    "late\u201d. For a question about a rule, go back to the chat."
+)
 DRAFT_CHANGE_UNCLEAR = (
     "I could not tell what to change in the draft. Name the paragraph and what to do, for example "
     "\u201cremove paragraph 5\u201d or \u201cafter paragraph 4 add that the claim was received "

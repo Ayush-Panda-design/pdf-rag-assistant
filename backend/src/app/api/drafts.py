@@ -11,6 +11,8 @@ from app.api.files import word_file
 from app.schemas.drafts import (
     ChangeFormatRequest,
     CreateDraftRequest,
+    DraftMessageReply,
+    DraftMessageRequest,
     DraftSummary,
     DraftView,
     ProfileUpdate,
@@ -80,6 +82,22 @@ def update_draft(
         undo_edits=body.undo_edits,
         paragraphs=body.paragraphs,
         rule_answers=body.rule_answers,
+    )
+
+
+@router.post("/drafts/{draft_id}/messages")
+def message_draft(
+    draft_id: uuid.UUID,
+    body: DraftMessageRequest,
+    owner_id: Owner,
+    services: Services,
+    session: DbSession,
+) -> DraftMessageReply:
+    """Change the open draft as the officer asks in their own words. One model call, counted like
+    a message. 409 if the draft was changed elsewhere."""
+    services.usage_service(session).charge_chat(owner_id)
+    return services.chat_service(session).message_draft(
+        owner_id=owner_id, draft_id=draft_id, revision=body.revision, message=body.message
     )
 
 

@@ -2,15 +2,18 @@ import { useEffect, useMemo, useState } from "react";
 
 import {
   downloadDraft,
+  useAskDraft,
   useChangeFormat,
   useDraft,
   useDraftTemplates,
   useRereadDraft,
   useUpdateDraft,
 } from "../../api/drafts";
-import type { DraftField, DraftIssue, DraftView, ParagraphChange } from "../../api/types";
+import type { DraftField, DraftIssue, DraftView, ParagraphChange, PreviewBlock } from "../../api/types";
 import { LoadingLines } from "../../components/Loading";
 import { describeError } from "../../lib/errors";
+import { DraftChat } from "./DraftChat";
+import type { Changed } from "./DraftChat";
 import { DraftPreview } from "./DraftPreview";
 import type { Writing } from "./ParagraphEditor";
 import { OpenPageButton } from "../documents/PageViewer";
@@ -206,7 +209,7 @@ function Edits({
     return (
       <p className="hint">
         To change, remove or add a paragraph, use the pencil beside it on the page. You can also ask
-        in the chat, for example &ldquo;remove paragraph 5&rdquo;.
+        for the change in the box under the page.
       </p>
     );
   }
@@ -316,6 +319,7 @@ export function DraftEditor({ id, onBack }: { id: string; onBack: () => void }) 
   // Apart from `update`, so that a paragraph shows its own progress and its own error.
   const rewrite = useUpdateDraft(id);
   const reread = useRereadDraft(id);
+  const ask = useAskDraft(id);
   const templates = useDraftTemplates().data ?? [];
   const changeFormat = useChangeFormat(id);
   const [edits, setEdits] = useState<Record<string, string>>({});
@@ -324,6 +328,7 @@ export function DraftEditor({ id, onBack }: { id: string; onBack: () => void }) 
   const [saveProfile, setSaveProfile] = useState(true);
   const [writing, setWriting] = useState<Writing | null>(null);
   const [reviewed, setReviewed] = useState(false);
+  const [before, setBefore] = useState<PreviewBlock[] | null>(null);
   const [downloadError, setDownloadError] = useState<string | null>(null);
   const [downloading, setDownloading] = useState(false);
   const draft = query.data;
@@ -341,7 +346,7 @@ export function DraftEditor({ id, onBack }: { id: string; onBack: () => void }) 
     return [...out.entries()];
   }, [draft]);
 
-  if (query.isError) return <p className="page-note">{describeError(query.error).message}</p>;
+  if (query.isError && !draft) return <p className="page-note">{describeError(query.error).message}</p>;
   if (!draft) return <LoadingLines label="Opening the draft…" lines={6} />;
 
   const valueOf = (field: DraftField) => edits[field.name] ?? field.value ?? "";
@@ -358,6 +363,7 @@ export function DraftEditor({ id, onBack }: { id: string; onBack: () => void }) 
 
   function save() {
     if (!draft) return;
+    setBefore(null);
     update.mutate({
       revision: draft.revision,
       fields: edits,
@@ -369,6 +375,7 @@ export function DraftEditor({ id, onBack }: { id: string; onBack: () => void }) 
 
   function saveParagraph(change: ParagraphChange) {
     if (!draft) return;
+    setBefore(null);
     rewrite.mutate(
       { revision: draft.revision, paragraphs: [change] },
       {
@@ -378,6 +385,19 @@ export function DraftEditor({ id, onBack }: { id: string; onBack: () => void }) 
         },
       },
     );
+  }
+
+  async function askFor(message: string): Promise<Changed> {
+    if (!draft) return { answer: "", field: null };
+    setBefore(null);
+    const reply = await ask.mutateAsync({ revision: draft.revision, message });
+    if (reply.draft.revision !== draft.revision) {
+      setBefore(draft.preview);
+      setReviewed(false);
+    }
+    const was = new Map(draft.fields.map((f) => [f.name, f.value]));
+    const field = reply.draft.fields.find((f) => f.status === "check" && f.value !== was.get(f.name));
+    return { answer: reply.answer, field: field?.name ?? null };
   }
 
   async function download() {
@@ -418,7 +438,7 @@ export function DraftEditor({ id, onBack }: { id: string; onBack: () => void }) 
           <select
             id="draft-format"
             value={draft.template}
-            disabled={dirty || changeFormat.isPending}
+            disabled={dirty || changeFormat.isPending || ask.isPending}
             onChange={(e) => changeFormat.mutate({ revision: draft.revision, template: e.target.value })}
           >
             {templates.map((t) => (
@@ -439,6 +459,8 @@ export function DraftEditor({ id, onBack }: { id: string; onBack: () => void }) 
       <div className="draft-columns">
         <form
           className="draft-form"
+          // What is typed here while the draft is being changed would be lost.
+          inert={ask.isPending}
           onSubmit={(e) => {
             e.preventDefault();
             save();
@@ -532,9 +554,23 @@ export function DraftEditor({ id, onBack }: { id: string; onBack: () => void }) 
               setWriting(next);
             }}
             onSave={saveParagraph}
-            saving={rewrite.isPending}
+            saving={rewrite.isPending || ask.isPending}
             blocked={dirty || update.isPending}
             error={rewrite.error ? describeError(rewrite.error).message : null}
+            before={before}
+          />
+          <DraftChat
+            draft={draft}
+            onAsk={askFor}
+            busy={ask.isPending}
+            blocked={
+              dirty ||
+              writing !== null ||
+              update.isPending ||
+              rewrite.isPending ||
+              reread.isPending ||
+              changeFormat.isPending
+            }
           />
           <div className="draft-download">
             <label className="draft-confirm">
@@ -544,7 +580,7 @@ export function DraftEditor({ id, onBack }: { id: string; onBack: () => void }) 
             <button
               type="button"
               className="button button-primary pill"
-              disabled={!draft.can_export || dirty || writing !== null || !reviewed || downloading}
+              disabled={!draft.can_export || dirty || writing !== null || ask.isPending || !reviewed || downloading}
               onClick={() => void download()}
             >
               {downloading ? "Preparing…" : "Download Word file"}

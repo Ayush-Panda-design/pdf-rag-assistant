@@ -206,6 +206,118 @@ describe("DraftEditor", () => {
     });
   });
 
+  describe("asking for a change beside the page", () => {
+    const line = (number: number, text: string, key: string): DraftView["preview"][number] => ({
+      type: "paragraph", align: "justify", style: "body", number, rows: [], indent_first: false,
+      runs: [{ text, bold: false, underline: false, italic: false }],
+      edit: { key, text },
+    });
+    const preview = [line(1, "That, I have joined.", "joined"), line(2, "That, I have studied it.", "studied")];
+    const send = (text: string) => {
+      fireEvent.change(screen.getByLabelText("Your message"), { target: { value: text } });
+      fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    };
+
+    it("changes the page in its place, marks what is new and says what was done", async () => {
+      const after = draft({
+        revision: 4,
+        can_export: true,
+        issues: [],
+        preview: [preview[0]!, line(2, "That, I have read it.", "studied")],
+        edits: [{ key: "studied", action: "replace", heading: "", text: "That, I have read it.",
+                  was: "That, I have studied it.", confirmed: false }],
+      });
+      const calls = installFakeApi((call) =>
+        call.method === "POST"
+          ? { json: { answer: "I have changed paragraph 2.", draft: after } }
+          : { json: draft({ preview, can_export: true, issues: [] }) },
+      );
+      const answer = fetch;
+      let reply = () => {};
+      const written = new Promise<void>((resolve) => (reply = resolve));
+      vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+        if (init?.method === "POST") await written;
+        return answer(url, init);
+      });
+      renderWithClient(<DraftEditor id="draft-1" onBack={() => {}} />);
+      fireEvent.click(await screen.findByLabelText(/I have read the whole draft/));
+      send("make paragraph 2 shorter");
+      expect(await screen.findByText("Changing the draft…")).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Download Word file" })).toBeDisabled();
+      reply();
+      expect(await screen.findByText("I have changed paragraph 2.")).toBeInTheDocument();
+      const post = calls.find((c) => c.method === "POST");
+      expect(post?.path).toBe("/drafts/draft-1/messages");
+      expect(post?.body).toEqual({ revision: 3, message: "make paragraph 2 shorter" });
+      const page = screen.getByLabelText("Preview of the document");
+      expect(page.querySelectorAll(".pv-new")).toHaveLength(1);
+      expect(page.querySelector(".pv-new")).toHaveTextContent("That, I have read it.");
+      expect(screen.getByLabelText("Your message")).toHaveValue("");
+      expect(screen.getByLabelText(/I have read the whole draft/)).not.toBeChecked();
+      expect(screen.getByRole("button", { name: "Check and confirm the changes" })).toBeEnabled();
+    });
+
+    it("leads to a changed detail to confirm, and does not mark what only got a new number", async () => {
+      const rule = (n: number, text: string) => ({ ...line(1, `(${n}) ${text}`, text), number: null });
+      const reasons = (value: string) => [
+        field({ name: "reasons", label: "Reasons", kind: "longtext", value, status: "check" }),
+      ];
+      installFakeApi((call) =>
+        call.method === "POST"
+          ? { json: { answer: "I have added it.", draft: draft({ revision: 4, fields: reasons("Heard. Rule 3"),
+                preview: [rule(4, "Heard."), rule(5, "Rule 3")] }) } }
+          : { json: draft({ fields: reasons("Rule 3"), preview: [rule(4, "Rule 3")] }) },
+      );
+      renderWithClient(<DraftEditor id="draft-1" onBack={() => {}} />);
+      await screen.findByText("(4) Rule 3");
+      expect(screen.queryByRole("button", { name: "Check and confirm the changes" })).not.toBeInTheDocument();
+      send("say the petitioner was heard");
+      expect(await screen.findByRole("button", { name: "Check and confirm the changes" })).toBeEnabled();
+      const marked = [...document.querySelectorAll(".pv-new")].map((p) => p.textContent);
+      expect(marked).toEqual(["(4) Heard."]);
+    });
+
+    it("keeps the message and the page when it cannot be sent", async () => {
+      let reads = 0;
+      installFakeApi((call) => {
+        if (call.method === "POST") return apiError(503, "LLM_BUSY");
+        if (call.path === "/drafts/draft-1") reads += 1;
+        return reads > 1 ? apiError(503, "DB_UNAVAILABLE") : { json: draft({ preview }) };
+      });
+      renderWithClient(<DraftEditor id="draft-1" onBack={() => {}} />);
+      await screen.findByText("That, I have joined.");
+      send("remove paragraph 1");
+      expect(await screen.findByRole("alert")).toHaveTextContent("The assistant is busy right now");
+      expect(screen.getByLabelText("Your message")).toHaveValue("remove paragraph 1");
+      await waitFor(() => expect(reads).toBe(2));
+      expect(screen.getByText("That, I have joined.")).toBeInTheDocument();
+    });
+
+    it("shows the latest draft when it was changed somewhere else", async () => {
+      let changed = false;
+      installFakeApi((call) => {
+        if (call.method === "POST") {
+          changed = true;
+          return apiError(409, "DRAFT_CHANGED");
+        }
+        return { json: changed ? draft({ revision: 5, preview: [preview[1]!] }) : draft({ preview }) };
+      });
+      renderWithClient(<DraftEditor id="draft-1" onBack={() => {}} />);
+      await screen.findByText("That, I have joined.");
+      send("remove paragraph 2");
+      expect(await screen.findByRole("alert")).toHaveTextContent("changed somewhere else");
+      await waitFor(() => expect(screen.queryByText("That, I have joined.")).not.toBeInTheDocument());
+    });
+
+    it("waits until what was typed on the page is saved", async () => {
+      installFakeApi(() => ({ json: draft({ preview }) }));
+      renderWithClient(<DraftEditor id="draft-1" onBack={() => {}} />);
+      fireEvent.change(await screen.findByLabelText("W.A. number"), { target: { value: "2001" } });
+      expect(screen.getByLabelText("Your message")).toBeDisabled();
+      expect(screen.getByPlaceholderText("Save your other changes first")).toBeInTheDocument();
+    });
+  });
+
   it("sends the officer's corrections and confirmations with the revision", async () => {
     const calls = installFakeApi((call) =>
       call.method === "PATCH" ? { json: draft({ revision: 4 }) } : { json: draft() },
