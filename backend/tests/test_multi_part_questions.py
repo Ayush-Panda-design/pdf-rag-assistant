@@ -91,8 +91,12 @@ EXAMPLES = [
 AS_UPLOADED = [CONTENTS, ATTENDANCE, MEDICAL, REVALUATION, EXAMPLES]
 COMPLETE = [CONTENTS, ATTENDANCE, MEDICAL, REVALUATION, APPEALS, EXAMPLES]
 
-# Small enough that the document has more chunks than the default top_k, so retrieval has to choose.
-SMALL_CHUNKS: dict[str, object] = {"chunk_size_chars": 320, "chunk_overlap_chars": 40}
+# Small enough that the document has more chunks than top_k, so retrieval has to choose.
+SMALL_CHUNKS: dict[str, object] = {
+    "chunk_size_chars": 320,
+    "chunk_overlap_chars": 40,
+    "retrieval_top_k": 6,
+}
 
 
 @pytest.fixture(autouse=True)
@@ -151,7 +155,7 @@ def test_every_part_reaches_the_model_when_the_pdf_has_the_appeals_section(
 ) -> None:
     app = build_app(tmp_path, llm=fake_llm(literal_model), **SMALL_CHUNKS)
     document_id = ready_document(app, tmp_path, COMPLETE)
-    assert count(engine, "chunks") > make_settings().retrieval_top_k
+    assert count(engine, "chunks") > app.state.settings.retrieval_top_k
     body = chat(TestClient(app), document_id, QUESTION).json()
 
     assert body["kind"] == "answer"

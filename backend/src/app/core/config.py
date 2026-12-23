@@ -194,9 +194,10 @@ class Settings(BaseSettings):
     admin_max_pdf_pages: int = Field(default=1500, gt=0)
     chunk_size_chars: int = Field(default=800, gt=0)
     chunk_overlap_chars: int = Field(default=120, ge=0)
-    retrieval_top_k: int = Field(default=6, gt=0)
+    # In a manual of thousands of chunks the right one is often ranked just below the first few.
+    retrieval_top_k: int = Field(default=12, gt=0)
     retrieval_min_score: float | None = None
-    context_max_tokens: int = Field(default=3500, gt=0)
+    context_max_tokens: int = Field(default=7000, gt=0)
     # Text around the best hits is added to the context so lists and syllabi come back whole.
     retrieval_expand_top: int = Field(default=3, ge=0)
     retrieval_neighbour_window: int = Field(default=1, ge=0)

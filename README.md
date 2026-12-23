@@ -83,10 +83,15 @@ LLM_PROVIDER=sarvam
 EMBEDDING_PROVIDER=sarvam
 SARVAM_API_KEY=<your key>
 SARVAM_API_BASE_URL=https://api.sarvam.ai
-SARVAM_MODEL=sarvam-105b
+SARVAM_MODEL=gemma4
 SARVAM_EMBEDDING_MODEL=embeddinggemma-2
 EMBEDDING_DIM=768
 ```
+
+`SARVAM_MODEL` is any chat model Sarvam hosts. We compared them on 23 December 2026 (78 questions with
+`eval.hallucination`, 14 on the Education Manual, two invented court orders read twice): `gemma4` had no
+failed replies and read every fact and direction correctly. `sarvam-105b` scored lowest, changed words
+in court directions and returned 10 unusable replies in 69.
 
 After changing `EMBEDDING_PROVIDER`, delete each document and upload it again (uploading alone
 returns the stored copy): search data made by another model cannot be compared, and the app answers
