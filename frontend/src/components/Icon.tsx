@@ -5,6 +5,7 @@ const PATHS = {
   panel: "M4 5h16v14H4zM9.5 5v14",
   send: "M12 19V5M6 11l6-6 6 6",
   copy: "M9 9h10v10H9zM5 15V5h10",
+  download: "M12 4v11M7 10.5l5 5 5-5M5 20h14",
   restart: "M4 12a8 8 0 1 0 2.5-5.8M4 4v4.5h4.5",
   file: "M6 3h8l4 4v14H6zM14 3v4h4M9 12h6M9 16h6",
   close: "M6 6l12 12M18 6L6 18",

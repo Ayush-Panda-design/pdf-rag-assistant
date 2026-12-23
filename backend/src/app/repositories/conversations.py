@@ -44,6 +44,22 @@ class ConversationRepository:
             .limit(1)
         )
 
+    def reply(self, *, owner_id: str, message_id: uuid.UUID, kind: str) -> Message:
+        """One saved reply of the given kind. Someone else's is reported as not found."""
+        message = self._session.scalar(
+            select(Message)
+            .join(Conversation, Conversation.id == Message.conversation_id)
+            .where(
+                Message.id == message_id,
+                Message.role == "assistant",
+                Message.kind == kind,
+                Conversation.owner_id == owner_id,
+            )
+        )
+        if message is None:
+            raise NotFoundError("Message not found.")
+        return message
+
     def list_messages(self, *, conversation_id: uuid.UUID) -> list[Message]:
         """Oldest first. A turn's two rows share one commit time, and 'user' sorts after
         'assistant', so descending role puts the question before its reply."""

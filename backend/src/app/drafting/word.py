@@ -1,7 +1,8 @@
-"""Word (.docx) export of a CourtDocument, laid out as the department's affidavits are: A4,
-Times New Roman 14 pt, 1.5 line spacing, justified, 5 cm side margins."""
+"""Word (.docx) export of a CourtDocument on A4 in Times New Roman. By default it is laid out as
+the department's affidavits are: 14 pt, 1.5 line spacing, justified, 5 cm side margins."""
 
 import io
+from dataclasses import dataclass
 
 from docx import Document as new_document
 from docx.enum.table import WD_TABLE_ALIGNMENT
@@ -14,6 +15,19 @@ from app.drafting.document import CourtDocument, PageBreak, Paragraph, Table
 
 FONT = "Times New Roman"
 SIZE = Pt(14)
+
+
+@dataclass(frozen=True)
+class PageStyle:
+    size_pt: float = 14
+    line_spacing: float = 1.5
+    side_margin_cm: float = 5.0
+    bottom_margin_cm: float = 3.0
+
+
+AFFIDAVIT = PageStyle()
+LETTER = PageStyle(size_pt=12, line_spacing=1.15, side_margin_cm=2.54, bottom_margin_cm=2.5)
+
 _ALIGN = {
     "left": WD_ALIGN_PARAGRAPH.LEFT,
     "center": WD_ALIGN_PARAGRAPH.CENTER,
@@ -36,19 +50,19 @@ def _set_font(style_or_run: object, *, size: Pt = SIZE) -> None:
         fonts.set(qn(slot), FONT)
 
 
-def to_docx(document: CourtDocument) -> bytes:
+def to_docx(document: CourtDocument, style: PageStyle = AFFIDAVIT) -> bytes:
     doc = new_document()
     section = doc.sections[0]
     section.page_width, section.page_height = Cm(21.0), Cm(29.7)
-    section.top_margin, section.bottom_margin = Cm(2.5), Cm(3.0)
-    section.left_margin = section.right_margin = Cm(5.0)
+    section.top_margin, section.bottom_margin = Cm(2.5), Cm(style.bottom_margin_cm)
+    section.left_margin = section.right_margin = Cm(style.side_margin_cm)
     doc.core_properties.title = document.title
     doc.core_properties.author = ""  # no personal names in the file's properties
     doc.core_properties.comments = ""
 
     normal = doc.styles["Normal"]
-    _set_font(normal)
-    normal.paragraph_format.line_spacing = 1.5
+    _set_font(normal, size=Pt(style.size_pt))
+    normal.paragraph_format.line_spacing = style.line_spacing
     normal.paragraph_format.space_after = Pt(0)
     _page_numbers(section)
 
@@ -58,7 +72,7 @@ def to_docx(document: CourtDocument) -> bytes:
         elif isinstance(block, Table):
             _table(doc, block)
         else:
-            _paragraph(doc, block)
+            _paragraph(doc, block, size=Pt(style.size_pt))
 
     out = io.BytesIO()
     doc.save(out)
@@ -85,7 +99,7 @@ def _page_numbers(section: object) -> None:
         run._r.append(element)
 
 
-def _paragraph(doc: object, block: Paragraph) -> None:
+def _paragraph(doc: object, block: Paragraph, *, size: Pt) -> None:
     p = doc.add_paragraph()  # type: ignore[attr-defined]
     p.alignment = _ALIGN[block.align]
     fmt = p.paragraph_format
@@ -106,12 +120,12 @@ def _paragraph(doc: object, block: Paragraph) -> None:
     if numbered:
         # A bold number and a tab; the paragraph's other lines return to the margin.
         lead = p.add_run(f"{block.number}.\t")
-        _set_font(lead)
+        _set_font(lead, size=size)
         lead.bold = True
         fmt.tab_stops.add_tab_stop(Cm(1.27))
     for run in block.runs:
         r = p.add_run(run.text)
-        _set_font(r)
+        _set_font(r, size=size)
         r.bold = run.bold or block.style == "heading"
         r.underline = run.underline
         r.italic = run.italic or block.style == "quote"

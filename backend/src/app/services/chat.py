@@ -7,6 +7,8 @@ from collections.abc import Sequence
 from sqlalchemy.orm import Session
 
 from app.core.dates import todays_date_line
+from app.drafting.letter import letter_document, letter_file_name
+from app.drafting.word import LETTER, to_docx
 from app.prompt import LETTER_NEEDS_INFO_INTRO, SUGGESTED_TOPIC_QUESTION, TranscriptTurn
 from app.rag.ports import Embedder
 from app.repositories.chunks import ChunkRepository
@@ -104,6 +106,15 @@ class ChatService:
                 )
             )
         return ChatHistory(conversation_id=conversation.id, items=items)
+
+    def export_letter(self, *, owner_id: str, message_id: uuid.UUID) -> tuple[str, bytes]:
+        """A finished letter as a Word file (name, content), with exactly the saved wording."""
+        message = self._conversations.reply(
+            owner_id=owner_id, message_id=message_id, kind="letter_ready"
+        )
+        content = to_docx(letter_document(message.content), LETTER)
+        logger.info("letter_exported", extra={"ctx": {"message_id": str(message_id)}})
+        return letter_file_name(message.content), content
 
     def handle(
         self,

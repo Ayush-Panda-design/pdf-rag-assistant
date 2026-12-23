@@ -53,7 +53,7 @@ async function toApiError(response: Response): Promise<ApiError> {
   );
 }
 
-export async function request<T>(path: string, init?: RequestInit): Promise<T> {
+async function send(path: string, init?: RequestInit): Promise<Response> {
   let response: Response;
   try {
     // The sign-in cookie travels with every call (also to an API on another origin).
@@ -62,8 +62,28 @@ export async function request<T>(path: string, init?: RequestInit): Promise<T> {
     throw new ApiError(0, "NETWORK_ERROR", "Could not reach the server.");
   }
   if (!response.ok) throw await toApiError(response);
+  return response;
+}
+
+export async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const response = await send(path, init);
   if (response.status === 204) return undefined as T;
   return (await response.json()) as T;
+}
+
+/** Saves a file from the API, under the name the server gives it. */
+export async function download(path: string, fallbackName: string): Promise<void> {
+  const response = await send(path);
+  const disposition = response.headers.get("Content-Disposition") ?? "";
+  const match = /filename\*=UTF-8''([^;]+)/.exec(disposition);
+  const url = URL.createObjectURL(await response.blob());
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = match?.[1] ? decodeURIComponent(match[1]) : fallbackName;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
 }
 
 export function postJson<T>(path: string, body: unknown, headers: Record<string, string> = {}): Promise<T> {

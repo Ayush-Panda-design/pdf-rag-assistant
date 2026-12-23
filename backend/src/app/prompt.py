@@ -365,7 +365,7 @@ def build_intent_messages(
 
 # --- fixed replies to messages that are not about the document's content -------------------------
 
-CHAT_PROMPT_VERSION = "chat-v1"
+CHAT_PROMPT_VERSION = "chat-v2"
 
 # Written by us, never by the model, so these can't contain an invented fact. {filename} is the open
 # PDF. "about_files" and "help_limits" are filled from the app's own records.
@@ -404,7 +404,7 @@ CHAT_REPLIES: dict[ChatIntent, str] = {
     "help_letter": (
         "Tell me what letter you need, for example who it is for and why. I'll take the rules from "
         "{filename}, ask you for any details I'm missing, and then write it. Read it through "
-        "before you send it."
+        "before you send it. You can copy it or download it as a Word file."
     ),
     "help_other": (
         "Here is how things work:\n"

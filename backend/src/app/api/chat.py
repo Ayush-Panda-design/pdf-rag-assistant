@@ -5,6 +5,7 @@ from fastapi import APIRouter, Depends, Header, Response
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_owner, get_services, get_session
+from app.api.files import word_file
 from app.schemas.chat import ChatHistory, ChatRequest, ChatResponse
 from app.services.factory import ServiceFactory
 
@@ -23,6 +24,17 @@ def history(
 ) -> ChatHistory:
     """The latest saved chat about a document, so it comes back after logging out and in."""
     return services.chat_service(session).history(owner_id=owner_id, document_id=document_id)
+
+
+@router.get("/messages/{message_id}/letter.docx", response_class=Response)
+def export_letter(
+    message_id: uuid.UUID, owner_id: Owner, services: Services, session: DbSession
+) -> Response:
+    """A finished letter as a Word file."""
+    name, content = services.chat_service(session).export_letter(
+        owner_id=owner_id, message_id=message_id
+    )
+    return word_file(name, content)
 
 
 @router.post("")

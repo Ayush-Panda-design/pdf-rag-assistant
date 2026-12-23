@@ -2,12 +2,12 @@
 
 import uuid
 from typing import Annotated
-from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, Response
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_owner, get_services, get_session
+from app.api.files import word_file
 from app.schemas.drafts import (
     CreateDraftRequest,
     DraftSummary,
@@ -25,8 +25,6 @@ router = APIRouter(tags=["drafts"])
 Owner = Annotated[str, Depends(get_current_owner)]
 Services = Annotated[ServiceFactory, Depends(get_services)]
 DbSession = Annotated[Session, Depends(get_session)]
-
-DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 
 
 @router.get("/drafts/templates")
@@ -102,14 +100,7 @@ def export_draft(
 ) -> Response:
     """The Word file. 409 DRAFT_HAS_ISSUES while anything blocks it."""
     name, content = services.drafting_service(session).export(owner_id=owner_id, draft_id=draft_id)
-    return Response(
-        content=content,
-        media_type=DOCX,
-        headers={
-            "Content-Disposition": f"attachment; filename*=UTF-8''{quote(name)}",
-            "Cache-Control": "no-store",
-        },
-    )
+    return word_file(name, content)
 
 
 @router.delete("/drafts/{draft_id}", status_code=204)
