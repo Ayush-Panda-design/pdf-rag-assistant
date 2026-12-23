@@ -26,12 +26,16 @@ export type ChatKind = ChatResponse["kind"];
 /** `timezone` is the browser's time zone, so the server knows the user's "today". Added on send. */
 export type ChatRequest = Api.ChatRequest;
 
+/** `revision` is the letter's `letter_revision` the changes were made to. */
+export type UpdateLetterRequest = Api.UpdateLetterRequest;
+
 /**
  * `answer` is the answer, the full letter, the questions to ask, or the refusal text. For answers,
  * `claims` are the sentences, each with its own sources (empty for older saved answers), and
  * `dropped_claims` counts sentences left out because they did not cite the document. `options`
  * are choices offered by a clarifying question, or topics offered with a chat reply; `issues` are
- * problems with a finished letter; `interpreted_as` is how the question was understood, when it
+ * problems with a finished letter, and `letter_original` is its first text once the officer has
+ * changed it; `interpreted_as` is how the question was understood, when it
  * was rephrased before searching.
  */
 export type ChatResponse = Api.ChatResponse;
@@ -83,3 +87,4 @@ export type DraftSummary = Api.DraftSummary;
 export type DraftTemplate = Api.TemplateView;
 export type PreviewBlock = Api.PreviewBlock;
 export type UpdateDraftRequest = Api.UpdateDraftRequest;
+export type ParagraphChange = Api.ParagraphChange;

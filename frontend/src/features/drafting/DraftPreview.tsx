@@ -1,7 +1,38 @@
-import type { PreviewBlock } from "../../api/types";
+import { Fragment } from "react";
+
+import type { ParagraphChange, PreviewBlock } from "../../api/types";
+import { Icon } from "../../components/Icon";
+import { ParagraphEditor } from "./ParagraphEditor";
+import type { Writing } from "./ParagraphEditor";
+
+interface Props {
+  blocks: PreviewBlock[];
+  writing: Writing | null;
+  setWriting: (writing: Writing | null) => void;
+  onSave: (change: ParagraphChange) => void;
+  saving: boolean;
+  /** Something else on the draft is not saved yet, and would be lost. */
+  blocked: boolean;
+  error: string | null;
+}
+
+function editLabel({ number, edit }: PreviewBlock): string {
+  if (number !== null) return `Edit paragraph ${number}`;
+  return `Edit the paragraph “${edit?.text.split(" ").slice(0, 5).join(" ")}…”`;
+}
 
 /** The draft as the Word file lays it out: the same blocks the server renders to .docx. */
-export function DraftPreview({ blocks }: { blocks: PreviewBlock[] }) {
+export function DraftPreview({ blocks, writing, setWriting, onSave, saving, blocked, error }: Props) {
+  const editor = writing && (
+    <ParagraphEditor
+      writing={writing}
+      setWriting={setWriting}
+      onSave={onSave}
+      saving={saving}
+      blocked={blocked}
+      error={error}
+    />
+  );
   return (
     <div className="draft-paper" aria-label="Preview of the document">
       {blocks.map((block, i) => {
@@ -27,7 +58,10 @@ export function DraftPreview({ blocks }: { blocks: PreviewBlock[] }) {
             </table>
           );
         }
-        return (
+        const { edit } = block;
+        const open = edit && writing?.key === edit.key;
+        if (open && writing.action === "replace") return <Fragment key={i}>{editor}</Fragment>;
+        const paragraph = (
           <p key={i} className={`pv pv-${block.align ?? "justify"} pv-${block.style ?? "body"}${block.indent_first ? " pv-indent" : ""}`}>
             {block.number !== null && <span className="pv-num">{block.number}.</span>}
             {block.runs.map((run, r) => {
@@ -44,8 +78,21 @@ export function DraftPreview({ blocks }: { blocks: PreviewBlock[] }) {
                 </span>
               );
             })}
+            {edit && (
+              <button
+                type="button"
+                className="pv-edit"
+                aria-label={editLabel(block)}
+                title={blocked ? "Save your other changes first" : "Edit this paragraph"}
+                disabled={blocked || saving || writing !== null}
+                onClick={() => setWriting({ key: edit.key, action: "replace", text: edit.text, was: edit.text })}
+              >
+                <Icon name="pen" />
+              </button>
+            )}
           </p>
         );
+        return open ? <Fragment key={i}>{paragraph}{editor}</Fragment> : paragraph;
       })}
     </div>
   );

@@ -8,7 +8,7 @@ between files). Only obvious typing slips are corrected ("do here by", "is my su
 
 import re
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date
 
 from app.drafting.document import (
@@ -315,7 +315,7 @@ class Statements:
         parts = self.parts
         for number, part in enumerate(parts, start=1):
             first, *rest = part.blocks
-            out += [*heading_of(part), Paragraph(runs=first.runs, number=number), *rest]
+            out += [*heading_of(part), replace(first, number=number), *rest]
         if parts:
             out.append(Paragraph(runs=(Run(self.verification()),), number=len(parts) + 1))
         return out

@@ -12,6 +12,7 @@ interface ContentProps {
   canChoose: boolean;
   onChoose: (option: string) => void;
   onOpenDraft?: (draftId: string) => void;
+  onLetterSaved?: (response: ChatResponse) => void;
 }
 
 interface OptionsProps extends Pick<ContentProps, "canChoose" | "onChoose"> {
@@ -38,7 +39,7 @@ function Options({ label, options, canChoose, onChoose }: OptionsProps) {
   );
 }
 
-function AssistantContent({ response, canChoose, onChoose, onOpenDraft }: ContentProps) {
+function AssistantContent({ response, canChoose, onChoose, onOpenDraft, onLetterSaved }: ContentProps) {
   switch (response.kind) {
     case "answer":
       return (
@@ -143,7 +144,7 @@ function AssistantContent({ response, canChoose, onChoose, onOpenDraft }: Conten
       );
     }
     case "letter_ready":
-      return <LetterView response={response} />;
+      return <LetterView response={response} onSaved={onLetterSaved} />;
   }
 }
 
@@ -152,13 +153,23 @@ interface Props {
   onRetry: (text: string, itemId: string) => void;
   onChoose: (option: string) => void;
   onOpenDraft?: (draftId: string) => void;
+  onLetterSaved?: (itemId: string, response: ChatResponse) => void;
   canRetry: boolean;
   isLatest: boolean;
   /** Arrived while the chat was open, so it is animated in. */
   isNew: boolean;
 }
 
-export function MessageView({ item, onRetry, onChoose, onOpenDraft, canRetry, isLatest, isNew }: Props) {
+export function MessageView({
+  item,
+  onRetry,
+  onChoose,
+  onOpenDraft,
+  onLetterSaved,
+  canRetry,
+  isLatest,
+  isNew,
+}: Props) {
   const fresh = isNew ? " turn-new" : "";
   if (item.role === "user") {
     return (
@@ -209,6 +220,7 @@ export function MessageView({ item, onRetry, onChoose, onOpenDraft, canRetry, is
           canChoose={isLatest && canRetry}
           onChoose={onChoose}
           onOpenDraft={onOpenDraft}
+          onLetterSaved={onLetterSaved && ((saved) => onLetterSaved(item.id, saved))}
         />
       </div>
     </div>

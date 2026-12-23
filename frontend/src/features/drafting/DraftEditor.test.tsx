@@ -2,7 +2,7 @@ import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { DraftField, DraftView } from "../../api/types";
-import { installFakeApi, renderWithClient } from "../../test/utils";
+import { apiError, installFakeApi, renderWithClient } from "../../test/utils";
 import { DraftEditor } from "./DraftEditor";
 
 function field(overrides: Partial<DraftField>): DraftField {
@@ -48,7 +48,7 @@ function draft(overrides: Partial<DraftView> = {}): DraftView {
     can_export: false,
     preview: [
       { type: "paragraph", align: "center", style: "heading", number: null, rows: [],
-        indent_first: false,
+        indent_first: false, edit: null,
         runs: [{ text: "W.A. No. [W.A. number]/2024", bold: true, underline: false, italic: false }] },
     ],
     edits: [],
@@ -112,6 +112,98 @@ describe("DraftEditor", () => {
     fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
     await waitFor(() => expect(calls.filter((c) => c.method === "PATCH")).toHaveLength(2));
     expect(calls.filter((c) => c.method === "PATCH")[1]?.body).toMatchObject({ confirm: ["edits"] });
+  });
+
+  describe("changing a paragraph on the page", () => {
+    const line = (number: number | null, text: string, key: string | null): DraftView["preview"][number] => ({
+      type: "paragraph", align: "justify", style: "body", number, rows: [], indent_first: false,
+      runs: [{ text, bold: false, underline: false, italic: false }],
+      edit: key ? { key, text } : null,
+    });
+    const preview = [
+      line(null, "IN THE HIGH COURT", null),
+      line(1, "That, I have joined.", "joined"),
+      line(2, "That, I have studied it.", "studied"),
+      line(null, "All concerned may be informed accordingly.", "inform"),
+    ];
+
+    it("opens it in its place and saves the new wording", async () => {
+      const after = [preview[0]!, preview[1]!, line(2, "That, I have read it.", "studied")];
+      const calls = installFakeApi((call) =>
+        call.method === "PATCH"
+          ? { json: draft({ preview: after, revision: 4 }) }
+          : { json: draft({ preview, can_export: true, issues: [] }) },
+      );
+      renderWithClient(<DraftEditor id="draft-1" onBack={() => {}} />);
+      fireEvent.click(await screen.findByLabelText(/I have read the whole draft/));
+      expect(screen.getAllByRole("button", { name: /^Edit (?:the )?paragraph/ })).toHaveLength(3);
+      fireEvent.click(screen.getByRole("button", { name: "Edit paragraph 2" }));
+      const box = screen.getByLabelText("Edit this paragraph");
+      expect(box).toHaveValue("That, I have studied it.");
+      expect(box).toHaveFocus();
+      expect(screen.getByRole("button", { name: "Save paragraph" })).toBeDisabled();
+      // The Word file would not have what is being typed.
+      expect(screen.getByRole("button", { name: "Download Word file" })).toBeDisabled();
+      fireEvent.change(box, { target: { value: "That, I have read it." } });
+      fireEvent.click(screen.getByRole("button", { name: "Save paragraph" }));
+      await waitFor(() => expect(screen.queryByLabelText("Edit this paragraph")).not.toBeInTheDocument());
+      expect(screen.getByText("That, I have read it.")).toBeInTheDocument();
+      expect(calls.find((c) => c.method === "PATCH")?.body).toEqual({
+        revision: 3,
+        paragraphs: [{ action: "replace", key: "studied", text: "That, I have read it." }],
+      });
+      expect(screen.getByLabelText(/I have read the whole draft/)).not.toBeChecked();
+    });
+
+    it("adds one below, removes one, and leaves all as it was on Cancel", async () => {
+      const calls = installFakeApi(() => ({ json: draft({ preview }) }));
+      renderWithClient(<DraftEditor id="draft-1" onBack={() => {}} />);
+      const pencil = { name: /Edit the paragraph .All concerned may be informed/ };
+      fireEvent.click(await screen.findByRole("button", pencil));
+      fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+      fireEvent.click(screen.getByRole("button", pencil));
+      fireEvent.click(screen.getByRole("button", { name: "Add a paragraph below" }));
+      expect(screen.getByText("All concerned may be informed accordingly.")).toBeInTheDocument();
+      fireEvent.change(screen.getByLabelText("New paragraph"), { target: { value: "By order." } });
+      fireEvent.click(screen.getByRole("button", { name: "Save paragraph" }));
+      await waitFor(() => expect(screen.queryByLabelText("New paragraph")).not.toBeInTheDocument());
+      fireEvent.click(screen.getByRole("button", { name: "Edit paragraph 1" }));
+      fireEvent.click(screen.getByRole("button", { name: "Remove this paragraph" }));
+      expect(calls.filter((c) => c.method === "PATCH")).toHaveLength(1); // one slip removes nothing
+      fireEvent.click(screen.getByRole("button", { name: "Yes, remove it" }));
+      await waitFor(() => expect(calls.filter((c) => c.method === "PATCH")).toHaveLength(2));
+      expect(calls.filter((c) => c.method === "PATCH").map((c) => c.body)).toEqual([
+        { revision: 3, paragraphs: [{ action: "add", key: "inform", text: "By order." }] },
+        { revision: 3, paragraphs: [{ action: "remove", key: "joined", text: "" }] },
+      ]);
+    });
+
+    it("keeps what was typed and says why when it is refused", async () => {
+      installFakeApi((call) =>
+        call.method === "PATCH"
+          ? apiError(422, "PARAGRAPH_REFUSED", "Fill in [Designation] first.")
+          : { json: draft({ preview }) },
+      );
+      renderWithClient(<DraftEditor id="draft-1" onBack={() => {}} />);
+      fireEvent.click(await screen.findByRole("button", { name: "Edit paragraph 1" }));
+      fireEvent.change(screen.getByLabelText("Edit this paragraph"), { target: { value: "Mine" } });
+      fireEvent.click(screen.getByRole("button", { name: "Save paragraph" }));
+      expect(await screen.findByRole("alert")).toHaveTextContent("Fill in [Designation] first.");
+      expect(screen.getByLabelText("Edit this paragraph")).toHaveValue("Mine");
+    });
+
+    it("waits until details typed beside it are saved, so that neither is lost", async () => {
+      installFakeApi((call) => ({ json: draft({ preview, revision: call.method === "PATCH" ? 4 : 3 }) }));
+      renderWithClient(<DraftEditor id="draft-1" onBack={() => {}} />);
+      fireEvent.click(await screen.findByRole("button", { name: "Edit paragraph 1" }));
+      fireEvent.change(screen.getByLabelText("Edit this paragraph"), { target: { value: "Mine" } });
+      fireEvent.change(screen.getByLabelText("W.A. number"), { target: { value: "2001" } });
+      expect(screen.getByRole("button", { name: "Save paragraph" })).toBeDisabled();
+      expect(screen.getByText("Save your other changes first.")).toBeInTheDocument();
+      fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+      await waitFor(() => expect(screen.getByRole("button", { name: "Save paragraph" })).toBeEnabled());
+      expect(screen.getByLabelText("Edit this paragraph")).toHaveValue("Mine");
+    });
   });
 
   it("sends the officer's corrections and confirmations with the revision", async () => {

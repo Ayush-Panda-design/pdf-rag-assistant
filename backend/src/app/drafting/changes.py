@@ -2,12 +2,19 @@
 and which of the changes it understood may be made."""
 
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
-from typing import Any
+from typing import Any, Literal
 
 from app.drafting.document import CourtDocument, Part, line_of
-from app.drafting.edits import Change, change_lines, change_paragraphs, new_wording_check
+from app.drafting.edits import (
+    MAX_EDITS,
+    Change,
+    change_lines,
+    change_paragraphs,
+    new_wording_check,
+    undo,
+)
 from app.drafting.evidence import tidy
 from app.drafting.fields import Facts, FieldSpec, FieldState
 from app.drafting.rules import Passage, Rule
@@ -24,6 +31,12 @@ class Shown:
     removed: Mapping[str, str]
 
 
+def editable(part: Part, facts: Facts) -> bool:
+    """Not a signature line, nor the place kept for a field that is still empty."""
+    line = line_of(part.key)
+    return not part.fixed and (line is None or bool(facts.value(line[0])))
+
+
 def show(document: CourtDocument, facts: Facts, module: Any) -> Shown:
     """Fields written one paragraph per line are shown as paragraphs, to be changed singly."""
     by_line = set(module.PROPOSED)
@@ -34,11 +47,10 @@ def show(document: CourtDocument, facts: Facts, module: Any) -> Shown:
     rules = _RuleMarks(facts.rules)
     for i, part in enumerate(document.parts, start=1):
         number += part.numbered
-        line = line_of(part.key)
-        if part.fixed or (line and not facts.value(line[0])):
+        if not editable(part, facts):
             continue
         parts[f"P{i}"] = part
-        if line:
+        if line := line_of(part.key):
             lines[f"P{i}"] = line
             by_line.add(line[0])
         where = f"paragraph {number}" if part.numbered else "not numbered"
@@ -132,22 +144,7 @@ def apply_changes(
         for c in changes
         if c.source in by_id and c.text and not allowed(c)
     ]
-    in_fields: dict[str, list[tuple[int, Change]]] = {}
-    in_paragraphs: list[Change] = []
-    for change in changes:
-        line = shown.lines.get(change.target)
-        if line and change.action in ("remove", "replace", "add"):
-            in_fields.setdefault(line[0], []).append((line[1], change))
-        else:
-            in_paragraphs.append(change)
-
-    edits, done = change_paragraphs(facts.edits, in_paragraphs, shown.parts, shown.removed, allowed)
-    updates: dict[str, FieldState] = {}
-    for name, own in in_fields.items():
-        lines, did = change_lines((facts.value(name) or "").splitlines(), own, allowed)
-        if did:
-            updates[name] = FieldState("\n".join(lines) or None, "check")
-            done += did
+    changed, done = _carry_out(facts, shown, changes, allowed)
     if not done:
         return facts, [], unclear
     used = {c.source for c in changes if c.source and allowed(c)}
@@ -166,5 +163,86 @@ def apply_changes(
         for p in passages
         if p.id in used and (p.law, p.page) not in known
     ]
-    changed = replace(facts, edits=edits, rules=[*facts.rules, *rules]).with_fields(updates)
-    return changed, done, unclear
+    return replace(changed, rules=[*facts.rules, *rules]), done, unclear
+
+
+def _carry_out(
+    facts: Facts,
+    shown: Shown,
+    changes: Sequence[Change],
+    allowed: Callable[[Change], bool],
+    *,
+    typed: bool = False,
+) -> tuple[Facts, list[str]]:
+    """Make the changes where each paragraph is kept: in a field, one per line, or beside the
+    format. A line the officer `typed` settles only itself: while the field's other lines are
+    still to be checked, the whole field is."""
+    in_fields: dict[str, list[tuple[int, Change]]] = {}
+    in_paragraphs: list[Change] = []
+    for change in changes:
+        line = shown.lines.get(change.target)
+        if line and change.action in ("remove", "replace", "add"):
+            in_fields.setdefault(line[0], []).append((line[1], change))
+        else:
+            in_paragraphs.append(change)
+
+    edits, done = change_paragraphs(facts.edits, in_paragraphs, shown.parts, shown.removed, allowed)
+    updates: dict[str, FieldState] = {}
+    for name, own in in_fields.items():
+        lines, did = change_lines((facts.value(name) or "").splitlines(), own, allowed)
+        if did:
+            old = facts.fields.get(name)
+            settled = typed and (old is None or old.status != "check")
+            updates[name] = FieldState("\n".join(lines) or None, "entered" if settled else "check")
+            done += did
+    return replace(facts, edits=edits).with_fields(updates), done
+
+
+@dataclass(frozen=True)
+class TypedChange:
+    """A paragraph the officer reworded, removed or added on the page, in their own words."""
+
+    action: Literal["replace", "remove", "add"]
+    key: str  # the paragraph; for add, the one the new one follows
+    text: str = ""
+
+
+def apply_typed(
+    facts: Facts, document: CourtDocument, typed: Sequence[TypedChange], module: Any
+) -> Facts:
+    """The facts with what the officer typed on the page. There is nothing to understand or to
+    check against a source, so it needs no confirming. Each line typed is a paragraph.
+
+    Raises ValueError for a paragraph that is not there, for empty wording, and for wording that
+    still has a gap of the draft in it: a filled-in value would never reach it."""
+    parts = {p.key: p for p in document.parts if editable(p, facts)}
+    lines = {key: line for key in parts if (line := line_of(key))}
+    gaps = [f"[{spec.label}]" for spec in module.SPECS.values()]
+    changes: list[Change] = []
+    for change in typed:
+        texts = [tidy(line) for line in change.text.splitlines() if line.strip()]
+        if change.key not in parts:
+            raise ValueError("This paragraph is no longer in the draft.")
+        if change.action == "remove":
+            changes.append(Change("remove", change.key))
+            continue
+        if not texts:
+            raise ValueError("Type some text, or remove the paragraph.")
+        if gap := next((gap for gap in gaps for text in texts if gap in text), None):
+            raise ValueError(f"Fill in {gap} first: write it here, or in the details of the case.")
+        first = "replace" if change.action == "replace" else "add"
+        changes.append(Change(first, change.key, texts[0]))
+        changes += [Change("add", change.key, text) for text in texts[1:]]
+
+    shown = Shown(fields=[], paragraphs=[], parts=parts, lines=lines, removed={})
+    before = {e.key: (e.action, e.text) for e in facts.edits}
+    changed, done = _carry_out(facts, shown, changes, lambda _change: True, typed=True)
+    if len(facts.edits) + len(changes) > MAX_EDITS and not done:
+        raise ValueError("Too many paragraphs of this draft were changed. Undo some first.")
+    edits = [
+        e if before.get(e.key) == (e.action, e.text) else replace(e, status="entered")
+        for e in changed.edits
+    ]
+    # The format's own words typed back are no change any more.
+    same = [e.key for e in edits if e.action == "replace" and e.text == tidy(e.was)]
+    return replace(changed, edits=undo(edits, same))

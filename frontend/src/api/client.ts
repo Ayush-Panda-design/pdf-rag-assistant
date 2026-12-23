@@ -86,6 +86,14 @@ export async function download(path: string, fallbackName: string): Promise<void
   window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
 }
 
+export function patchJson<T>(path: string, body: unknown): Promise<T> {
+  return request<T>(path, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+}
+
 export function postJson<T>(path: string, body: unknown, headers: Record<string, string> = {}): Promise<T> {
   return request<T>(path, {
     method: "POST",

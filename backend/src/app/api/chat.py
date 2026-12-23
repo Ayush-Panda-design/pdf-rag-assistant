@@ -6,7 +6,13 @@ from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_owner, get_services, get_session
 from app.api.files import word_file
-from app.schemas.chat import ChatHistory, ChatListItem, ChatRequest, ChatResponse
+from app.schemas.chat import (
+    ChatHistory,
+    ChatListItem,
+    ChatRequest,
+    ChatResponse,
+    UpdateLetterRequest,
+)
 from app.services.factory import ServiceFactory
 
 router = APIRouter(prefix="/chat", tags=["chat"])
@@ -39,6 +45,20 @@ def conversations(
 ) -> list[ChatListItem]:
     """Every saved chat about a document, to open an earlier one again."""
     return services.chat_service(session).chats(owner_id=owner_id, document_id=document_id)
+
+
+@router.patch("/messages/{message_id}/letter")
+def edit_letter(
+    message_id: uuid.UUID,
+    body: UpdateLetterRequest,
+    owner_id: Owner,
+    services: Services,
+    session: DbSession,
+) -> ChatResponse:
+    """Save the officer's own changes to a finished letter. 409 if another window saved first."""
+    return services.chat_service(session).edit_letter(
+        owner_id=owner_id, message_id=message_id, revision=body.revision, text=body.text
+    )
 
 
 @router.get("/messages/{message_id}/letter.docx", response_class=Response)

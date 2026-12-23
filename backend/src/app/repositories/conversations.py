@@ -11,6 +11,9 @@ from sqlalchemy.orm import Session
 from app.core.errors import NotFoundError
 from app.db.models import Conversation, Message
 
+# The row type services see, so they need not import the database layer.
+MessageRow = Message
+
 
 class ConversationRepository:
     def __init__(self, session: Session) -> None:
@@ -71,9 +74,12 @@ class ConversationRepository:
         )
         return [(row[0], row[1] or "", row[2]) for row in rows]
 
-    def reply(self, *, owner_id: str, message_id: uuid.UUID, kind: str) -> Message:
-        """One saved reply of the given kind. Someone else's is reported as not found."""
-        message = self._session.scalar(
+    def reply(
+        self, *, owner_id: str, message_id: uuid.UUID, kind: str, lock: bool = False
+    ) -> Message:
+        """One saved reply of the given kind. Someone else's is reported as not found. `lock` keeps
+        it from being changed by anyone else until this transaction ends."""
+        query = (
             select(Message)
             .join(Conversation, Conversation.id == Message.conversation_id)
             .where(
@@ -83,9 +89,21 @@ class ConversationRepository:
                 Conversation.owner_id == owner_id,
             )
         )
+        message = self._session.scalar(query.with_for_update(of=Message) if lock else query)
         if message is None:
             raise NotFoundError("Message not found.")
         return message
+
+    def rewrite(
+        self,
+        message: Message,
+        *,
+        content: str,
+        citations: list[dict[str, Any]],
+        payload: dict[str, Any],
+    ) -> None:
+        message.content, message.citations, message.payload = content, citations, payload
+        self._session.flush()
 
     def list_messages(self, *, conversation_id: uuid.UUID) -> list[Message]:
         """Oldest first. A turn's two rows share one commit time, and 'user' sorts after
