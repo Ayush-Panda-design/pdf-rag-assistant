@@ -20,6 +20,7 @@ from sqlalchemy.orm import Session
 
 from app.core.errors import (
     AppError,
+    DetailRefused,
     DocumentNeedsReprocessing,
     DocumentNotReady,
     DraftChanged,
@@ -99,7 +100,7 @@ from app.schemas.drafts import (
     RuleView,
     TemplateView,
 )
-from app.services.rulebook import Rulebook, claim_in
+from app.services.rulebook import Rulebook, case_in, claim_in
 from app.services.turn import generation_record
 
 logger = logging.getLogger("app.drafting")
@@ -108,10 +109,10 @@ IST = timezone(timedelta(hours=5, minutes=30))
 # How much of the PDF the model reads. A court order is a few pages; a longer upload is read
 # from the start, and the draft says how much was read.
 MAX_SOURCE_CHARS = 80_000
+MAX_DRAFTS_LISTED = 100
 MAX_ORDER_CHARS = 20_000  # shown again when the officer changes the draft in the chat
 _MAX_TOLD_CHARS = 4000  # of what the officer wrote about the case, kept to judge its rules
 # The buttons under a question about a rule of the manual; the rule's key follows.
-_CASE_CHARS = 3000  # of the order, to compare the petitioner with who a rule is for
 USE_RULE, LEAVE_RULE = "Yes, use ", "No, leave out "
 _ABOUT_RULES = re.compile(
     r"\b(?:rules?|sections?|acts?|laws?|manual|provisions?|clauses?|details?|detailed|explain)\b",
@@ -326,8 +327,7 @@ class DraftingService:
         claim = (relief and relief.value) or claim_in(pages)
         if not claim:
             return [], []
-        case = tidy(" ".join(p.text for p in pages))[:_CASE_CHARS]
-        about = [claim_in(pages) if pages else "", told, case]
+        about = [claim_in(pages) if pages else "", told, case_in(pages)]
         rules, records = self._rulebook.rules_for(claim, about="\n".join(filter(None, about)))
         return self._with_usual(rules, claim, module), [r.as_row() for r in records]
 
@@ -456,18 +456,31 @@ class DraftingService:
         row = self._drafts.get(owner_id=owner_id, draft_id=draft_id)
         return self._view(row, Facts.from_json(row.facts))
 
-    def list_for_document(self, *, owner_id: str, document_id: uuid.UUID) -> list[DraftSummary]:
-        return [
-            DraftSummary(
-                id=row.id,
-                template=row.template,
-                title=_template(row.template).TITLE,
-                created_at=row.created_at,
-                updated_at=row.updated_at,
-                exported_at=row.exported_at,
+    def list_saved(
+        self, *, owner_id: str, document_id: uuid.UUID | None = None
+    ) -> list[DraftSummary]:
+        """The drafts saved last, with how much is still to do in each."""
+        rows = self._drafts.list_saved(
+            owner_id=owner_id, document_id=document_id, limit=MAX_DRAFTS_LISTED
+        )
+        age_recorded = self._age_recorded(owner_id)
+        summaries = []
+        for row, order in rows:
+            module = _template(row.template)
+            issues = self._issues(Facts.from_json(row.facts), module, age_recorded)
+            summaries.append(
+                DraftSummary(
+                    id=row.id,
+                    template=row.template,
+                    title=module.TITLE,
+                    order=order,
+                    to_do=sum(i.severity == "blocking" for i in issues),
+                    created_at=row.created_at,
+                    updated_at=row.updated_at,
+                    exported_at=row.exported_at,
+                )
             )
-            for row in self._drafts.list_for_document(owner_id=owner_id, document_id=document_id)
-        ]
+        return summaries
 
     def update(
         self,
@@ -700,7 +713,7 @@ class DraftingService:
         row = self._drafts.get(owner_id=owner_id, draft_id=draft_id)
         module = _template(row.template)
         facts = Facts.from_json(row.facts)
-        if blocking(self._issues(owner_id, facts, module)):
+        if blocking(self._issues(facts, module, self._age_recorded(owner_id))):
             raise DraftHasIssues()
         today = self._today()
         content = to_docx(module.render(facts, today=today), module.PAGE_STYLE)
@@ -715,12 +728,13 @@ class DraftingService:
 
     # --- internals ----------------------------------------------------------------------------
 
-    def source(self, *, owner_id: str, document_id: uuid.UUID) -> list[PageText]:
-        """The PDF's pages; empty for a built-in book or a PDF read before pages were kept."""
-        return [
-            PageText(number, text)
-            for number, text in self._pages.pages(owner_id=owner_id, document_id=document_id)
-        ]
+    def source(
+        self, *, owner_id: str, document_id: uuid.UUID, first: int | None = None
+    ) -> list[PageText]:
+        """The PDF's pages, or only the `first` few; empty for a built-in book or a PDF read before
+        pages were kept."""
+        pages = self._pages.pages(owner_id=owner_id, document_id=document_id, first=first)
+        return [PageText(number, text) for number, text in pages]
 
     def _source(self, owner_id: str, document_id: uuid.UUID) -> list[PageText]:
         pages = self.source(owner_id=owner_id, document_id=document_id)
@@ -791,19 +805,21 @@ class DraftingService:
             self._session.rollback()
             raise DraftChanged() from None
 
-    def _issues(self, owner_id: str, facts: Facts, module: Any) -> list[Issue]:
+    def _age_recorded(self, owner_id: str) -> date | None:
+        """When the officer's age was saved with their details: it goes out of date."""
         recorded = self.profile(owner_id).age_recorded_on
+        return date.fromisoformat(recorded) if recorded else None
+
+    def _issues(self, facts: Facts, module: Any, age_recorded: date | None) -> list[Issue]:
         result: list[Issue] = module.check(
-            facts,
-            today=self._today(),
-            profile_age_recorded=date.fromisoformat(recorded) if recorded else None,
+            facts, today=self._today(), profile_age_recorded=age_recorded
         )
         result = [*check_rules(facts), *result]
         return [*result, *check_edits(facts, affidavit="deponent_name" in module.SPECS)]
 
     def _view(self, row: DraftRow, facts: Facts) -> DraftView:
         module = _template(row.template)
-        issues = self._issues(row.owner_id, facts, module)
+        issues = self._issues(facts, module, self._age_recorded(row.owner_id))
         document = module.render(facts, today=self._today())
         wording = {p.key: p.text for p in document.parts if editable(p, facts)}
         return DraftView(
@@ -934,4 +950,4 @@ def _clean(name: str, raw: str | None, specs: Mapping[str, Any]) -> str | None:
     try:
         return clean_value(spec, raw)
     except InvalidValue as exc:
-        raise ValidationFailed(exc.message) from None
+        raise DetailRefused(exc.message) from None

@@ -1,247 +1,223 @@
-import { useEffect, useRef, useState } from "react";
-import type { RefObject } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
+import type { ReactNode } from "react";
 
-import { useOpenChat, useSendMessage } from "../../api/chat";
+import { useReadAhead } from "../../api/chat";
 import { useTopics } from "../../api/documents";
-import type { AttachedOrder, ChatResponse, DocumentView } from "../../api/types";
+import type { ChatResponse, DocumentView } from "../../api/types";
 import { Icon } from "../../components/Icon";
-import { EmptyChatArt } from "../../components/Illustrations";
+import { LoadingChat } from "../../components/Loading";
 import { config } from "../../config";
-import { describeError } from "../../lib/errors";
 import { DocumentBanner } from "../documents/DocumentBanner";
+import { OpenSidebar } from "../layout/PageHead";
 import { ChatMenu } from "./ChatMenu";
 import { Composer } from "./Composer";
 import { MessageView } from "./MessageView";
 import { Thinking } from "./Thinking";
-import { nextItemId, sessionFromHistory } from "./useChatSessions";
-import { useAttachedOrder } from "./useAttachedOrder";
-import type { ChatSession, UpdateSession } from "./useChatSessions";
+import type { ChatSession, ChatSessions } from "./useChatSessions";
+import type { MessageBox } from "./useMessageBox";
 
 const EXAMPLES = [
   "Summarize the key points of this document",
   "Write a letter based on this document",
+  "Prepare the document this order needs",
 ];
 
 /** A whole book is too long to summarize in one answer. */
 const BOOK_EXAMPLES = ["Prepare the reply to a court case"];
-/** Sent when an order is attached without a word. */
-const ORDER_ONLY = "Prepare the document this order needs";
+
+interface MessagesProps {
+  session: ChatSession;
+  document: DocumentView;
+  /** Shown while nothing has been said yet. */
+  children: ReactNode;
+  onRetry: (itemId: string) => void;
+  onChoose: (option: string) => void;
+  onOpenDraft: (id: string) => void;
+  onLetterSaved: (itemId: string, response: ChatResponse) => void;
+}
+
+function Messages({ session, document, children, onRetry, onChoose, onOpenDraft, onLetterSaved }: MessagesProps) {
+  const { items } = session;
+  const waiting = session.state === "waiting";
+  const end = useRef<HTMLDivElement>(null);
+  const place = useRef("");
+  // What is here when the chat is shown, or shown again, appears at once; only later ones move.
+  const [earlier, setEarlier] = useState(() => new Set(items.map((item) => item.id)));
+
+  useLayoutEffect(() => setEarlier(new Set(items.map((item) => item.id))), []);
+
+  useLayoutEffect(() => {
+    const now = `${items.length} ${waiting}`;
+    if (place.current === now) return; // back from another page: stay where the reader was
+    place.current = now;
+    // A new reply is read from its start, so a long letter must not open at its last line.
+    const reply = waiting ? null : end.current?.previousElementSibling;
+    if (reply) reply.scrollIntoView({ block: "start" });
+    else end.current?.scrollIntoView({ block: "end" });
+  }, [items.length, waiting]);
+
+  return (
+    <div className="messages" role="log" aria-label="Conversation" aria-live="polite">
+      {items.length === 0 && children}
+      {items.map((item, index) => (
+        <MessageView
+          key={item.id}
+          item={item}
+          onRetry={onRetry}
+          onChoose={onChoose}
+          onOpenDraft={onOpenDraft}
+          onLetterSaved={onLetterSaved}
+          canReply={!waiting}
+          isNew={!earlier.has(item.id)}
+          isLatest={index === items.length - 1}
+        />
+      ))}
+      {waiting && <Thinking source={document.built_in ? "the manual" : "your document"} />}
+      <div ref={end} />
+    </div>
+  );
+}
+
+/** What can be asked, for a chat that has not started. */
+function Starters({ document, box, onAsk }: { document: DocumentView; box: MessageBox; onAsk: (text: string) => void }) {
+  const topics = useTopics(document.id, true).data?.topics ?? [];
+  return (
+    <div className="empty">
+      <h2>Ask about this document</h2>
+      <p className="hint">
+        Answers come only from {document.built_in ? "this book" : "the PDF"}, with the pages they were found on.
+      </p>
+      <div className="chips">
+        {topics.map((topic) => (
+          <button key={topic} type="button" className="chip chip-topic" onClick={() => onAsk(topic)}>
+            {topic}
+          </button>
+        ))}
+        {(document.built_in ? BOOK_EXAMPLES : EXAMPLES).map((example) => (
+          <button key={example} type="button" className="chip" onClick={() => box.write(example)}>
+            {example}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function placeholderFor(document: DocumentView, session: ChatSession | undefined): string {
+  const last = session?.items.at(-1);
+  const kind = last?.role === "assistant" ? last.response.kind : null;
+  if (kind === "letter_needs_info") return "Type the details asked for above…";
+  if (kind === "clarification") return "Pick an option above, or type your own answer…";
+  return document.built_in
+    ? "Ask about a rule, or say what letter you need…"
+    : "Ask a question or request a letter…";
+}
 
 interface Props {
   document: DocumentView;
-  session: ChatSession;
-  update: UpdateSession;
-  draft: string;
-  setDraft: (text: string) => void;
-  inputRef: RefObject<HTMLTextAreaElement | null>;
-  /** Opens the court-document drafts for this PDF, or one of them. */
-  onDraft?: (draftId?: string) => void;
+  sessions: ChatSessions;
+  box: MessageBox;
+  /** Opens a court document that a reply has prepared. */
+  onOpenDraft: (id: string) => void;
 }
 
-export function ChatWindow({ document, session, update, draft, setDraft, inputRef, onDraft }: Props) {
-  const documentId = document.id;
-  const send = useSendMessage();
-  const endRef = useRef<HTMLDivElement>(null);
-  // Messages already here when the chat is opened again appear at once; only later ones animate.
-  const [earlier, setEarlier] = useState(() => new Set(session.items.map((item) => item.id)));
-  const openChat = useOpenChat(documentId);
-  // Counts the chats shown one after another, so each one fades in as a whole.
-  const [shown, setShown] = useState(0);
+/** The chat about one document. What is said in it is kept in `sessions`, above the pages. */
+export function ChatWindow({ document, sessions, box, onOpenDraft }: Props) {
+  const { id } = document;
+  const session = sessions.get(id);
+  const readAhead = useReadAhead();
   const ready = document.status === "ready";
-  const attachment = useAttachedOrder();
-  const topics = useTopics(documentId, ready).data?.topics ?? [];
+  const waiting = session?.state === "waiting";
+  const opened = session?.state === "ready" || waiting;
+  // The chat that was already read when the page opened comes in with the page. Another one that
+  // takes its place later fades in by itself.
+  const [first] = useState(opened ? session.key : null);
 
-  useEffect(() => {
-    const end = endRef.current;
-    // A new reply is read from its start, so a long letter must not open at its last line.
-    const reply = send.isPending ? null : end?.previousElementSibling;
-    if (reply) reply.scrollIntoView({ block: "start" });
-    else end?.scrollIntoView({ block: "end" });
-  }, [session.items.length, send.isPending]);
+  const ask = (text: string) => void sessions.ask(id, text);
 
-  async function submit(message: string, echo: boolean, order: AttachedOrder | null = null) {
-    if (echo) {
-      update(documentId, (s) => ({
-        ...s,
-        items: [...s.items, { id: nextItemId(), role: "user", text: message, order }],
-      }));
-    }
-    try {
-      const response = await send.mutateAsync({
-        document_id: documentId,
-        message,
-        conversation_id: session.conversationId,
-        ...(order ? { order_id: order.id } : {}),
-      });
-      update(documentId, (s) => ({
-        conversationId: response.conversation_id,
-        items: [...s.items, { id: nextItemId(), role: "assistant", response }],
-      }));
-    } catch (error) {
-      update(documentId, (s) => ({
-        ...s,
-        items: [
-          ...s.items,
-          { id: nextItemId(), role: "error", error: describeError(error), retryText: message, retryOrder: order },
-        ],
-      }));
-    }
+  function submit() {
+    const message = box.take(document.built_in);
+    if (message) void sessions.ask(id, message.text, { order: message.order });
   }
-
-  function onSubmit() {
-    const order = document.built_in ? attachment.order : null;
-    const message = draft.trim() || (order ? ORDER_ONLY : "");
-    if (!message) return;
-    setDraft("");
-    attachment.clear();
-    void submit(message, true, order);
-  }
-
-  function onRetry(message: string, itemId: string) {
-    const failed = session.items.find((item) => item.id === itemId);
-    update(documentId, (s) => ({ ...s, items: s.items.filter((item) => item.id !== itemId) }));
-    void submit(message, false, failed?.role === "error" ? failed.retryOrder : null);
-  }
-
-  function onLetterSaved(itemId: string, response: ChatResponse) {
-    update(documentId, (s) => ({
-      ...s,
-      items: s.items.map((item) =>
-        item.id === itemId && item.role === "assistant" ? { ...item, response } : item,
-      ),
-    }));
-  }
-
-  function show(next: ChatSession) {
-    setEarlier(new Set(next.items.map((item) => item.id)));
-    setShown((count) => count + 1);
-    attachment.clear();
-    update(documentId, () => next);
-    inputRef.current?.focus();
-  }
-
-  function onChoose(option: string) {
-    void submit(option, true);
-  }
-
-  const lastAssistant = [...session.items].reverse().find((item) => item.role === "assistant");
-  const awaitingDetails =
-    lastAssistant?.role === "assistant" && lastAssistant.response.kind === "letter_needs_info";
-  const awaitingChoice =
-    lastAssistant?.role === "assistant" && lastAssistant.response.kind === "clarification";
-  const placeholder = awaitingDetails
-    ? "Type the details asked for above…"
-    : awaitingChoice
-      ? "Pick an option above, or type your own answer…"
-      : document.built_in
-        ? "Ask about a rule, or say what letter you need. You can attach the court order…"
-        : "Ask a question or request a letter…";
 
   return (
     <section className="chat" aria-label={`Chat about ${document.filename}`}>
       <header className="chat-header">
-        <h1>{document.filename}</h1>
+        <OpenSidebar />
+        <h1 title={document.filename}>{document.filename}</h1>
         {document.page_count !== null && <span className="hint">{document.page_count} pages</span>}
-        {onDraft && ready && !document.built_in && (
-          <button type="button" className="button pill chat-draft" onClick={() => onDraft()}>
-            <Icon name="file" />
-            Court documents
-          </button>
-        )}
         <div className="chat-actions">
           <ChatMenu
-            documentId={documentId}
-            currentId={session.conversationId}
-            disabled={send.isPending || openChat.isPending}
-            onOpen={(chatId) =>
-              openChat.mutate(chatId, { onSuccess: (saved) => show(sessionFromHistory(saved)) })
-            }
+            documentId={id}
+            currentId={session?.conversationId ?? null}
+            disabled={waiting}
+            onOpen={(chatId) => void sessions.open(id, chatId)}
+            onPointAt={(chatId) => readAhead(id, chatId)}
           />
-          {session.items.length > 0 && (
+          {opened && session.items.length > 0 && (
             <button
               type="button"
               className="button pill"
-              disabled={send.isPending}
-              onClick={() => show({ conversationId: null, items: [] })}
+              disabled={waiting}
+              onClick={() => {
+                sessions.start(id);
+                box.focus();
+              }}
             >
               <Icon name="plus" />
-              Start a new chat
+              <span>Start a new chat</span>
             </button>
           )}
         </div>
       </header>
-      {openChat.isError && (
-        <p role="alert" className="banner banner-error">
-          {describeError(openChat.error).message}
-        </p>
-      )}
       <DocumentBanner document={document} />
 
-      <div key={shown} className={`messages${shown ? " messages-swapped" : ""}`} role="log" aria-label="Conversation" aria-live="polite">
-        {ready && session.items.length === 0 && (
-          <div className="empty">
-            <EmptyChatArt />
-            <h2>Ask about this document</h2>
-            <p className="hint">
-              Answers come only from {document.built_in ? "this book" : "the PDF"}, with the pages they were found on.
-            </p>
-            <div className="chips">
-              {topics.map((topic) => (
-                <button
-                  key={topic}
-                  type="button"
-                  className="chip chip-topic"
-                  disabled={send.isPending}
-                  onClick={() => onChoose(topic)}
-                >
-                  {topic}
-                </button>
-              ))}
-              {(document.built_in ? BOOK_EXAMPLES : EXAMPLES).map((example) => (
-                <button
-                  key={example}
-                  type="button"
-                  className="chip"
-                  onClick={() => {
-                    setDraft(example);
-                    inputRef.current?.focus();
-                  }}
-                >
-                  {example}
-                </button>
-              ))}
+      {session?.state === "failed" ? (
+        <div className="page-note" role="status">
+          <p>{session.error?.message}</p>
+          <button
+            type="button"
+            className="button pill"
+            onClick={() => void sessions.open(id, session.conversationId)}
+          >
+            Try again
+          </button>
+        </div>
+      ) : (
+        <>
+          {opened ? (
+            <div key={session.key} className={`chat-body${session.key === first ? "" : " fade-in"}`}>
+              <Messages
+                session={session}
+                document={document}
+                onRetry={(itemId) => void sessions.retry(id, itemId)}
+                onChoose={ask}
+                onOpenDraft={onOpenDraft}
+                onLetterSaved={(itemId, response) => sessions.replaceReply(id, itemId, response)}
+              >
+                {ready && <Starters document={document} box={box} onAsk={ask} />}
+              </Messages>
             </div>
-          </div>
-        )}
-        {session.items.map((item, index) => (
-          <MessageView
-            key={item.id}
-            item={item}
-            onRetry={onRetry}
-            onChoose={onChoose}
-            onOpenDraft={onDraft}
-            onLetterSaved={onLetterSaved}
-            canRetry={!send.isPending}
-            isNew={!earlier.has(item.id)}
-            isLatest={index === session.items.length - 1}
+          ) : (
+            <div className="chat-body">
+              <LoadingChat />
+            </div>
+          )}
+          <Composer
+            value={box.text}
+            onChange={box.setText}
+            onSubmit={submit}
+            disabled={!ready}
+            disabledReason="Available once the document is ready"
+            busy={waiting}
+            hold={!opened}
+            placeholder={placeholderFor(document, session)}
+            maxChars={config.maxMessageChars}
+            inputRef={box.inputRef}
+            attach={document.built_in ? box.attachment.props : undefined}
           />
-        ))}
-        {send.isPending && <Thinking />}
-        <div ref={endRef} />
-      </div>
-
-      <Composer
-        value={draft}
-        onChange={setDraft}
-        onSubmit={onSubmit}
-        disabled={!ready || send.isPending}
-        disabledReason={ready ? undefined : "Available once the document is ready"}
-        busy={send.isPending}
-        placeholder={placeholder}
-        maxChars={config.maxMessageChars}
-        inputRef={inputRef}
-        attach={document.built_in ? attachment.props : undefined}
-      />
+        </>
+      )}
     </section>
   );
 }

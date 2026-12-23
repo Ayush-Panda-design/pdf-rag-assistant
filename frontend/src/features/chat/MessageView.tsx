@@ -46,6 +46,14 @@ function AssistantContent({ response, canChoose, onChoose, onOpenDraft, onLetter
         <>
           <AnswerText response={response} />
           <CitationList citations={response.citations} numbered={response.claims.length > 0} />
+          {response.options.length > 0 && (
+            <Options
+              label="What you can do next"
+              options={response.options}
+              canChoose={canChoose}
+              onChoose={onChoose}
+            />
+          )}
           <CopyButton text={response.answer} label="Copy" />
         </>
       );
@@ -150,11 +158,12 @@ function AssistantContent({ response, canChoose, onChoose, onOpenDraft, onLetter
 
 interface Props {
   item: ChatItem;
-  onRetry: (text: string, itemId: string) => void;
+  onRetry: (itemId: string) => void;
   onChoose: (option: string) => void;
   onOpenDraft?: (draftId: string) => void;
   onLetterSaved?: (itemId: string, response: ChatResponse) => void;
-  canRetry: boolean;
+  /** No reply is on its way, so options can be picked and a failed message sent again. */
+  canReply: boolean;
   isLatest: boolean;
   /** Arrived while the chat was open, so it is animated in. */
   isNew: boolean;
@@ -166,7 +175,7 @@ export function MessageView({
   onChoose,
   onOpenDraft,
   onLetterSaved,
-  canRetry,
+  canReply,
   isLatest,
   isNew,
 }: Props) {
@@ -197,8 +206,8 @@ export function MessageView({
             <button
               type="button"
               className="button"
-              disabled={!canRetry}
-              onClick={() => onRetry(item.retryText, item.id)}
+              disabled={!canReply}
+              onClick={() => onRetry(item.id)}
             >
               Try again
             </button>
@@ -217,7 +226,7 @@ export function MessageView({
         )}
         <AssistantContent
           response={response}
-          canChoose={isLatest && canRetry}
+          canChoose={isLatest && canReply}
           onChoose={onChoose}
           onOpenDraft={onOpenDraft}
           onLetterSaved={onLetterSaved && ((saved) => onLetterSaved(item.id, saved))}

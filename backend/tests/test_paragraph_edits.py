@@ -181,6 +181,8 @@ def test_a_change_is_asked_for_beside_the_open_draft(
     body = reply.json()
     assert "claim was received late" in body["answer"]
     assert "confirm this on the draft" in body["answer"]
+    # The page beside it counts what is left, and a quotation keeps its own full stop.
+    assert "still need" not in body["answer"] and ".\u201d." not in body["answer"]
     after = body["draft"]
     assert after["revision"] == draft["revision"] + 1
     assert after == client.get(f"{API}/drafts/{draft['id']}").json()

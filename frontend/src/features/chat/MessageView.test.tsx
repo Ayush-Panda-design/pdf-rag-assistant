@@ -20,7 +20,7 @@ describe("a prepared court document", () => {
         onRetry={() => {}}
         onChoose={() => {}}
         onOpenDraft={onOpenDraft}
-        canRetry
+        canReply
         isLatest
         isNew={false}
       />,

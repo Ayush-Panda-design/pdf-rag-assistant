@@ -1,0 +1,679 @@
+/* A court document: the page on a desk with a box to ask for changes, and beside it what is left
+   to settle. On a narrow screen the page and the rest are tabs. */
+
+.draft {
+  container: draft / inline-size;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  overflow: hidden;
+  border-radius: inherit;
+}
+
+.draft-top {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 12px;
+  min-height: 64px;
+  padding: 10px 20px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+}
+
+.draft-name {
+  flex: 1;
+  min-width: 0;
+}
+
+.draft-name :is(h1, .hint) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.draft-name h1 {
+  font-size: 1.15rem;
+  line-height: 1.3;
+}
+
+.draft-saved {
+  flex: none;
+  min-width: 90px;
+  text-align: right;
+}
+
+.draft-body {
+  display: grid;
+  flex: 1;
+  grid-template-columns: minmax(0, 1fr) clamp(350px, 31%, 440px);
+  grid-template-rows: minmax(0, 1fr);
+  min-height: 0;
+}
+
+.draft-desk {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  background: var(--surface-2);
+}
+
+.draft-side {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  border-left: 1px solid var(--border);
+  background: var(--surface);
+}
+
+.draft-panel {
+  display: grid;
+  flex: 1;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 18px;
+  align-content: start;
+  min-height: 0;
+  padding: 18px 8px 48px;
+}
+
+/* The page, as Word lays it out: Times New Roman, wide side margins, 1.5 spacing */
+
+.paper {
+  flex: 1;
+  min-height: 0;
+  padding: 24px 20px 4px;
+}
+
+.sheet {
+  max-width: 780px;
+  min-height: 200px;
+  margin: 0 auto 20px;
+  padding: 60px 14% 64px;
+  border: 1px solid var(--border);
+  background: #fff;
+  box-shadow: var(--shadow);
+  color: #111;
+  font:
+    15.5px/1.5 "Times New Roman",
+    Times,
+    serif;
+}
+
+.pv {
+  position: relative;
+  margin: 0 -10px 4px;
+  padding: 2px 10px;
+  border-radius: 6px;
+  transition: background-color var(--press) var(--ease-out);
+}
+
+.pv-center {
+  text-align: center;
+}
+
+.pv-right {
+  text-align: right;
+}
+
+.pv-justify {
+  text-align: justify;
+}
+
+.pv-quote {
+  margin-left: 1.5em;
+  font-style: italic;
+  font-weight: 700;
+  text-indent: 2em;
+}
+
+.pv-indent {
+  text-indent: 2.5em;
+}
+
+.pv-num {
+  display: inline-block;
+  min-width: 2em;
+}
+
+.pv-bold {
+  font-weight: 700;
+}
+
+.pv-under {
+  text-decoration: underline;
+}
+
+.pv-italic {
+  font-style: italic;
+}
+
+/* Where the officer is in the list beside it */
+.pv-look {
+  background: var(--info-bg);
+}
+
+/* Changed by the last request */
+.pv-new {
+  background: #fff3c4;
+}
+
+.pv-can-edit {
+  cursor: text;
+}
+
+.pv-edit {
+  position: absolute;
+  top: 0;
+  left: calc(100% + 6px);
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--accent);
+  text-indent: 0;
+  transition: background-color var(--press) var(--ease-out);
+}
+
+.pv-edit:disabled {
+  opacity: 0.35;
+}
+
+.pv-edit .icon {
+  width: 17px;
+  height: 17px;
+}
+
+@media (hover: hover) {
+  .pv-can-edit:hover {
+    background: rgb(42 41 39 / 0.05);
+  }
+
+  .pv-can-edit:hover .pv-edit,
+  .pv-edit:hover:not(:disabled) {
+    background: var(--surface-2);
+  }
+
+  .pv-gap:hover {
+    text-decoration: underline;
+  }
+}
+
+/* Still missing: pressing it leads to the detail */
+.pv-gap {
+  display: inline;
+  padding: 0 4px;
+  border: 0;
+  border-radius: 4px;
+  background: var(--doc-bg);
+  color: var(--error-text);
+  font: 0.82em/1.4 var(--sans);
+  text-align: inherit;
+  text-indent: 0;
+}
+
+.pv-table {
+  width: 100%;
+  margin-bottom: 8px;
+  border-collapse: collapse;
+}
+
+.pv-table :is(th, td) {
+  padding: 4px 6px;
+  border: 1px solid #333;
+  vertical-align: top;
+}
+
+.paragraph-editor {
+  margin: 4px -9% 16px;
+  padding: 14px;
+  border: 1px solid var(--accent);
+  border-radius: 14px;
+  background: var(--surface);
+}
+
+.paragraph-editor textarea {
+  min-height: 100px;
+  max-height: 45vh;
+  padding: 10px 12px;
+  font:
+    15.5px/1.5 "Times New Roman",
+    Times,
+    serif;
+}
+
+/* Asking for a change, under the page */
+
+.request {
+  display: grid;
+  flex: none;
+  gap: 10px;
+  width: min(780px, calc(100% - 40px));
+  margin: 0 auto 16px;
+}
+
+.request-reply {
+  position: relative;
+  display: grid;
+  gap: 8px;
+  max-height: 30vh;
+  padding: 12px 48px 14px 18px;
+  overflow-y: auto;
+  border: 1px solid var(--border);
+  border-radius: 18px;
+  background: var(--surface);
+  box-shadow: var(--shadow);
+  font-size: 0.94rem;
+}
+
+.request-asked {
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 0.85rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.request-close {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+}
+
+.request .composer {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  margin: 0;
+  padding: 8px 8px 8px 20px;
+  border-radius: 26px;
+}
+
+.request .composer textarea {
+  max-height: 20vh;
+}
+
+.request .composer-foot {
+  align-self: end;
+  margin: 0;
+}
+
+.request .composer-keys {
+  display: none;
+}
+
+/* What is left to settle */
+
+.todo-head {
+  display: grid;
+  gap: 8px;
+}
+
+.todo-head h2 {
+  font-size: 1.3rem;
+}
+
+.bar {
+  height: 6px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--surface-2);
+}
+
+.bar div {
+  height: 100%;
+  border-radius: inherit;
+  background: var(--done-text);
+  transform-origin: left;
+  transition: transform 0.3s var(--ease-out);
+}
+
+.points,
+.cards {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.point {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr);
+  gap: 12px;
+  padding: 16px 0;
+}
+
+.point + .point {
+  border-top: 1px solid var(--border);
+}
+
+.point-mark {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  margin-top: 1px;
+  border: 1.5px solid var(--accent);
+  border-radius: 50%;
+  transition:
+    background-color var(--move) var(--ease-out),
+    border-color var(--move) var(--ease-out);
+}
+
+.point-mark .icon {
+  width: 14px;
+  height: 14px;
+  stroke-width: 2.4;
+}
+
+.is-done > .point-mark {
+  border-color: var(--done-text);
+  background: var(--done-text);
+  color: #fff;
+}
+
+.point-body,
+.directions,
+.directions form,
+.cards li {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+
+.cards li + li {
+  margin-top: 16px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+}
+
+.rule-asked {
+  font-weight: 600;
+}
+
+.settled {
+  min-height: 38px;
+  color: var(--done-text);
+  font-size: 0.9rem;
+  font-weight: 600;
+  line-height: 38px;
+}
+
+.notes,
+.last-step {
+  display: grid;
+  gap: 10px;
+  padding: 14px 16px;
+  border-radius: var(--radius);
+}
+
+.notes {
+  background: var(--info-bg);
+  color: var(--info-text);
+  font-size: 0.9rem;
+}
+
+.notes ul {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding-left: 18px;
+}
+
+.last-step {
+  border: 1px solid var(--border);
+}
+
+.last-step .button {
+  justify-self: start;
+}
+
+.tick {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  font-size: 0.92rem;
+}
+
+.tick input {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin: 2px 0 0;
+  accent-color: var(--ink);
+}
+
+/* One detail */
+
+.group {
+  display: grid;
+  gap: 16px;
+  padding-top: 18px;
+  border-top: 1px solid var(--border);
+}
+
+.group > h3 {
+  font-family: var(--serif);
+  font-size: 1.1rem;
+  font-weight: 400;
+}
+
+.field {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+}
+
+.field label {
+  font-size: 0.92rem;
+  font-weight: 600;
+}
+
+.field label .hint {
+  font-weight: 400;
+}
+
+:is(.field, .directions) :is(input, select, textarea) {
+  width: 100%;
+  padding: 8px 12px;
+  border: 1px solid #cbc6be;
+  border-radius: 10px;
+  background: var(--surface);
+  transition: border-color var(--press) var(--ease-out);
+}
+
+:is(.field, .directions) textarea {
+  max-height: 40vh;
+  field-sizing: content;
+  resize: vertical;
+}
+
+.field-open :is(input, select, textarea) {
+  border-color: var(--coral);
+}
+
+:is(.field, .directions) :is(input, select, textarea):focus {
+  border-color: var(--ink);
+  outline: 1px solid var(--ink);
+}
+
+/* As high with the button as without it, so that nothing below moves when it is pressed. */
+.field-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 6px;
+  min-height: 34px;
+}
+
+.field-source {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--muted);
+  font-size: 0.84rem;
+}
+
+.field-source .icon {
+  width: 15px;
+  height: 15px;
+}
+
+.field-quote {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  color: inherit;
+  font-size: 0.84rem;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.field-quote .icon {
+  width: 14px;
+  height: 14px;
+  transition: transform var(--move) var(--ease-out);
+}
+
+.field-quote[aria-expanded="true"] .icon {
+  transform: rotate(180deg);
+}
+
+:is(.source-found, .source-entered) {
+  color: var(--done-text);
+}
+
+:is(.source-check, .field-open .source-none) {
+  color: var(--accent);
+}
+
+.field-right {
+  margin-left: auto;
+  padding: 4px 13px;
+  border-color: var(--done-text);
+  color: var(--done-text);
+  font-size: 0.86rem;
+}
+
+.field-problem {
+  color: var(--error-text);
+  font-size: 0.88rem;
+}
+
+.quote {
+  display: block;
+  margin: 0;
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: var(--surface-2);
+  font-family: var(--serif);
+  font-size: 0.95rem;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.directions figure {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+}
+
+@media (max-width: 1000px) {
+  .draft-body {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .draft-side {
+    border-left: 0;
+  }
+
+  .draft-panel {
+    grid-template-columns: minmax(0, 640px);
+    justify-content: center;
+  }
+}
+
+@media (max-width: 760px) {
+  .draft-top {
+    gap: 8px;
+    min-height: 56px;
+    padding: 8px 12px;
+  }
+
+  /* One way out is enough where there is little room: the page behind has the sidebar. */
+  .draft-top .open-sidebar {
+    display: none;
+  }
+
+  .draft-name h1 {
+    font-size: 1rem;
+  }
+
+  .draft-saved {
+    min-width: 0;
+  }
+
+  .tabs {
+    gap: 0;
+    justify-content: space-between;
+    padding: 0 8px;
+  }
+
+  .tab {
+    padding: 12px 6px 10px;
+    font-size: 0.86rem;
+  }
+
+  .paper {
+    padding: 10px 8px 4px;
+    scrollbar-gutter: auto;
+  }
+
+  .sheet {
+    margin-bottom: 10px;
+    padding: 24px 44px 28px 20px;
+    font-size: 15px;
+  }
+
+  .paragraph-editor {
+    margin: 4px -30px 14px -8px;
+    padding: 12px;
+  }
+
+  .request {
+    width: calc(100% - 16px);
+    margin-bottom: max(8px, env(safe-area-inset-bottom));
+  }
+
+  .draft-panel {
+    padding: 14px 16px 40px;
+  }
+}
+
+/* The name of the document needs the room more than the names of the buttons, which are still read
+   out. The last one to go is that of the download. */
+@container draft (max-width: 760px) {
+  .draft-top .button:not(.button-primary) {
+    padding: 8px 10px;
+  }
+
+  .draft-top .button:not(.button-primary) > span {
+    position: absolute;
+    clip-path: inset(50%);
+  }
+}
+
+@container draft (max-width: 520px) {
+  .draft-top .button-primary {
+    padding: 8px 10px;
+  }
+
+  .draft-top .button-primary > span {
+    position: absolute;
+    clip-path: inset(50%);
+  }
+}

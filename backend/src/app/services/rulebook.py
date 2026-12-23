@@ -8,6 +8,7 @@ from app.core.errors import AppError
 from app.core.timing import StageTimer
 from app.drafting.evidence import PageText, tidy
 from app.drafting.rules import (
+    MAX_RULES,
     Passage,
     Rule,
     RuleProposal,
@@ -30,6 +31,8 @@ from app.services.turn import generation_record
 logger = logging.getLogger("app.rulebook")
 
 _QUERY_CHARS = 700
+_CASE_CHARS = 3000  # of the order, to compare the petitioner with who a rule is for
+_TOLD_CHARS = 1000  # of the officer's latest messages about the order
 _LETTER_TOKENS = 8000  # of the book, beside the open document or the draft
 _DOES_IT_FIT = "Does this rule apply to this case?"
 _CLAIM = re.compile(
@@ -44,6 +47,11 @@ def claim_in(pages: Sequence[PageText]) -> str:
     sentences = _SENTENCE.split(tidy(" ".join(p.text for p in pages[:6])))
     found = [s for s in sentences if _CLAIM.search(s)] or sentences[-3:]
     return " ".join(found)[:_QUERY_CHARS]
+
+
+def case_in(pages: Sequence[PageText]) -> str:
+    """The start of a court paper: who the petitioner is and what the case is about."""
+    return tidy(" ".join(p.text for p in pages))[:_CASE_CHARS]
 
 
 class Rulebook:
@@ -75,31 +83,44 @@ class Rulebook:
         return [self._laws[title] for title in titles if title in self._laws]
 
     def rules_for(self, claim: str, *, about: str) -> tuple[list[Rule], list[Record]]:
-        """The rules that govern a claim, picked knowing what is known `about` the case (a
-        lecturer is not under the school teachers' rules), and the records of the model calls that
-        found them. A rule that may not fit comes back as a doubt with a question for the officer.
-        A failure gives no rules instead of losing the draft."""
+        """The rules that govern a claim, for a draft, and the records of the model calls that
+        found them. A failure gives no rules instead of losing the draft."""
         records: list[Record] = []
         try:
-            found, searched = self._read(f"{claim} {about}", None)
-            records += searched
-            case = f"{claim} {about}"
-            found = [f for f in found if not for_another_kind(f[1].section or "", case)]
-            if not found:
-                return [], records
-            passages = _passages(found)
-            messages = [
-                LLMMessage(role="system" if m.role == "system" else "user", content=m.content)
-                for m in build_rule_pick_messages(claim, about, _blocks(passages))
-            ]
-            timer = StageTimer()
-            with timer.stage("llm"):
-                response = self._llm.generate_structured(
-                    messages=messages, schema=RulePick, temperature=0.0
-                )
+            return self._pick(claim, about, records, most=MAX_RULES), records
         except AppError as exc:
             logger.warning("rule_pick_failed", extra={"ctx": {"error": type(exc).__name__}})
             return [], records
+
+    def for_order(self, pages: Sequence[PageText], *, told: str) -> tuple[list[Rule], list[Record]]:
+        """Every rule found that a court order comes under, knowing also what the officer `told`.
+        Here a failure is an error: to say that there is no such rule would be untrue."""
+        records: list[Record] = []
+        about = f"{told[-_TOLD_CHARS:]}\n{case_in(pages)}"
+        return self._pick(claim_in(pages), about, records, most=None), records
+
+    def _pick(
+        self, claim: str, about: str, records: list[Record], *, most: int | None
+    ) -> list[Rule]:
+        """Picks knowing what is known `about` the case: a lecturer is not under the school
+        teachers' rules. A rule that may not fit comes back as a doubt with a question for the
+        officer. Every model call is added to `records`."""
+        case = f"{claim} {about}"
+        found, searched = self._read(case, None)
+        records += searched
+        found = [f for f in found if not for_another_kind(f[1].section or "", case)]
+        if not found:
+            return []
+        passages = _passages(found)
+        messages = [
+            LLMMessage(role="system" if m.role == "system" else "user", content=m.content)
+            for m in build_rule_pick_messages(claim, about, _blocks(passages))
+        ]
+        timer = StageTimer()
+        with timer.stage("llm"):
+            response = self._llm.generate_structured(
+                messages=messages, schema=RulePick, temperature=0.0
+            )
         proposals = [
             RuleProposal(
                 r.source,
@@ -111,7 +132,7 @@ class Rulebook:
             for r in response.parsed.rules
             if r.fits != "no"
         ]
-        rules = accept_rules(proposals, passages)
+        rules = accept_rules(proposals, passages, most=most)
         logger.info(
             "rules_picked",
             extra={
@@ -134,7 +155,7 @@ class Rulebook:
                 retrieved_chunk_ids=[chunk.chunk_id for _, chunk in found],
             )
         )
-        return rules, records
+        return rules
 
     def _read(
         self, query: str, max_tokens: int | None

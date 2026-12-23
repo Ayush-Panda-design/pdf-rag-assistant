@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import { useDocument, useUploadDocument } from "../../api/documents";
 import type { AttachedOrder } from "../../api/types";
@@ -13,7 +13,10 @@ export function useAttachedOrder(): {
   props: AttachProps;
   order: AttachedOrder | null;
   clear: () => void;
+  /** Opens the file chooser. */
+  choose: () => void;
 } {
+  const input = useRef<HTMLInputElement>(null);
   const upload = useUploadDocument();
   const maxUploadMb = useAuth().user?.max_upload_mb ?? config.maxUploadMb;
   const [file, setFile] = useState<string | null>(null);
@@ -49,8 +52,10 @@ export function useAttachedOrder(): {
 
   return {
     clear,
+    choose: () => input.current?.click(),
     order: ready && uploaded ? { id: uploaded.id, filename: uploaded.filename } : null,
     props: {
+      input,
       filename: failed ? null : file,
       reading: file !== null && !ready && !failed,
       problem: failed ? "This order couldn't be read. Please attach it again, or type its details here." : problem,

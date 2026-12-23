@@ -1,147 +1,210 @@
 import { useState } from "react";
-import type { RefObject } from "react";
 
+import { useChats, useReadAhead } from "../../api/chat";
 import { useDocuments } from "../../api/documents";
+import { useDrafts, useReadDraftAhead } from "../../api/drafts";
 import type { DocumentView, UploadResponse } from "../../api/types";
-import { HeroArt } from "../../components/Illustrations";
 import { Icon } from "../../components/Icon";
 import type { IconName } from "../../components/Icon";
 import { config } from "../../config";
+import { when } from "../../lib/when";
 import { useAuth } from "../auth/AuthContext";
 import { readingStatus } from "../documents/readingStatus";
 import { UploadPanel } from "../documents/UploadPanel";
+import { draftStatus } from "../drafting/draftStatus";
+import { OpenSidebar } from "../layout/PageHead";
 import { Composer } from "./Composer";
+import type { MessageBox } from "./useMessageBox";
 
 interface Props {
-  draft: string;
-  setDraft: (text: string) => void;
+  box: MessageBox;
+  /** Sends the message in the box as a new chat about this document. */
+  onAsk: (document: DocumentView) => void;
   onUploaded: (document: UploadResponse) => void;
-  onOpen: (id: string) => void;
-  /** Starts a new chat about a rulebook. Its earlier chats stay in the list there. */
-  onStart: (id: string) => void;
-  inputRef: RefObject<HTMLTextAreaElement | null>;
+  onOpenDocument: (id: string) => void;
+  onOpenChat: (documentId: string, chatId: string) => void;
+  onOpenDraft: (id: string) => void;
 }
 
-const FEATURES: { icon: IconName; title: string; text: string }[] = [
-  { icon: "chat", title: "Ask questions", text: "Plain answers from your document." },
-  { icon: "pen", title: "Write a letter", text: "Drafted from the facts it contains." },
-  { icon: "file", title: "See the sources", text: "Every answer shows its page." },
-];
+/** Something from an earlier visit to go on with. */
+interface Earlier {
+  key: string;
+  icon: IconName;
+  name: string;
+  about: string;
+  at: string;
+  open: () => void;
+  readAhead: () => void;
+}
 
-function statusText(document: DocumentView): string {
+const MAX_EARLIER = 5;
+
+function documentStatus(document: DocumentView): string {
   if (document.status === "processing") return readingStatus(document);
   if (document.status === "failed") return "Couldn't be read";
-  return document.page_count === null ? "Ready" : `${document.page_count} pages`;
+  return `${document.page_count ?? 0} pages`;
 }
 
-/** Books that come with the app: nothing to upload, just ask. */
-function Books({ books, onOpen }: { books: DocumentView[]; onOpen: (id: string) => void }) {
-  return (
-    <section className="recent" aria-label="Rulebooks">
-      <h2 className="recent-title">Ask a rulebook, no upload needed</h2>
-      <ul className="recent-list">
-        {books.map((book) => (
-          <li key={book.id}>
-            <button type="button" className="recent-card" onClick={() => onOpen(book.id)}>
-              <Icon name="file" />
-              <span className="recent-name" title={book.filename}>
-                {book.filename}
-              </span>
-              <span className="recent-meta">
-                {book.status === "processing" ? "Being set up…" : `${book.page_count} pages`}
-              </span>
-            </button>
-          </li>
-        ))}
-      </ul>
-    </section>
-  );
+function useEarlier(
+  book: DocumentView | undefined,
+  documents: DocumentView[],
+  { onOpenDocument, onOpenChat, onOpenDraft }: Pick<Props, "onOpenDocument" | "onOpenChat" | "onOpenDraft">,
+): Earlier[] {
+  const { isGuest } = useAuth();
+  const chats = useChats(book?.id ?? null).data ?? [];
+  const drafts = useDrafts(!isGuest).data ?? [];
+  const readAhead = useReadAhead();
+  const readDraftAhead = useReadDraftAhead();
+  const all: Earlier[] = [
+    ...drafts.map((draft) => ({
+      key: draft.id,
+      icon: "file" as const,
+      name: draft.title,
+      about: draftStatus(draft),
+      at: draft.updated_at,
+      open: () => onOpenDraft(draft.id),
+      readAhead: () => readDraftAhead(draft.id),
+    })),
+    ...(book ? chats : []).map((chat) => ({
+      key: chat.id,
+      icon: "chat" as const,
+      name: chat.title,
+      about: "Chat",
+      at: chat.last_message_at,
+      open: () => onOpenChat(book?.id ?? "", chat.id),
+      readAhead: () => readAhead(book?.id ?? "", chat.id),
+    })),
+    ...documents.map((document) => ({
+      key: document.id,
+      icon: "folder" as const,
+      name: document.filename,
+      about: documentStatus(document),
+      at: document.created_at,
+      open: () => onOpenDocument(document.id),
+      readAhead: () => readAhead(document.id),
+    })),
+  ];
+  return all.sort((a, b) => Date.parse(b.at) - Date.parse(a.at)).slice(0, MAX_EARLIER);
 }
 
-/** The last few documents, so a returning visitor can pick up where they stopped. */
-function RecentDocuments({ documents, onOpen }: { documents: DocumentView[]; onOpen: (id: string) => void }) {
-  return (
-    <section className="recent" aria-label="Recent documents">
-      <h2 className="recent-title">Pick up where you left off</h2>
-      <ul className="recent-list">
-        {documents.slice(0, 3).map((document) => (
-          <li key={document.id}>
-            <button type="button" className="recent-card" onClick={() => onOpen(document.id)}>
-              <Icon name="file" />
-              <span className="recent-name" title={document.filename}>
-                {document.filename}
-              </span>
-              <span className="recent-meta">{statusText(document)}</span>
-            </button>
-          </li>
-        ))}
-      </ul>
-    </section>
-  );
+/** Where the answers come from, or what is missing before a message can be sent. */
+function sourceLine(book: DocumentView | undefined, isGuest: boolean, isLoading: boolean): string {
+  if (isGuest) return "Log in to ask. You can look around first.";
+  if (book?.status === "ready") return `Answers come only from ${book.filename} (${book.page_count} pages).`;
+  if (book) return `${book.filename} is being prepared. This happens once and takes a minute or two.`;
+  return isLoading ? "" : "Add a PDF to begin. Answers come only from it.";
 }
 
-function Features() {
-  return (
-    <ul className="features" aria-label="What you can do">
-      {FEATURES.map((feature) => (
-        <li key={feature.title} className="feature">
-          <Icon name={feature.icon} />
-          <strong>{feature.title}</strong>
-          <span>{feature.text}</span>
-        </li>
-      ))}
-    </ul>
-  );
-}
-
-/** A new chat with no document yet. Whatever is typed here is kept for the chat that follows. */
-export function Home({ draft, setDraft, onUploaded, onOpen, onStart, inputRef }: Props) {
+/** A new chat. With a rule book in the app the first message goes straight to it. */
+export function Home(props: Props) {
+  const { box, onAsk, onUploaded } = props;
   const { isGuest, openSignIn } = useAuth();
   const [needsDocument, setNeedsDocument] = useState(false);
-  const all = useDocuments(!isGuest).data ?? [];
+  const list = useDocuments(!isGuest);
+  const all = list.data ?? [];
   const books = all.filter((document) => document.built_in);
-  const documents = all.filter((document) => !document.built_in);
+  const book = books.find((document) => document.status === "ready") ?? books[0];
+  const earlier = useEarlier(book, all.filter((document) => !document.built_in), props);
+  const hasTasks = isGuest || book !== undefined;
+
+  function submit() {
+    if (isGuest) openSignIn();
+    else if (book) onAsk(book);
+    else setNeedsDocument(true);
+  }
+
+  const tasks: { icon: IconName; title: string; example: string; start: (example: string) => void }[] = [
+    {
+      icon: "search",
+      title: "Find a rule",
+      example: "What leave can a teacher of an aided college take for maternity?",
+      start: (example) => box.write(example, { example: true }),
+    },
+    {
+      icon: "pen",
+      title: "Write a letter",
+      example: "Write a show cause notice to a teacher who has been absent for 30 days",
+      start: (example) => box.write(example, { example: true }),
+    },
+    {
+      icon: "court",
+      title: "Answer a court order",
+      example: "Attach the order and the reply is prepared in the department's format",
+      start: () => (isGuest ? openSignIn() : box.attachment.choose()),
+    },
+  ];
 
   return (
     <section className="home" aria-label="New chat">
+      <OpenSidebar />
       <div className="home-body">
-        <HeroArt />
-        <p className="home-tagline">Evidrion · Every answer, backed by evidence</p>
-        <h1>Chat with your PDF</h1>
+        <h1>What do you need today?</h1>
         <p className="home-lead">
-          Add a PDF, then ask questions or draft letters. Every answer comes only from your
-          document.
+          Ask in your own words. Every answer and letter shows the page it comes from.
         </p>
         <Composer
-          value={draft}
-          onChange={setDraft}
-          onSubmit={() => (isGuest ? openSignIn() : setNeedsDocument(true))}
+          value={box.text}
+          onChange={box.setText}
+          onSubmit={submit}
           disabled={false}
-          placeholder="Add a PDF, then ask anything…"
+          hold={list.isLoading || book?.status === "processing"}
+          placeholder={hasTasks ? "Ask about a rule, or say what letter you need…" : "Add a PDF, then ask anything…"}
           maxChars={config.maxMessageChars}
-          inputRef={inputRef}
+          inputRef={box.inputRef}
+          attach={book?.status === "ready" ? box.attachment.props : undefined}
         />
-        {needsDocument && (
+        <p className="home-source">{sourceLine(book, isGuest, list.isLoading)}</p>
+        {needsDocument && !book && (
           <p role="status" className="message message-info">
-            {books.length > 0 ? "Choose a rulebook below or add a PDF" : "Add a PDF"} first, then send.
-            Your message is kept.
+            Add a PDF first, then send. Your message is kept.
           </p>
         )}
-        {books.length > 0 && <Books books={books} onOpen={onStart} />}
-        <UploadPanel
-          withSample
-          onUploaded={onUploaded}
-          onBlocked={isGuest ? () => openSignIn() : undefined}
-        />
-        <p className="trust">
-          <Icon name="lock" />
-          Answers come only from your PDF · Only you and the site administrator can see your files and chats
-        </p>
-        {documents.length > 0 ? (
-          <RecentDocuments documents={documents} onOpen={onOpen} />
-        ) : (
-          <Features />
+
+        {hasTasks && (
+          <ul className="tasks" aria-label="What you can do">
+            {tasks.map(({ icon, title, example, start }) => (
+              <li key={title}>
+                <button type="button" className="task" onClick={() => start(example)}>
+                  <Icon name={icon} />
+                  <strong>{title}</strong>
+                  <span>{example}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
         )}
+
+        {earlier.length > 0 && (
+          <section className="home-part" aria-labelledby="earlier-title">
+            <h2 id="earlier-title">Continue</h2>
+            <ul className="rows">
+              {earlier.map((item) => (
+                <li key={item.key} className="row">
+                  <button
+                    type="button"
+                    className="row-open"
+                    onPointerEnter={item.readAhead}
+                    onFocus={item.readAhead}
+                    onClick={item.open}
+                  >
+                    <Icon name={item.icon} />
+                    <span className="row-name" title={item.name}>
+                      {item.name}
+                    </span>
+                    <span className="row-about">{item.about}</span>
+                    <span className="row-when">{when(item.at)}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+
+        <section className="home-part" aria-labelledby="own-title">
+          <h2 id="own-title">Ask about your own PDF</h2>
+          <UploadPanel withSample onUploaded={onUploaded} onBlocked={isGuest ? () => openSignIn() : undefined} />
+          <p className="hint">Only you and the site administrator can see your files and chats.</p>
+        </section>
       </div>
     </section>
   );

@@ -147,6 +147,7 @@
   background: var(--ink);
   color: #fff;
   font-weight: 600;
+  transition: transform var(--press) var(--ease-out);
 }
 
 .auth-submit:hover:not(:disabled) {

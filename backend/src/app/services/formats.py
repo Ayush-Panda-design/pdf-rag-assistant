@@ -28,6 +28,7 @@ Outcome = Literal["draft", "ask", "letter", "other"]
 
 # The start of the paper is enough to tell what it is; a contempt petition can run to many pages.
 MAX_SOURCE_CHARS = 30_000
+FIRST_PAGES = 3  # these show whether a paper is from a court
 _MAX_BECAUSE = 200
 
 # What the officer can answer with, in the order offered.
@@ -100,7 +101,7 @@ class FormatChoice:
 def looks_like_court_paper(pages: Sequence[PageText]) -> bool:
     """A paper from a High Court case. Checked first, so that a letter from any other PDF never
     costs an extra model call."""
-    start = "\n".join(p.text for p in pages[:3])
+    start = "\n".join(p.text for p in pages[:FIRST_PAGES])
     return bool(_COURT.search(start) and _CASE_NUMBER.search(start))
 
 

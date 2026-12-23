@@ -274,6 +274,14 @@ class DraftChanged(AppError):
     message = "This draft was changed in another window. Reload it to see the latest version."
 
 
+class DetailRefused(AppError):
+    """A detail typed on a draft that cannot be right, such as a date that is none."""
+
+    status_code = 422
+    code = "DETAIL_REFUSED"
+    message = "This detail can't be saved like that."
+
+
 class ParagraphRefused(AppError):
     status_code = 422
     code = "PARAGRAPH_REFUSED"

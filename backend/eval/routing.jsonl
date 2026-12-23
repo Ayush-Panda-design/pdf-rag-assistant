@@ -45,3 +45,15 @@
 {"message": "draft an email to the HR manager about my expenses", "intent": "letter"}
 {"message": "make it shorter", "intent": "letter_edit"}
 {"message": "change the date to 5 May", "intent": "letter_edit"}
+{"message": "in this test court order pdf, how many rules from the manual is related", "intent": "order_rules", "order": true}
+{"message": "u say it against the manual", "intent": "order_rules", "order": true}
+{"message": "which rules apply to this case?", "intent": "order_rules", "order": true}
+{"message": "is the petitioner's claim allowed as per our rules?", "intent": "order_rules", "order": true}
+{"message": "check this order with the manual", "intent": "order_rules", "order": true}
+{"message": "is the order against any rule", "intent": "order_rules", "order": true}
+{"message": "what does the court direct us to do?", "intent": "question", "order": true}
+{"message": "by when must we decide the matter?", "intent": "question", "order": true}
+{"message": "how much gratuity is paid after 30 years of service?", "intent": "question", "order": true}
+{"message": "how many laws are in the manual in total?", "intent": "about_contents", "order": true}
+{"message": "prepare the reply to this order", "intent": "letter", "order": true}
+{"message": "Prepare the document this order needs", "intent": "letter", "order": true}

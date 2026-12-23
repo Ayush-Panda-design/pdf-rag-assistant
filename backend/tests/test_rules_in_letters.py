@@ -2,6 +2,7 @@
 All names, case numbers and laws are invented."""
 
 from collections.abc import Sequence
+from dataclasses import replace
 from datetime import date
 from pathlib import Path
 from typing import Any
@@ -242,6 +243,23 @@ def test_only_a_rule_that_is_really_in_the_passage_is_kept(
 
 
 @pytest.mark.parametrize(
+    ("quote", "kept"),
+    [
+        ("The bonus found admissible shall be sanctioned by the Director of the region", True),
+        ("The bonus found admissible may be refused by the Principal of the college", False),
+        ("The arrears shall be released by the Director within three months of the claim", False),
+    ],
+)
+def test_a_badly_scanned_line_is_still_recognised_but_nothing_else(quote: str, kept: bool) -> None:
+    scan = (
+        "9. An 0rder is given in writing. 1[10. Th~ bom;us foundadmisSible Sh~1I be sanctl~med "
+        "by t~~ Dlrect,?r 0f th~ reglon. On receipt of orderaf sarictioh the bill is drawn."
+    )
+    proposal = RuleProposal("S1", "Rule 10", "the bonus is sanctioned by the Director", quote)
+    assert bool(accept_rules([proposal], [replace(PASSAGE, text=scan)])) is kept
+
+
+@pytest.mark.parametrize(
     ("law", "case", "left_out"),
     [
         ("Pension of Taken Over High Schools", "a Lecturer of an aided college", True),
@@ -316,11 +334,21 @@ def test_the_rules_in_a_draft_are_numbered_as_the_officer_counts_them() -> None:
     assert "states rule 2" in marked[1] and "approved service" in marked[1]
 
 
-def test_a_repealed_law_says_so_in_the_sentence() -> None:
-    rule = Rule("Book", "Example Order, 1994 [Repealed]", "", "grants stop in 2004", 3, "")
-    assert rule.sentence() == (
-        "The Example Order, 1994 (since repealed) provides that grants stop in 2004."
-    )
+@pytest.mark.parametrize(
+    ("law", "begins"),
+    [
+        (
+            "Example Order, 1994 [Repealed]",
+            "The Example Order, 1994 (since repealed) provides that",
+        ),
+        ("Example Leave Rules, 1977", "The Example Leave Rules, 1977 provide that"),
+        ("Orders under the Example Act", "The Orders under the Example Act provide that"),
+        ("Pension under the Example Rules", "The Pension under the Example Rules provides that"),
+    ],
+)
+def test_a_law_without_a_rule_number_is_still_a_whole_sentence(law: str, begins: str) -> None:
+    rule = Rule("Book", law, "", "grants stop in 2004", 3, "")
+    assert rule.sentence() == f"{begins} grants stop in 2004."
 
 
 def test_the_search_uses_the_words_that_say_what_is_claimed() -> None:

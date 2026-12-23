@@ -38,14 +38,17 @@ class IntentClassifier:
         *,
         pending_letter: bool,
         finished_letter: bool = False,
+        court_order: bool = False,
         recent: Sequence[TranscriptTurn] = (),
     ) -> IntentResult:
+        """`court_order`: there is one to compare with the rule book."""
         messages = [
             LLMMessage(role="system" if m.role == "system" else "user", content=m.content)
             for m in build_intent_messages(
                 message,
                 pending_letter=pending_letter,
                 finished_letter=finished_letter,
+                court_order=court_order,
                 recent=recent,
             )
         ]
@@ -62,6 +65,8 @@ class IntentClassifier:
         intent = response.parsed.intent
         if intent == "letter_edit" and not finished_letter:
             intent = "letter"  # there is nothing to edit yet
+        if intent == "order_rules" and not court_order:
+            intent = "question"
         return IntentResult(
             intent=intent,
             standalone_question=rewritten,

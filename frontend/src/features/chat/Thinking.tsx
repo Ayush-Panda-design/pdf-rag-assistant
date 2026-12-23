@@ -7,13 +7,13 @@ import { Avatar } from "../../components/Icon";
  * finding the passages is quick, writing takes most of the wait.
  */
 const STAGES = [
-  { after: 0, text: "Searching your document…" },
-  { after: 2200, text: "Writing a reply from your document…" },
-  { after: 14000, text: "Still writing. Longer replies take a little more time…" },
+  { after: 0, text: (source: string) => `Searching ${source}…` },
+  { after: 2200, text: (source: string) => `Writing a reply from ${source}…` },
+  { after: 14000, text: () => "Still writing. Longer replies take a little more time…" },
 ] as const;
 
 /** Shown while waiting: a page that is scanned first, then written on. */
-export function Thinking() {
+export function Thinking({ source }: { source: string }) {
   const [stage, setStage] = useState(0);
 
   useEffect(() => {
@@ -34,7 +34,7 @@ export function Thinking() {
         <i />
       </div>
       <p key={stage} className="think-text">
-        {STAGES[stage]?.text}
+        {STAGES[stage]?.text(source)}
       </p>
     </div>
   );

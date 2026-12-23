@@ -46,13 +46,17 @@ def create_draft(
     )
 
 
+@router.get("/drafts")
+def list_drafts(owner_id: Owner, services: Services, session: DbSession) -> list[DraftSummary]:
+    """Every draft of this person, the one saved last first."""
+    return services.drafting_service(session).list_saved(owner_id=owner_id)
+
+
 @router.get("/documents/{document_id}/drafts")
-def list_drafts(
+def list_document_drafts(
     document_id: uuid.UUID, owner_id: Owner, services: Services, session: DbSession
 ) -> list[DraftSummary]:
-    return services.drafting_service(session).list_for_document(
-        owner_id=owner_id, document_id=document_id
-    )
+    return services.drafting_service(session).list_saved(owner_id=owner_id, document_id=document_id)
 
 
 @router.get("/drafts/{draft_id}")

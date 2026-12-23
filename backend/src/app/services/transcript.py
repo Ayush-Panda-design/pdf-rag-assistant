@@ -54,6 +54,18 @@ def attached_order(history: Sequence[HistoryItem]) -> uuid.UUID | None:
     return next((i.order_id for i in reversed(history) if i.order_id is not None), None)
 
 
+def said_of_order(history: Sequence[HistoryItem], message: str) -> str:
+    """What the officer has written since the court order was attached, which may tell more about
+    the case than the order does."""
+    said = [message]
+    for item in reversed(history):
+        if item.role == "user":
+            said.append(item.content)
+        if item.order_id is not None:
+            break
+    return "\n".join(said[::-1])
+
+
 def open_draft(history: Sequence[HistoryItem]) -> uuid.UUID | None:
     """The court document the last reply was about: the next message probably completes it."""
     return history[-1].draft_id if history else None

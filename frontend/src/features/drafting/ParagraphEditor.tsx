@@ -16,12 +16,10 @@ interface Props {
   setWriting: (writing: Writing | null) => void;
   onSave: (change: ParagraphChange) => void;
   saving: boolean;
-  /** Something else on the draft is not saved yet, and would be lost. */
-  blocked: boolean;
   error: string | null;
 }
 
-export function ParagraphEditor({ writing, setWriting, onSave, saving, blocked, error }: Props) {
+export function ParagraphEditor({ writing, setWriting, onSave, saving, error }: Props) {
   const id = useId();
   const [removing, setRemoving] = useState(false);
   const { key, action, text, was } = writing;
@@ -34,6 +32,9 @@ export function ParagraphEditor({ writing, setWriting, onSave, saving, blocked, 
         e.preventDefault();
         onSave({ action, key, text });
       }}
+      onKeyDown={(e) => {
+        if (e.key === "Escape" && !changed && !saving) setWriting(null);
+      }}
     >
       <label htmlFor={id}>{adding ? "New paragraph" : "Edit this paragraph"}</label>
       <textarea
@@ -45,23 +46,19 @@ export function ParagraphEditor({ writing, setWriting, onSave, saving, blocked, 
         autoFocus
         onChange={(e) => setWriting({ ...writing, text: e.target.value })}
       />
-      <div className="editor-actions">
-        <button
-          type="submit"
-          className="button button-primary pill"
-          disabled={!changed || !text.trim() || saving || blocked}
-        >
+      <div className="buttons">
+        <button type="submit" className="button button-primary pill" disabled={!changed || !text.trim() || saving}>
           {saving ? "Saving…" : "Save paragraph"}
         </button>
         <button type="button" className="button pill" disabled={saving} onClick={() => setWriting(null)}>
           Cancel
         </button>
-        {!adding && (
+        {!adding && !changed && (
           <>
             <button
               type="button"
               className="button pill"
-              disabled={saving || changed}
+              disabled={saving}
               onClick={() => setWriting({ key, action: "add", text: "", was: "" })}
             >
               Add a paragraph below
@@ -69,7 +66,7 @@ export function ParagraphEditor({ writing, setWriting, onSave, saving, blocked, 
             <button
               type="button"
               className="button pill"
-              disabled={saving || blocked}
+              disabled={saving}
               onClick={() => (removing ? onSave({ action: "remove", key, text: "" }) : setRemoving(true))}
             >
               {removing ? "Yes, remove it" : "Remove this paragraph"}
@@ -77,13 +74,9 @@ export function ParagraphEditor({ writing, setWriting, onSave, saving, blocked, 
           </>
         )}
       </div>
-      <p className="hint">
-        {blocked
-          ? "Save your other changes first."
-          : "The paragraphs are numbered for you."}
-      </p>
+      <p className="hint">The paragraphs are numbered for you.</p>
       {error && (
-        <p role="alert" className="editor-error">
+        <p role="alert" className="field-problem">
           {error}
         </p>
       )}

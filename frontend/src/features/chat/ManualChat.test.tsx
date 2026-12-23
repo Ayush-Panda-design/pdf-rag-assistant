@@ -133,18 +133,22 @@ describe("several chats about the manual", () => {
     expect(sent(calls)[0]).toMatchObject({ conversation_id: "c-1" });
   });
 
-  it("starts a new one when the manual is picked under New chat", async () => {
+  it("starts a new one with a message from the new-chat page", async () => {
     const saved: ChatHistory = {
       conversation_id: "c-1",
       items: [{ role: "user", text: "An old question", order: null, response: null }],
     };
-    manual(chatResponse(), { latest: saved });
+    const calls = manual(chatResponse(), { latest: saved });
     renderWithClient(<App />);
     const user = userEvent.setup();
     expect(await screen.findByText("An old question")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "New chat" }));
-    await user.click(await screen.findByRole("button", { name: /555 pages/ }));
-    expect(await screen.findByText("Ask about this document")).toBeInTheDocument();
+    await screen.findByRole("heading", { name: "What do you need today?" });
+    await user.type(screen.getByRole("textbox", { name: "Your message" }), "A new question{Enter}");
+    expect(await screen.findByText("Twenty days.")).toBeInTheDocument();
     expect(screen.queryByText("An old question")).not.toBeInTheDocument();
+    expect(sent(calls)).toEqual([
+      expect.objectContaining({ document_id: BOOK.id, conversation_id: null, message: "A new question" }),
+    ]);
   });
 });

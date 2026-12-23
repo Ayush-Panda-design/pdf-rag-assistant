@@ -27,6 +27,7 @@ _PENSION = re.compile(r"pension|retire|retiral|superannuat|gratuity", re.IGNOREC
 _BARE_NUMBER = re.compile(r"^\d+(?:\s*-?\s*[A-Z])?(?:\s*\(\w{1,4}\))*$")
 _PROVIDES = re.compile(r"^(?:the \w+ )?(?:provides )?that ", re.IGNORECASE)
 _KINDS = (("Act", "Section"), ("Regulations", "Regulation"), ("Order", "Paragraph"))
+_PLURAL = re.compile(r"\b(?:Rules|Orders|Regulations|Statutes|Guidelines|Circulars)\b")
 
 # "Higher Secondary" schools are junior colleges, so they are on neither side.
 _SCHOOL = re.compile(
@@ -94,9 +95,11 @@ class Rule:
         return f"{self.provision or self.law}, page {self.page}"
 
     def sentence(self) -> str:
-        subject = f"{self.provision} of the {self.law_name}" if self.provision else self.law_name
-        article = "" if self.provision else "The "
-        return f"{article}{subject} provides that {self.states}."
+        if self.provision:
+            return f"{self.provision} of the {self.law_name} provides that {self.states}."
+        # "Orders under the ... Rules": what the title begins with decides.
+        many = _PLURAL.search(self.law.split(" under ")[0])
+        return f"The {self.law_name} {'provide' if many else 'provides'} that {self.states}."
 
 
 def for_another_kind(law: str, case: str) -> bool:
@@ -140,9 +143,16 @@ def _quoted_from(quote: str, text: str) -> bool:
     wanted, source = _letters(quote), _letters(text)
     if len(wanted) < _MIN_QUOTE_LETTERS:
         return False
-    blocks = SequenceMatcher(None, source, wanted, autojunk=False).get_matching_blocks()
+    matcher = SequenceMatcher(None, source, wanted, autojunk=False)
     # Short matches are chance: any long passage holds every pair of letters.
-    return sum(b.size for b in blocks if b.size >= 4) >= _ALIKE * len(wanted)
+    if sum(b.size for b in matcher.get_matching_blocks() if b.size >= 4) >= _ALIKE * len(wanted):
+        return True
+    # A badly scanned line is broken into short pieces ("Pensl,?n sanctl~mng Aut.honty"), so the
+    # stretch of the passage around the longest match is compared as a whole.
+    longest = matcher.find_longest_match()
+    start = max(0, longest.a - longest.b)
+    stretch = source[start : start + len(wanted)]
+    return SequenceMatcher(None, stretch, wanted, autojunk=False).ratio() >= _ALIKE
 
 
 def _numbers(text: str) -> set[str]:
@@ -173,7 +183,13 @@ def _provision(raw: str, law: str, text: str) -> str:
     return f"{kind} {provision}"
 
 
-def accept_rules(proposals: Sequence[RuleProposal], passages: Sequence[Passage]) -> list[Rule]:
+def accept_rules(
+    proposals: Sequence[RuleProposal],
+    passages: Sequence[Passage],
+    *,
+    most: int | None = MAX_RULES,
+) -> list[Rule]:
+    """At most `most` rules that fit, then those in doubt."""
     by_id = {p.id: p for p in passages}
     accepted: list[Rule] = []
     for proposal in proposals:
@@ -205,4 +221,4 @@ def accept_rules(proposals: Sequence[RuleProposal], passages: Sequence[Passage])
         ]:
             accepted.append(rule)
     sure = [r for r in accepted if r.origin == "claim"]
-    return [*sure[:MAX_RULES], *doubts(accepted)[:MAX_DOUBTS]]
+    return [*sure[:most], *doubts(accepted)[:MAX_DOUBTS]]

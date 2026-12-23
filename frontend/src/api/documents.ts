@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { config } from "../config";
 import { authKeys } from "./auth";
@@ -23,12 +23,22 @@ export function useDocuments(enabled = true) {
   });
 }
 
+export function documentQuery(id: string) {
+  return queryOptions({
+    queryKey: documentKeys.one(id),
+    queryFn: () => request<DocumentView>(`/documents/${id}`),
+  });
+}
+
 /** Polls while the document is being processed, and stops once it is ready or failed. */
 export function useDocument(id: string | null) {
+  const queryClient = useQueryClient();
   return useQuery({
-    queryKey: documentKeys.one(id ?? ""),
-    queryFn: () => request<DocumentView>(`/documents/${id}`),
+    ...documentQuery(id ?? ""),
     enabled: id !== null,
+    // The list already holds it: the page opens with that while the latest is fetched.
+    placeholderData: () =>
+      queryClient.getQueryData<DocumentView[]>(documentKeys.all)?.find((document) => document.id === id),
     refetchInterval: (query) =>
       query.state.data?.status === "processing" ? config.pollIntervalMs : false,
   });

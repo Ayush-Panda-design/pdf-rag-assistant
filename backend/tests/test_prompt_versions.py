@@ -21,6 +21,7 @@ from app.prompt import (
     DRAFT_TOLD_SYSTEM_PROMPT,
     FORMAT_PICK_PROMPT_VERSION,
     FORMAT_PICK_SYSTEM_PROMPT,
+    INTENT_ORDER_RULE,
     INTENT_PROMPT_VERSION,
     INTENT_SYSTEM_PROMPT,
     LETTER_PROMPT_VERSION,
@@ -53,7 +54,7 @@ PINNED = {
     "draft-answer-v2": "6960d5c6d6d5907f8f5504aa3261fd0dad70c9a7f85aef7d5850c28d3c4e7007",
     "draft-told-v1": "08553e36a30ec9e46de9119aedac494a8be3f93f9fd278927bb62a61844d7085",
     "rule-pick-v2": "c7b9fb3d61c4f09d127b709af799669feea6f1caf1760f7fd6ab3e26964ba49e",
-    "intent-v7": "976570dfb8d82b94fe272e273912b8869e172a228253421dd6786fab1346425e",
+    "intent-v8": "5ff2a2b55320156832c561267636f65e373e78da777871f8762bd86f9e91b684",
 }
 
 
@@ -78,7 +79,7 @@ def test_each_prompt_version_names_exactly_one_prompt_and_schema() -> None:
         FORMAT_PICK_PROMPT_VERSION: _fingerprint(FORMAT_PICK_SYSTEM_PROMPT, FormatPick),
         BOOK_SEARCH_PROMPT_VERSION: _fingerprint(BOOK_SEARCH_SYSTEM_PROMPT, BookSearch),
         BOOK_SKIM_PROMPT_VERSION: _fingerprint(BOOK_SKIM_SYSTEM_PROMPT, BookSkim),
-        INTENT_PROMPT_VERSION: _fingerprint(INTENT_SYSTEM_PROMPT, IntentOutput),
+        INTENT_PROMPT_VERSION: _fingerprint(INTENT_SYSTEM_PROMPT + INTENT_ORDER_RULE, IntentOutput),
     }
     for version, digest in current.items():
         assert version in PINNED, f"New prompt version {version}: add it with hash {digest}"

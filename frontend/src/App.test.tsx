@@ -3,13 +3,15 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
 import App from "./App";
-import type { ChatHistory, DocumentView } from "./api/types";
+import type { AuthUser, ChatHistory, DocumentView, DraftSummary } from "./api/types";
 import { AuthContext } from "./features/auth/AuthContext";
 import {
   apiError,
   BOOK,
   chatResponse,
   CITATION,
+  fakeChats,
+  fakeDrafts,
   fakeTopics,
   installFakeApi as installApi,
   READY_DOC,
@@ -24,6 +26,17 @@ vi.mock("./config", async (importOriginal) => {
   const original = await importOriginal<typeof import("./config")>();
   return { config: { ...original.config, pollIntervalMs: 20 } };
 });
+
+const DRAFT: DraftSummary = {
+  id: "draft-1",
+  order: "order.pdf",
+  template: "speaking_order",
+  title: "Speaking order",
+  to_do: 2,
+  created_at: "2026-02-01T00:00:00Z",
+  updated_at: "2026-02-01T00:00:00Z",
+  exported_at: null,
+};
 
 function selectDocument(id = READY_DOC.id) {
   localStorage.setItem("pdfrag.selectedDocument", id);
@@ -45,6 +58,7 @@ function backend(
 }
 
 const message = () => screen.getByRole("textbox", { name: "Your message" });
+const home = () => screen.getByRole("heading", { name: "What do you need today?" });
 
 async function ask(user: ReturnType<typeof userEvent.setup>, text: string) {
   await user.type(await screen.findByRole("textbox", { name: "Your message" }), `${text}{Enter}`);
@@ -54,7 +68,7 @@ describe("with no document selected", () => {
   it("invites the user to upload one", async () => {
     installFakeApi(() => ({ json: [] }));
     renderWithClient(<App />);
-    expect(screen.getByRole("heading", { name: "Chat with your PDF" })).toBeInTheDocument();
+    expect(home()).toBeInTheDocument();
     expect(await screen.findByText("No documents yet.")).toBeInTheDocument();
   });
 
@@ -75,18 +89,46 @@ describe("a book built into the app", () => {
       if (call.path.startsWith("/chat/history")) return { json: { conversation_id: null, items: [] } };
       const found = documents.find((d) => call.path === `/documents/${d.id}`);
       if (found) return { json: found };
+      if (call.path === "/chat") return { json: chatResponse() };
       throw new Error(`unexpected request: ${call.method} ${call.path}`);
     });
 
-  it("is offered on the new-chat page and opens without an upload", async () => {
+  it("answers a message from the new-chat page, with nothing to choose first", async () => {
+    const calls = withBook([BOOK]);
+    renderWithClient(<App />);
+    expect(await screen.findByText(/only from The Example Manual \(555 pages\)/)).toBeInTheDocument();
+    await ask(userEvent.setup(), "When may I appeal?");
+    expect(await screen.findByRole("heading", { name: "The Example Manual" })).toBeInTheDocument();
+    expect(await screen.findByText("Twenty days.")).toBeInTheDocument();
+    expect(message()).toHaveValue("");
+    expect(calls.find((c) => c.path === "/chat")?.body).toMatchObject({
+      document_id: BOOK.id,
+      message: "When may I appeal?",
+      conversation_id: null,
+    });
+  });
+
+  it("offers the three things to do, each ready to go on from", async () => {
     withBook([BOOK]);
     renderWithClient(<App />);
-    const books = await screen.findByRole("region", { name: "Rulebooks" });
-    expect(screen.queryByRole("region", { name: "Recent documents" })).not.toBeInTheDocument();
-    await userEvent.setup().click(within(books).getByRole("button", { name: /The Example Manual/ }));
-    expect(await screen.findByRole("heading", { name: "The Example Manual" })).toBeInTheDocument();
-    expect(message()).toBeEnabled();
-    expect(screen.queryByRole("button", { name: "Draft affidavit" })).not.toBeInTheDocument();
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: /^Find a rule/ }));
+    expect(message()).toHaveValue("What leave can a teacher of an aided college take for maternity?");
+    await waitFor(() => expect(message()).toHaveFocus());
+    await user.click(screen.getByRole("button", { name: /^Write a letter ?Write/ }));
+    expect(message()).toHaveValue("Write a show cause notice to a teacher who has been absent for 30 days");
+    const chooser = vi.spyOn(screen.getByLabelText("Choose the court order (PDF)"), "click");
+    await user.click(screen.getByRole("button", { name: /^Answer a court order/ }));
+    expect(chooser).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps the message until the book has been read", async () => {
+    withBook([{ ...BOOK, status: "processing", page_count: null }]);
+    renderWithClient(<App />);
+    expect(await screen.findByText(/The Example Manual is being prepared/)).toBeInTheDocument();
+    await ask(userEvent.setup(), "When may I appeal?");
+    expect(message()).toHaveValue("When may I appeal?");
+    expect(screen.getByRole("button", { name: "Send" })).toBeDisabled();
   });
 
   it("is listed apart from the person's own documents", async () => {
@@ -97,17 +139,9 @@ describe("a book built into the app", () => {
     const own = screen.getByRole("navigation", { name: "Your documents" });
     expect(within(own).getByRole("button", { name: "policy.pdf" })).toBeInTheDocument();
     expect(within(own).queryByRole("button", { name: "The Example Manual" })).not.toBeInTheDocument();
-    const recent = screen.getByRole("region", { name: "Recent documents" });
-    expect(within(recent).queryByText("The Example Manual")).not.toBeInTheDocument();
-  });
-
-  it("suggests the book when a message is sent with nothing open", async () => {
-    withBook([BOOK]);
-    renderWithClient(<App />);
-    await screen.findByRole("region", { name: "Rulebooks" });
-    await ask(userEvent.setup(), "When may I appeal?");
-    expect(screen.getByText(/Choose a rulebook below or add a PDF/)).toBeInTheDocument();
-    expect(message()).toHaveValue("When may I appeal?");
+    const earlier = screen.getByRole("region", { name: "Continue" });
+    expect(within(earlier).getByRole("button", { name: /policy\.pdf/ })).toBeInTheDocument();
+    expect(within(earlier).queryByText("The Example Manual")).not.toBeInTheDocument();
   });
 });
 
@@ -155,28 +189,42 @@ describe("uploading", () => {
 });
 
 describe("the new-chat page", () => {
-  it("explains what the app does while there are no documents", async () => {
+  it("asks for a PDF while there is nothing to answer from", async () => {
     installFakeApi(() => ({ json: [] }));
     renderWithClient(<App />);
 
-    expect(await screen.findByText("Ask questions")).toBeInTheDocument();
-    expect(screen.getByText("See the sources")).toBeInTheDocument();
-    expect(screen.getByText(/Answers come only from your PDF/)).toBeInTheDocument();
-    expect(screen.queryByText("Pick up where you left off")).not.toBeInTheDocument();
+    expect(await screen.findByText("Add a PDF to begin. Answers come only from it.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Find a rule/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Continue" })).not.toBeInTheDocument();
+    await ask(userEvent.setup(), "How many days?");
+    expect(screen.getByText("Add a PDF first, then send. Your message is kept.")).toBeInTheDocument();
+    expect(message()).toHaveValue("How many days?");
   });
 
-  it("offers recent documents instead, and opens one", async () => {
-    backend(() => ({ json: chatResponse() }));
+  it("goes on with earlier chats, drafts and documents, the newest first", async () => {
+    fakeDrafts.push(DRAFT);
+    fakeChats.push({ id: "conv-9", title: "Maternity leave", last_message_at: "2026-03-01T00:00:00Z" });
+    installFakeApi((call) => {
+      if (call.path === "/documents") return { json: [BOOK, READY_DOC] };
+      if (call.path === `/documents/${BOOK.id}`) return { json: BOOK };
+      if (call.path.startsWith("/chat/history")) {
+        const items = [{ role: "user", text: "Is it paid?", order: null, response: null }];
+        return { json: { conversation_id: "conv-9", items } };
+      }
+      throw new Error(`unexpected request: ${call.method} ${call.path}`);
+    });
     renderWithClient(<App />);
-    const user = userEvent.setup();
 
-    expect(await screen.findByText("Pick up where you left off")).toBeInTheDocument();
-    expect(screen.queryByText("See the sources")).not.toBeInTheDocument();
-    const recent = within(screen.getByRole("region", { name: "Recent documents" }));
-    expect(recent.getByText("3 pages")).toBeInTheDocument();
-    await user.click(recent.getByRole("button", { name: /policy\.pdf/ }));
-
-    expect(await screen.findByRole("heading", { name: "policy.pdf" })).toBeInTheDocument();
+    const earlier = await screen.findByRole("region", { name: "Continue" });
+    await within(earlier).findByText("Maternity leave");
+    const names = within(earlier).getAllByRole("button").map((row) => row.textContent);
+    expect(names).toEqual([
+      expect.stringMatching(/^Maternity leaveChat/),
+      expect.stringMatching(/^Speaking order2 to do/),
+      expect.stringMatching(/^policy\.pdf3 pages/),
+    ]);
+    await userEvent.setup().click(within(earlier).getByText("Maternity leave"));
+    expect(await screen.findByText("Is it paid?")).toBeInTheDocument();
   });
 
   it("shows how many messages are left today", async () => {
@@ -464,7 +512,7 @@ describe("a visitor who has not signed in", () => {
   it("lands in the chat without any request for documents", () => {
     selectDocument();
     const { openSignIn, calls } = renderAsGuest();
-    expect(screen.getByRole("heading", { name: "Chat with your PDF" })).toBeInTheDocument();
+    expect(home()).toBeInTheDocument();
     expect(message()).toBeEnabled();
     expect(openSignIn).not.toHaveBeenCalled();
     expect(calls).toHaveLength(0);
@@ -517,7 +565,20 @@ describe("the sidebar", () => {
     expect(await screen.findByRole("button", { name: "Delete policy.pdf" })).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "New chat" }));
-    expect(screen.getByRole("heading", { name: "Chat with your PDF" })).toBeInTheDocument();
+    expect(home()).toBeInTheDocument();
+  });
+
+  it("keeps an unsent message and the chat behind the other pages", async () => {
+    selectDocument();
+    const calls = backend(() => ({ json: chatResponse() }));
+    renderWithClient(<App />);
+    const user = userEvent.setup();
+    await user.type(await screen.findByRole("textbox", { name: "Your message" }), "Half a sen");
+    await user.click(screen.getByRole("button", { name: /^Documents/ }));
+    expect(screen.queryByRole("textbox", { name: "Your message" })).not.toBeInTheDocument();
+    await user.click(within(screen.getByRole("navigation", { name: "Your documents" })).getByRole("button"));
+    expect(message()).toHaveValue("Half a sen");
+    expect(calls.filter((c) => c.path.startsWith("/chat/history"))).toHaveLength(1);
   });
 
   it("starts a letter in the message box", async () => {
@@ -555,6 +616,51 @@ describe("the sidebar", () => {
     expect(calls.filter((c) => c.path === "/chat")[1]?.body).toMatchObject({
       conversation_id: null,
     });
+  });
+});
+
+describe("the browser's own buttons", () => {
+  const back = () => {
+    window.history.back();
+  };
+
+  it("go back and forward inside the app", async () => {
+    selectDocument();
+    backend(() => ({ json: chatResponse() }));
+    renderWithClient(<App />);
+    const user = userEvent.setup();
+    await screen.findByRole("heading", { name: "policy.pdf" });
+    await user.click(screen.getByRole("button", { name: /^Documents/ }));
+    await user.click(screen.getByRole("button", { name: /^Documents/ })); // twice is still one step
+    await user.click(screen.getByRole("button", { name: "New chat" }));
+    expect(home()).toBeInTheDocument();
+    back();
+    expect(await screen.findByRole("heading", { name: "Documents" })).toBeInTheDocument();
+    back();
+    expect(await screen.findByRole("heading", { name: "policy.pdf" })).toBeInTheDocument();
+    window.history.forward();
+    expect(await screen.findByRole("heading", { name: "Documents" })).toBeInTheDocument();
+  });
+
+  it("find the same page after a reload, but not that of another person", async () => {
+    backend(() => ({ json: chatResponse() }));
+    const first = renderWithClient(<App />);
+    await userEvent.setup().click(screen.getByRole("button", { name: /^Documents/ }));
+    first.unmount();
+
+    const again = renderWithClient(<App />);
+    expect(screen.getByRole("heading", { name: "Documents" })).toBeInTheDocument();
+    again.unmount();
+
+    const user = { id: "someone-else", name: "Asha", email: "a@example.org", is_admin: false };
+    renderWithClient(
+      <AuthContext.Provider
+        value={{ user: user as unknown as AuthUser, isGuest: false, openSignIn: vi.fn() }}
+      >
+        <App />
+      </AuthContext.Provider>,
+    );
+    expect(home()).toBeInTheDocument();
   });
 });
 

@@ -56,28 +56,36 @@ refuses what it cannot support.
 - **Ordinary letters**, with the facts and rules taken from the open document or the manual.
 - **Attach a court order.** The case numbers, dates, parties and the court's direction are read from
   it, each with its page. The rules come from the manual.
+- **Which rules does an order come under?** Ask that with the order attached, and the rules of the
+  manual that govern the case are listed with their law and page. A rule that may not apply is
+  listed with the question that settles it. Whether the claim meets the rules is left to the officer.
 - **Asks instead of guessing.** It asks for missing details, for the right format when that is
   unclear, and whether a doubtful rule applies, with the manual page to read first.
 - **Editing on the screen.** A letter is corrected as a whole, a court document paragraph by
-  paragraph. It needs no AI call and does not count towards the day's messages.
+  paragraph. It needs no AI call and does not count towards the day's messages. Details typed into a
+  draft save by themselves, and the top of the page says what is not saved yet.
 - **Changes by chat.** "Make it shorter", "leave out the first rule", "change the officer's name".
   For a court document the box is also under the open page, which shows each change at once.
 - **Word download** of letters and court documents.
-- **Saved chats**, private to each account, with several chats per document.
+- **Saved chats and drafts**, private to each account. **Drafts** lists every court document with
+  what is left to do.
 
 ## How an officer uses it
 
 1. Sign in with email and password, or with Google.
-2. Open **The Odisha Education Manual** under **Rulebooks**, or upload a PDF.
+2. Type under **What do you need today?**. The answer comes from the manual. To ask about a PDF of
+   your own, add it below that or in **Documents**.
 3. Ask in ordinary words, for example:
    - *What leave can a teacher of an aided college take for maternity?*
    - *What is needed for recognition of a new private high school?*
 4. For a letter, say what is needed. For a court case, click **Attach court order** first:
    - *The petitioner has filed a contempt case. Our writ appeal is still pending. Make our reply.*
    - *Write the order deciding his claim as the court directed. We are rejecting the claim.*
+   - *Which rules of the manual does this order come under?*
 5. Answer what the app asks, in one message or several.
-6. Open the draft, check the points marked **Check this** against the page shown, and download the
-   Word file. It can be downloaded once nothing is missing or unconfirmed.
+6. Open the draft. **To do** lists what is left: type what is missing, and compare each point with the
+   page shown before you click **This is right**. The Word file can be downloaded once nothing is
+   left and you have ticked that you read the whole document.
 7. To correct the wording yourself, choose **Edit letter** under a letter, or the pencil beside a
    paragraph of a court document. The Word file has your changes.
 
@@ -589,6 +597,7 @@ every request and lets you try it.
 | `GET /chat/messages/{id}/letter.docx` | Download a letter |
 | `GET /drafts/templates` | The court document formats |
 | `POST /drafts` | Start a draft |
+| `GET /drafts` | Your drafts, the last changed first, with what is left to do |
 | `GET /documents/{id}/drafts` | Drafts made from a document |
 | `GET`, `PATCH`, `DELETE /drafts/{id}` | Read, change or delete a draft |
 | `POST /drafts/{id}/messages` | Change a draft as asked in plain words |

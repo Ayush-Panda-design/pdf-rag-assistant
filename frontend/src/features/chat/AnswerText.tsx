@@ -1,7 +1,7 @@
 import type { ChatResponse, Claim } from "../../api/types";
 import { pageLabel } from "./CitationList";
 
-// A claim that starts a list item goes on its own line, as the server joins them.
+// A claim that starts a list item goes on its own line.
 const LIST_ITEM = /^(?:[-*\u2022]|\d{1,2}[.)]|\(?[a-z]\))\s/;
 
 function Refs({ claim, response }: { claim: Claim; response: ChatResponse }) {
@@ -28,13 +28,17 @@ export function AnswerText({ response }: { response: ChatResponse }) {
   return (
     <>
       <p className="prose">
-        {response.claims.map((claim, index) => (
-          <span key={index} className={claim.kind === "not_stated" ? "claim-gap" : undefined}>
-            {index > 0 && (LIST_ITEM.test(claim.text) ? "\n" : " ")}
-            {claim.text}
-            <Refs claim={claim} response={response} />
-          </span>
-        ))}
+        {response.claims.map((claim, index) => {
+          const isItem = LIST_ITEM.test(claim.text);
+          const look = claim.kind === "not_stated" ? "claim-gap" : isItem ? "claim-item" : undefined;
+          return (
+            <span key={index} className={look}>
+              {index > 0 && !isItem && " "}
+              {claim.text}
+              <Refs claim={claim} response={response} />
+            </span>
+          );
+        })}
       </p>
       {response.dropped_claims > 0 && (
         <p className="hint">

@@ -8,11 +8,21 @@ from fastapi.testclient import TestClient
 from sqlalchemy import Engine, text
 
 from app.api.deps import get_current_owner
-from app.prompt import DRAFT_TOLD_SYSTEM_PROMPT, REFUSAL_TEXT, FormatPick
+from app.prompt import (
+    ATTACH_ORDER_HINT,
+    DRAFT_TOLD_SYSTEM_PROMPT,
+    INTENT_ORDER_RULE,
+    INTENT_SYSTEM_PROMPT,
+    ORDER_RULES_NONE,
+    PREPARE_DOCUMENT_OPTION,
+    REFUSAL_TEXT,
+    RULE_PICK_SYSTEM_PROMPT,
+    FormatPick,
+)
 from app.services.smalltalk import _OTHER_KINDS, _kind
 from tests.helpers import API, build_app, chat, qa_output, ready_document
 from tests.test_format_detection import ORDER, Model, draft_of, fields
-from tests.test_rules_in_letters import LEAVE, PENSION, manual
+from tests.test_rules_in_letters import LEAVE, PENSION, SENTENCE, manual
 
 RULES = FormatPick(format="show_cause_wa_pending_rules", evidence="goes against the pension rules")
 REQUEST = "W.A. 2001/2024 is pending as the order goes against the pension rules. Make the reply"
@@ -166,6 +176,80 @@ def test_a_rule_the_officer_leaves_out_is_not_in_the_draft(case: Case) -> None:
         json={"revision": draft["revision"], "rule_answers": {doubt["key"]: False}},
     ).json()
     assert doubt["key"] not in [r["key"] for r in saved["rules"]]
+
+
+HOW_MANY = "in this court order pdf, how many rules from the manual is related"
+
+
+def test_the_rules_an_order_comes_under_are_listed_with_their_pages(case: Case) -> None:
+    case.model.intent = "order_rules"
+    reply = case.say(HOW_MANY, order_id=case.order)
+    assert reply["kind"] == "answer"
+    opening, listed = reply["claims"]
+    assert opening["text"].startswith("I found 1 rule of the manual that relates to this order.")
+    assert listed["text"] == f"1. {SENTENCE.rstrip('.')} (page 1)."
+    [source] = reply["citations"]
+    assert listed["source_ids"] == [source["source_id"]] and opening["source_ids"] == []
+    assert (source["section"], source["page_start"]) == (PENSION, 1)
+    assert source["book"] and "thirty years service" in source["excerpt"]
+    assert reply["options"] == [PREPARE_DOCUMENT_OPTION]
+
+    history = case.client.get(f"{API}/chat/history?document_id={case.manual}").json()
+    saved = history["items"][-1]["response"]
+    assert {k: saved[k] for k in ("claims", "citations", "options", "answer")} == {
+        k: reply[k] for k in ("claims", "citations", "options", "answer")
+    }
+    # The next step is offered, and works, until the document is there.
+    case.model.intent = "letter"
+    prepared = case.say(reply["options"][0], conversation_id=_talk(reply))
+    assert prepared["kind"] == "clarification"  # these words do not say which document
+    made = case.say(REQUEST, conversation_id=_talk(reply))
+    assert draft_of(case.client, made)["document_id"] == case.order
+    case.model.intent = "order_rules"
+    again = case.say("so which rules apply?", conversation_id=_talk(reply))
+    assert again["kind"] == "answer" and again["options"] == []
+
+
+def test_a_rule_that_may_not_apply_is_listed_with_what_settles_it(case: Case) -> None:
+    case.model.intent = "order_rules"
+    case.model.doubt = {"fits": "unsure", "question": ASKED}
+    reply = case.say(HOW_MANY, order_id=case.order)
+    opening, listed = (claim["text"] for claim in reply["claims"])
+    assert "no rule of the manual that clearly covers" in opening and "1 rule may apply" in opening
+    assert listed.startswith("1. May apply: Rule 5(1)") and listed.endswith(ASKED)
+
+    # The officer's answer is known when the rules are looked at again.
+    case.model.doubt = {}
+    case.say("yes, under direct payment", conversation_id=_talk(reply))
+    asked = case.model.calls(RULE_PICK_SYSTEM_PROMPT)[-1][-1].content
+    assert "yes, under direct payment" in asked and HOW_MANY in asked
+
+
+def test_no_rule_found_is_not_said_after_a_failure(case: Case) -> None:
+    case.model.intent = "order_rules"
+    case.model.no_rule = True
+    reply = case.say(HOW_MANY, order_id=case.order)
+    assert (reply["kind"], reply["answer"]) == ("insufficient_context", ORDER_RULES_NONE)
+
+    case.model.busy_on = RULE_PICK_SYSTEM_PROMPT
+    busy = chat(case.client, case.manual, HOW_MANY, order_id=case.order)
+    assert busy.status_code == 503 and busy.json()["error"]["code"] == "LLM_BUSY"
+
+
+def test_an_order_and_the_manual_are_compared_only_when_there_is_an_order(case: Case) -> None:
+    def told_of_an_order() -> bool:
+        system = [c for c in case.model.llm.calls if INTENT_SYSTEM_PROMPT in c[0].content][-1]
+        return INTENT_ORDER_RULE in system[0].content
+
+    case.model.intent = "order_rules"
+    reply = case.say("which rules is this court order under?")
+    assert not told_of_an_order()
+    assert reply["kind"] == "insufficient_context"
+    assert reply["answer"].endswith(ATTACH_ORDER_HINT)
+    # The order itself may be the open document.
+    opened = chat(case.client, case.order, "which rules of the manual is this under?").json()
+    assert told_of_an_order()
+    assert opened["kind"] == "answer" and opened["citations"][0]["section"] == PENSION
 
 
 def test_an_order_is_attached_only_to_the_books_chat_and_only_by_its_owner(case: Case) -> None:

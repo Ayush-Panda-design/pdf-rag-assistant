@@ -53,12 +53,24 @@ class DraftRepository:
             raise NotFoundError("Draft not found.")
         return row
 
-    def list_for_document(self, *, owner_id: str, document_id: uuid.UUID) -> Sequence[Draft]:
-        return self._session.scalars(
-            select(Draft)
-            .where(Draft.owner_id == owner_id, Draft.document_id == document_id)
-            .order_by(Draft.created_at.desc())
-        ).all()
+    def list_saved(
+        self, *, owner_id: str, document_id: uuid.UUID | None, limit: int
+    ) -> list[tuple[Draft, str | None]]:
+        """The drafts saved last, of one document or of all, each with the file name of the court
+        order it was made from; None for one made in the chat of a built-in book."""
+        drafts = (
+            select(Draft, Document)
+            .join(Document, Document.id == Draft.document_id)
+            .where(Draft.owner_id == owner_id)
+            .order_by(Draft.updated_at.desc())
+            .limit(limit)
+        )
+        if document_id is not None:
+            drafts = drafts.where(Draft.document_id == document_id)
+        return [
+            (draft, None if document.built_in else document.filename)
+            for draft, document in self._session.execute(drafts)
+        ]
 
     def save(
         self,
@@ -131,13 +143,17 @@ class DocumentPageRepository:
                 [{"document_id": document_id, "page_number": n, "text": t} for n, t in pages],
             )
 
-    def pages(self, *, owner_id: str, document_id: uuid.UUID) -> list[tuple[int, str]]:
-        """The document's pages in order; empty if it was processed before pages were kept."""
+    def pages(
+        self, *, owner_id: str, document_id: uuid.UUID, first: int | None = None
+    ) -> list[tuple[int, str]]:
+        """The document's pages in order, or only the `first` few; empty if it was processed
+        before pages were kept."""
         rows = self._session.execute(
             select(DocumentPage.page_number, DocumentPage.text)
             .join(Document, Document.id == DocumentPage.document_id)
             .where(DocumentPage.document_id == document_id, Document.owner_id == owner_id)
             .order_by(DocumentPage.page_number)
+            .limit(first)
         ).all()
         return [(n, t) for n, t in rows]
 

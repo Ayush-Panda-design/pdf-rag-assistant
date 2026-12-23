@@ -89,6 +89,7 @@ class ChatResponse(BaseModel):
     letter_revision: int = 0  # letter_ready: how often the officer has saved changes to it
     letter_original: str | None = None  # letter_ready: as first written, once it was changed
     # clarification, chat: the choices offered. draft_ready: the answers to `rule_question`.
+    # answer: what to do next with the rules found for a court order.
     options: list[str] = Field(default_factory=list)
     # draft_ready: a rule of the manual that may not fit the case, with its page in `citations`.
     rule_question: str | None = None

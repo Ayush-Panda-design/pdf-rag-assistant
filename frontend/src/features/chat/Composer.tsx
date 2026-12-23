@@ -1,5 +1,5 @@
-import { useId, useRef } from "react";
-import type { FormEvent, KeyboardEvent, Ref } from "react";
+import { useId } from "react";
+import type { FormEvent, KeyboardEvent, Ref, RefObject } from "react";
 
 import { Icon } from "../../components/Icon";
 
@@ -9,8 +9,11 @@ interface Props {
   onSubmit: () => void;
   disabled: boolean;
   disabledReason?: string;
-  /** A reply is on its way: the box shows it. */
+  /** A reply is on its way. The next message can be written, and sent after it. */
   busy?: boolean;
+  /** Can be written in, but not sent yet for another reason. */
+  hold?: boolean;
+  rows?: number;
   placeholder: string;
   maxChars: number;
   inputRef?: Ref<HTMLTextAreaElement>;
@@ -19,6 +22,7 @@ interface Props {
 }
 
 export interface AttachProps {
+  input: RefObject<HTMLInputElement | null>;
   /** The order chosen for the next message, if any. */
   filename: string | null;
   /** Still being uploaded or read: the message can be sent after that. */
@@ -35,16 +39,19 @@ export function Composer({
   disabled,
   disabledReason,
   busy = false,
+  hold = false,
+  rows = 2,
   placeholder,
   maxChars,
   inputRef,
   attach,
 }: Props) {
   const id = useId();
-  const file = useRef<HTMLInputElement>(null);
   const attached = Boolean(attach?.filename);
   const canSend =
-    !disabled && !attach?.reading && (value.trim().length > 0 || attached) && value.length <= maxChars;
+    !(disabled || busy || hold || attach?.reading) &&
+    (value.trim().length > 0 || attached) &&
+    value.length <= maxChars;
 
   function submit(event?: FormEvent) {
     event?.preventDefault();
@@ -60,7 +67,7 @@ export function Composer({
   }
 
   return (
-    <form className={`composer${busy ? " composer-busy" : ""}`} onSubmit={submit}>
+    <form className="composer" onSubmit={submit}>
       <label htmlFor={id} className="visually-hidden">
         Your message
       </label>
@@ -89,7 +96,7 @@ export function Composer({
       <textarea
         id={id}
         ref={inputRef}
-        rows={2}
+        rows={rows}
         value={value}
         maxLength={maxChars}
         disabled={disabled}
@@ -101,7 +108,7 @@ export function Composer({
         {attach && (
           <>
             <input
-              ref={file}
+              ref={attach.input}
               type="file"
               className="visually-hidden"
               accept="application/pdf,.pdf"
@@ -117,7 +124,7 @@ export function Composer({
               type="button"
               className="button pill attach"
               disabled={disabled || attach.reading}
-              onClick={() => file.current?.click()}
+              onClick={() => attach.input.current?.click()}
             >
               <Icon name="clip" />
               Attach court order

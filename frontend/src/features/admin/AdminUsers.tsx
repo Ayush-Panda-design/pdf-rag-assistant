@@ -9,6 +9,7 @@ import {
 } from "../../api/admin";
 import { LoadingLines } from "../../components/Loading";
 import { describeError } from "../../lib/errors";
+import { OpenSidebar } from "../layout/PageHead";
 
 type Page =
   | { name: "users" }
@@ -303,6 +304,7 @@ export function AdminUsers() {
   return (
     <section className="library" aria-labelledby="admin-title">
       <header className="library-head">
+        <OpenSidebar />
         <h1 id="admin-title">Admin</h1>
         <div className="admin-tabs">
           <button type="button" className="button pill" onClick={users}>
