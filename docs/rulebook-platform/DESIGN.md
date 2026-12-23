@@ -1781,9 +1781,28 @@ templates, cases and roles (PR 1, 6, 9).
 - **Modifies**: ingestion keeps each page's text (`document_pages`) so quotes can be checked;
   `python -m app.cli documents reprocess` reads again PDFs processed before that.
 - **Migration**: `0007_drafts_document_pages` (the later migrations move up by one).
-- **Not yet**: other formats, the officer's choice of template by case state, review and
-  approval, Odia, scanned orders (the page text must be extractable). Drafts are per user until
-  PR 1 brings organisations.
+- **Not yet**: review and approval, Odia, scanned orders (the page text must be extractable).
+  Drafts are per user until PR 1 brings organisations. The other formats came next (PR 2d).
+
+### PR 2d. The other sample formats, chosen from the officer's own words
+
+- **Implements**: three more formats beside the first: the affidavit when the order goes against
+  the Rules, the affidavit when the order was set aside in the writ appeal and the writ petition is
+  pending again, and the speaking order. Officers do not pick a format from a list. They ask in
+  the chat; `format-pick-v1` proposes a format with the words that show it, and code accepts it
+  only if those words really are in the request or the court paper and fit that format. Otherwise
+  the app asks one question with the choices as buttons. The reply names the format and why, and
+  the draft screen can change it without reading the order again or losing what was entered.
+- **Only for court papers**: the picker runs when the PDF's first pages name the High Court and a
+  case. Every other PDF, and any request for an ordinary letter, keeps the existing letter flow.
+- **Never decided by the app**: whether a claim is allowed, rejected or deferred (no default); what
+  the appeal order did (typed in and answered by the officer, with a warning if the quoted order
+  does not say so). The Rules and reasons used in the samples are offered as text to confirm, and
+  block the download until the officer has done so.
+- **New**: `drafting/affidavit.py` and `checks.py` (parts the affidavits share), one module per
+  format, `drafting/templates.py` (the registry; a new format is one module and one line there),
+  `services/formats.py`, `POST /drafts/{id}/format`. No migration.
+- **Not yet**: the case state taken from a timeline (PR 9) instead of the officer's words.
 
 ### PR 3. Corpus model and admin publishing (digital PDFs only)
 

@@ -61,13 +61,23 @@ class DraftRepository:
         ).all()
 
     def save(
-        self, *, owner_id: str, draft_id: uuid.UUID, revision: int, facts: dict[str, Any]
+        self,
+        *,
+        owner_id: str,
+        draft_id: uuid.UUID,
+        revision: int,
+        facts: dict[str, Any],
+        template: tuple[str, int] | None = None,
     ) -> int:
-        """Store new facts if the draft is still at `revision`; returns the new revision."""
+        """Store new facts (and a new template and version, if given) if the draft is still at
+        `revision`; returns the new revision."""
+        values: dict[str, Any] = {"facts": facts}
+        if template is not None:
+            values["template"], values["template_version"] = template
         result = self._session.execute(
             update(Draft)
             .where(Draft.id == draft_id, Draft.owner_id == owner_id, Draft.revision == revision)
-            .values(facts=facts, revision=Draft.revision + 1, updated_at=func.now())
+            .values(**values, revision=Draft.revision + 1, updated_at=func.now())
         )
         if not result.rowcount:  # type: ignore[attr-defined]
             self.get(owner_id=owner_id, draft_id=draft_id)  # 404 if it is gone

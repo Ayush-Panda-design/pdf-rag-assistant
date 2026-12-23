@@ -2,7 +2,6 @@
 Word file. No database and no model: app.drafting is pure."""
 
 import io
-import typing
 from datetime import date
 
 import pytest
@@ -13,7 +12,6 @@ from app.drafting.evidence import PageText, dates_in, find_quote, normalise, par
 from app.drafting.fields import Direction, Facts, FieldState, InvalidValue, clean_value
 from app.drafting.intake import Proposal, accept_directions, accept_facts
 from app.drafting.word import to_docx
-from app.prompt import ExtractField
 
 TODAY = date(2024, 9, 2)
 
@@ -180,10 +178,6 @@ def test_quoted_directions_are_checked_word_for_word() -> None:
     )
     assert [(d.status, d.page) for d in got] == [("found", 2), ("check", 2)]
     assert got[0].text == "6. The Writ Petition stands disposed of."
-
-
-def test_the_prompt_asks_for_exactly_the_template_s_extracted_fields() -> None:
-    assert set(typing.get_args(ExtractField)) == {s.name for s in sc.FIELDS if s.extract}
 
 
 # --- officer input ---------------------------------------------------------------------------

@@ -263,6 +263,13 @@ continues the letter while a new question is answered as a question. The reply `
   model with the reason; the second is reported as such, never as "not in the document".
 - `insufficient_context`: the document doesn't support this letter.
 
+When the PDF is a High Court paper, a request such as "make the show cause affidavit, our appeal
+is pending" or "write the speaking order" prepares the document in the department's own format
+instead. The reply is `draft_ready`, and `draft` is the draft to open, check and download as a Word
+file. If the format is not clear from the request or the paper, the reply is a `clarification` with
+the formats as `options`. The formats are in `backend/src/app/drafting/`; "An ordinary letter" is
+always one of the choices.
+
 The model proposes the tags, and code enforces them: every `DOC` segment must cite a source that was
 really provided, a letter needs at least one `DOC` segment, and
 any number in a `USER` or `FORMAL` segment must appear in what you typed. Spelled-out numbers are not checked.

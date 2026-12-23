@@ -19,6 +19,8 @@ function field(overrides: Partial<DraftField>): DraftField {
     status: null,
     page: null,
     quote: null,
+    only_if_field: null,
+    only_if_values: [],
     ...overrides,
   };
 }
@@ -98,5 +100,44 @@ describe("DraftEditor", () => {
     fireEvent.click(screen.getByLabelText(/I have read the whole draft/));
     expect(download).toBeEnabled();
     expect(screen.getByText("Nothing blocks the download")).toBeInTheDocument();
+  });
+
+  it("asks for a detail only when an earlier answer makes it needed", async () => {
+    const fields = [
+      field({ name: "interim_order", label: "Is there a stay?", kind: "choice",
+              options: ["yes", "no"], value: "no", status: "entered" }),
+      field({ name: "interim_order_date", label: "Date of the stay", kind: "date",
+              only_if_field: "interim_order", only_if_values: ["yes"] }),
+    ];
+    installFakeApi(() => ({ json: draft({ fields }) }));
+    renderWithClient(<DraftEditor id="draft-1" onBack={() => {}} />);
+    const stay = await screen.findByLabelText("Is there a stay?");
+    expect(screen.queryByLabelText("Date of the stay")).not.toBeInTheDocument();
+    fireEvent.change(stay, { target: { value: "yes" } });
+    expect(screen.getByLabelText("Date of the stay")).toBeInTheDocument();
+  });
+
+  it("shows which format was used and lets the officer correct it", async () => {
+    const templates = [
+      { id: "show_cause_wa_pending", title: "Affidavit", when: "The appeal is pending." },
+      { id: "speaking_order", title: "Speaking order", when: "The court asked for a decision." },
+    ];
+    const calls = installFakeApi((call) => {
+      if (call.path === "/drafts/templates") return { json: templates };
+      if (call.method === "POST") return { json: draft({ template: "speaking_order", revision: 4 }) };
+      return { json: draft() };
+    });
+    renderWithClient(<DraftEditor id="draft-1" onBack={() => {}} />);
+    const format = await screen.findByLabelText("Format");
+    expect(format).toHaveValue("show_cause_wa_pending");
+    fireEvent.change(format, { target: { value: "speaking_order" } });
+    await waitFor(() => expect(format).toHaveValue("speaking_order"));
+    const post = calls.find((c) => c.method === "POST");
+    expect(post?.path).toBe("/drafts/draft-1/format");
+    expect(post?.body).toEqual({ revision: 3, template: "speaking_order" });
+
+    // Unsaved typing would be lost by the change, so it must be saved first.
+    fireEvent.change(screen.getByLabelText("W.A. number"), { target: { value: "2001" } });
+    expect(format).toBeDisabled();
   });
 });

@@ -12,6 +12,7 @@ Kind = Literal[
     "letter_ready",
     "letter_rejected",
     "clarification",
+    "draft_ready",  # a court document was prepared; `draft` says which
     "chat",  # small talk, help with the app, or a message that is not about the PDF
 ]
 
@@ -51,6 +52,14 @@ class LetterSegmentView(BaseModel):
     citations: list[CitationView]  # DOC segments only
 
 
+class DraftLink(BaseModel):
+    """The court document a reply prepared, to open and complete."""
+
+    id: uuid.UUID
+    template: str
+    title: str
+
+
 class ChatResponse(BaseModel):
     kind: Kind
     answer: str  # the answer, the full letter text, the questions to ask, or the refusal text
@@ -62,6 +71,7 @@ class ChatResponse(BaseModel):
     options: list[str] = Field(default_factory=list)  # clarification, chat: the choices offered
     issues: list[str] = Field(default_factory=list)  # letter_ready: problems to read before sending
     interpreted_as: str | None = None  # how the question was understood, when it was rephrased
+    draft: DraftLink | None = None  # draft_ready
     conversation_id: uuid.UUID
     message_id: uuid.UUID
 

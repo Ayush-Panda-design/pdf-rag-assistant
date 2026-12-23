@@ -92,6 +92,11 @@ export interface AuthConfig {
   password_min_length: number;
 }
 
+export interface ChangeFormatRequest {
+  revision: number;
+  template: string;
+}
+
 export interface ChatHistory {
   conversation_id: string | null;
   items: ChatHistoryItem[];
@@ -111,7 +116,7 @@ export interface ChatRequest {
 }
 
 export interface ChatResponse {
-  kind: "answer" | "insufficient_context" | "letter_needs_info" | "letter_ready" | "letter_rejected" | "clarification" | "chat";
+  kind: "answer" | "insufficient_context" | "letter_needs_info" | "letter_ready" | "letter_rejected" | "clarification" | "draft_ready" | "chat";
   answer: string;
   citations: CitationView[];
   claims: ClaimView[];
@@ -121,6 +126,7 @@ export interface ChatResponse {
   options: string[];
   issues: string[];
   interpreted_as: string | null;
+  draft: DraftLink | null;
   conversation_id: string;
   message_id: string;
 }
@@ -172,6 +178,13 @@ export interface DocumentView {
   progress: DocumentProgress | null;
 }
 
+/** The court document a reply prepared, to open and complete. */
+export interface DraftLink {
+  id: string;
+  template: string;
+  title: string;
+}
+
 export interface DraftSummary {
   id: string;
   template: string;
@@ -212,6 +225,8 @@ export interface FieldView {
   status: "found" | "check" | "entered" | "profile" | "default" | null;
   page: number | null;
   quote: string | null;
+  only_if_field: string | null;
+  only_if_values: string[];
 }
 
 export interface GoogleLoginRequest {
@@ -298,6 +313,8 @@ export interface SignupRequest {
 export interface TemplateView {
   id: string;
   title: string;
+  /** When an officer should choose this format. */
+  when: string;
 }
 
 export interface TopicsView {

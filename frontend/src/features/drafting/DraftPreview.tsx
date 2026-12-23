@@ -3,7 +3,7 @@ import type { PreviewBlock } from "../../api/types";
 /** The draft as the Word file lays it out: the same blocks the server renders to .docx. */
 export function DraftPreview({ blocks }: { blocks: PreviewBlock[] }) {
   return (
-    <div className="draft-paper" aria-label="Preview of the affidavit">
+    <div className="draft-paper" aria-label="Preview of the document">
       {blocks.map((block, i) => {
         if (block.type === "page_break") return <hr key={i} className="pv-break" aria-label="New page" />;
         if (block.type === "table") {

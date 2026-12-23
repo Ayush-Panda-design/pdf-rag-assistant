@@ -31,6 +31,7 @@ from app.services.auth import AuthPolicy, AuthService, GoogleVerifier
 from app.services.chat import ChatService
 from app.services.documents import DocumentService
 from app.services.drafting import DraftingService
+from app.services.formats import FormatPicker
 from app.services.grounding import ContextProvider
 from app.services.idempotency import IdempotencyService
 from app.services.ingestion import IngestionProcessor
@@ -405,4 +406,6 @@ class Container:
             small_talk=SmallTalkResponder(
                 documents=DocumentRepository(session), usage=self.usage_service(session)
             ),
+            formats=FormatPicker(llm=self.llm),
+            drafting=self.drafting_service(session),
         )

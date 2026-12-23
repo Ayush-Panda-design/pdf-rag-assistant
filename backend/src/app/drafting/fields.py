@@ -28,6 +28,9 @@ class FieldSpec:
     options: tuple[str, ...] = ()
     help: str = ""
     profile: bool = False  # filled from, and saved to, the officer's profile
+    # Asked for only while another field has one of these values, for example the date of a stay.
+    only_if: tuple[str, tuple[str, ...]] | None = None
+    max_chars: int | None = None  # instead of the kind's usual limit
 
 
 @dataclass(frozen=True)
@@ -95,6 +98,10 @@ class Facts:
         return replace(self, fields={**self.fields, **updates})
 
 
+def applies(spec: FieldSpec, facts: Facts) -> bool:
+    return spec.only_if is None or facts.value(spec.only_if[0]) in spec.only_if[1]
+
+
 class InvalidValue(ValueError):
     def __init__(self, name: str, message: str) -> None:
         super().__init__(f"{name}: {message}")
@@ -123,6 +130,7 @@ def clean_value(spec: FieldSpec, raw: str | None) -> str | None:
         value = parsed.strftime("%d.%m.%Y")
     if spec.kind == "choice" and value not in spec.options:
         raise InvalidValue(spec.name, f"{spec.label} must be one of: {', '.join(spec.options)}.")
-    if spec.kind in _LIMITS and len(value) > _LIMITS[spec.kind]:
+    limit = spec.max_chars or _LIMITS.get(spec.kind)
+    if limit and len(value) > limit:
         raise InvalidValue(spec.name, f"{spec.label} is too long.")
     return value

@@ -11,6 +11,7 @@ interface ContentProps {
   /** Only the newest reply's options can still be picked. */
   canChoose: boolean;
   onChoose: (option: string) => void;
+  onOpenDraft?: (draftId: string) => void;
 }
 
 interface OptionsProps extends Pick<ContentProps, "canChoose" | "onChoose"> {
@@ -37,7 +38,7 @@ function Options({ label, options, canChoose, onChoose }: OptionsProps) {
   );
 }
 
-function AssistantContent({ response, canChoose, onChoose }: ContentProps) {
+function AssistantContent({ response, canChoose, onChoose, onOpenDraft }: ContentProps) {
   switch (response.kind) {
     case "answer":
       return (
@@ -101,6 +102,24 @@ function AssistantContent({ response, canChoose, onChoose }: ContentProps) {
         </>
       );
     }
+    case "draft_ready": {
+      const { draft } = response;
+      return (
+        <>
+          <p className="bubble-label">Document prepared</p>
+          <p className="prose">{response.answer}</p>
+          {draft && onOpenDraft && (
+            <button
+              type="button"
+              className="button button-primary pill"
+              onClick={() => onOpenDraft(draft.id)}
+            >
+              Open, check and download
+            </button>
+          )}
+        </>
+      );
+    }
     case "letter_ready":
       return <LetterView response={response} />;
   }
@@ -110,13 +129,14 @@ interface Props {
   item: ChatItem;
   onRetry: (text: string, itemId: string) => void;
   onChoose: (option: string) => void;
+  onOpenDraft?: (draftId: string) => void;
   canRetry: boolean;
   isLatest: boolean;
   /** Arrived while the chat was open, so it is animated in. */
   isNew: boolean;
 }
 
-export function MessageView({ item, onRetry, onChoose, canRetry, isLatest, isNew }: Props) {
+export function MessageView({ item, onRetry, onChoose, onOpenDraft, canRetry, isLatest, isNew }: Props) {
   const fresh = isNew ? " turn-new" : "";
   if (item.role === "user") {
     return (
@@ -158,6 +178,7 @@ export function MessageView({ item, onRetry, onChoose, canRetry, isLatest, isNew
           response={response}
           canChoose={isLatest && canRetry}
           onChoose={onChoose}
+          onOpenDraft={onOpenDraft}
         />
       </div>
     </div>

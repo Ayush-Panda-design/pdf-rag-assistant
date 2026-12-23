@@ -3,19 +3,41 @@
 import logging
 import uuid
 from collections.abc import Sequence
+from dataclasses import replace
 
 from sqlalchemy.orm import Session
 
 from app.core.dates import todays_date_line
 from app.drafting.letter import letter_document, letter_file_name
 from app.drafting.word import LETTER, to_docx
-from app.prompt import LETTER_NEEDS_INFO_INTRO, SUGGESTED_TOPIC_QUESTION, TranscriptTurn
+from app.prompt import (
+    FORMAT_PICK_PROMPT_VERSION,
+    LETTER_NEEDS_INFO_INTRO,
+    SUGGESTED_TOPIC_QUESTION,
+    TranscriptTurn,
+    render_draft_ready,
+)
 from app.rag.ports import Embedder
 from app.repositories.chunks import ChunkRepository
 from app.repositories.conversations import ConversationRepository
 from app.repositories.documents import DocumentRepository
 from app.repositories.generations import GenerationRepository
-from app.schemas.chat import ChatHistory, ChatHistoryItem, ChatResponse, CitationView, Kind
+from app.schemas.chat import (
+    ChatHistory,
+    ChatHistoryItem,
+    ChatResponse,
+    CitationView,
+    DraftLink,
+    Kind,
+)
+from app.services.drafting import DraftingService
+from app.services.formats import (
+    FormatChoice,
+    FormatPicker,
+    chosen_option,
+    looks_like_court_paper,
+    names_a_format,
+)
 from app.services.intent import IntentClassifier, IntentResult
 from app.services.letters import LetterResponder
 from app.services.qa import QAResponder
@@ -29,6 +51,7 @@ from app.services.transcript import (
     finished_letter,
     last_was_clarification,
     letter_transcript,
+    open_format_question,
     pending_letter,
     recent_turns,
     without_small_talk,
@@ -53,6 +76,8 @@ class ChatService:
         qa: QAResponder,
         letters: LetterResponder,
         small_talk: SmallTalkResponder,
+        formats: FormatPicker,
+        drafting: DraftingService,
     ) -> None:
         self._session = session
         self._documents = DocumentRepository(session)
@@ -64,6 +89,8 @@ class ChatService:
         self._qa = qa
         self._letters = letters
         self._small_talk = small_talk
+        self._formats = formats
+        self._drafting = drafting
 
     def history(self, *, owner_id: str, document_id: uuid.UUID) -> ChatHistory:
         """The latest saved chat about a document, so it can be shown again after a reload,
@@ -100,6 +127,7 @@ class ChatService:
                         options=saved.get("options", []),
                         issues=saved.get("issues", []),
                         interpreted_as=saved.get("interpreted_as"),
+                        draft=saved.get("draft"),
                         conversation_id=conversation.id,
                         message_id=message.id,
                     ),
@@ -147,10 +175,14 @@ class ChatService:
         recent = recent_turns(history)
         history = without_small_talk(history)
         picked_topic = message in topics and not pending_letter(history)
-        intent = self._route(message, history, recent, picked_topic=picked_topic)
+        intent, choice, asked = self._understand(
+            message, history, recent, owner_id, document_id, picked_topic=picked_topic
+        )
         interpreted_as: str | None = None
         editing = intent.intent == "letter_edit"
-        if intent.intent == "letter" or intent.intent == "letter_edit":
+        if choice is not None and choice.outcome in ("draft", "ask"):
+            turn = self._court_document(choice, asked, owner_id, document_id)
+        elif intent.intent == "letter" or intent.intent == "letter_edit":
             turn = self._letters.draft(
                 transcript=letter_transcript(history, message, editing=editing),
                 owner_id=owner_id,
@@ -190,6 +222,9 @@ class ChatService:
 
         tokens_in = add_tokens(intent.tokens_in, turn.tokens_in)
         tokens_out = add_tokens(intent.tokens_out, turn.tokens_out)
+        if choice is not None and choice.generation is not None:
+            tokens_in = add_tokens(tokens_in, choice.generation.tokens_in)
+            tokens_out = add_tokens(tokens_out, choice.generation.tokens_out)
         reply = self._save(
             owner_id,
             conversation.id,
@@ -200,7 +235,11 @@ class ChatService:
             tokens_out,
             message_kind=LETTER_EDIT if editing else None,
             interpreted_as=interpreted_as,
-            generations=[intent.generation, *turn.generations],
+            generations=[
+                intent.generation,
+                choice.generation if choice else None,
+                *turn.generations,
+            ],
         )
         self._session.commit()
 
@@ -237,8 +276,81 @@ class ChatService:
             options=turn.options,
             issues=turn.issues,
             interpreted_as=interpreted_as,
+            draft=turn.draft,
             conversation_id=conversation.id,
             message_id=reply,
+        )
+
+    def _understand(
+        self,
+        message: str,
+        history: Sequence[HistoryItem],
+        recent: Sequence[TranscriptTurn],
+        owner_id: str,
+        document_id: uuid.UUID,
+        *,
+        picked_topic: bool,
+    ) -> tuple[IntentResult, FormatChoice | None, list[str]]:
+        """What the message is and, when a document is wanted from a court paper, which of the
+        department's formats fits, with everything the officer wrote towards it."""
+        waiting = open_format_question(history)
+        if waiting is not None:
+            question, said = waiting
+            asked = [*said, message]
+            as_letter = IntentResult(intent="letter", standalone_question=message)
+            choice = chosen_option(question, message)
+            if choice is None:  # typed an answer instead of picking one
+                pages = self._drafting.source(owner_id=owner_id, document_id=document_id)
+                choice = self._formats.pick(asked, pages)
+            if choice.outcome != "other":
+                return as_letter, choice, asked
+            return (
+                self._route(message, history, recent, picked_topic=picked_topic),
+                choice,
+                [message],
+            )
+        intent = self._route(message, history, recent, picked_topic=picked_topic)
+        wanted = intent.intent == "letter" and not pending_letter(history)
+        if not (wanted or (not picked_topic and names_a_format(message))):
+            return intent, None, [message]
+        pages = self._drafting.source(owner_id=owner_id, document_id=document_id)
+        if not looks_like_court_paper(pages):
+            return intent, None, [message]
+        choice = self._formats.pick([message], pages)
+        if choice.outcome == "letter":
+            intent = replace(intent, intent="letter")
+        return intent, choice, [message]
+
+    def _court_document(
+        self, choice: FormatChoice, asked: Sequence[str], owner_id: str, document_id: uuid.UUID
+    ) -> Turn:
+        """Prepare the document, or ask the one question that settles its format."""
+        if choice.template is None:
+            return Turn(
+                kind="clarification",
+                text=choice.question or "",
+                prompt_version=FORMAT_PICK_PROMPT_VERSION,
+                reason="format_unclear",
+                options=choice.options,
+            )
+        draft = self._drafting.create(
+            owner_id=owner_id,
+            document_id=document_id,
+            template=choice.template,
+            request="\n".join(asked),
+        )
+        text = render_draft_ready(
+            draft.title,
+            because=choice.because,
+            said_by_officer=choice.said_by_officer,
+            found=sum(f.status == "found" for f in draft.fields),
+            to_do=sum(i.severity == "blocking" for i in draft.issues),
+        )
+        return Turn(
+            kind="draft_ready",
+            text=text,
+            prompt_version=FORMAT_PICK_PROMPT_VERSION,
+            draft=DraftLink(id=draft.id, template=draft.template, title=draft.title),
         )
 
     def _route(
@@ -288,6 +400,7 @@ class ChatService:
         answerable = {
             "answer": True,
             "letter_ready": True,
+            "draft_ready": True,
             "insufficient_context": False,
             "letter_needs_info": None,
             "letter_rejected": None,
@@ -308,6 +421,7 @@ class ChatService:
                 "options": turn.options,
                 "issues": turn.issues,
                 "interpreted_as": interpreted_as,
+                "draft": turn.draft.model_dump(mode="json") if turn.draft else None,
             },
             answerable=answerable,
             model=turn.model or intent_model,

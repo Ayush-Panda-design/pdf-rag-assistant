@@ -74,5 +74,6 @@ export type DraftFieldStatus = NonNullable<DraftField["status"]>;
 export type DraftIssue = Api.IssueView;
 export type DraftDirection = Api.DirectionView;
 export type DraftSummary = Api.DraftSummary;
+export type DraftTemplate = Api.TemplateView;
 export type PreviewBlock = Api.PreviewBlock;
 export type UpdateDraftRequest = Api.UpdateDraftRequest;

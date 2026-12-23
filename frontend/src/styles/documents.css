@@ -296,6 +296,15 @@
   color: var(--muted);
 }
 
+.draft-format {
+  display: grid;
+  gap: 0.35rem;
+}
+
+.draft-format select {
+  max-width: 40rem;
+}
+
 .draft-list {
   list-style: none;
   padding: 0;

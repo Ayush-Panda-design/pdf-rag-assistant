@@ -198,7 +198,7 @@ class Generation(Base):
     draft_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("drafts.id", ondelete="CASCADE"), index=True
     )
-    kind: Mapped[str] = mapped_column(Text)  # intent | qa | letter | draft_extract
+    kind: Mapped[str] = mapped_column(Text)  # intent | qa | letter | format_pick | draft_extract
     model: Mapped[str] = mapped_column(Text)
     prompt_version: Mapped[str] = mapped_column(Text)
     prompt_hash: Mapped[str] = mapped_column(Text)

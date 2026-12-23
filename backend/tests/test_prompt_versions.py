@@ -11,6 +11,8 @@ import json
 from pydantic import BaseModel
 
 from app.prompt import (
+    FORMAT_PICK_PROMPT_VERSION,
+    FORMAT_PICK_SYSTEM_PROMPT,
     INTENT_PROMPT_VERSION,
     INTENT_SYSTEM_PROMPT,
     LETTER_PROMPT_VERSION,
@@ -19,12 +21,14 @@ from app.prompt import (
     QA_CLARIFY_RULE,
     QA_NO_CLARIFY_RULE,
     QA_SYSTEM_PROMPT,
+    FormatPick,
     IntentOutput,
     LetterModelOutput,
     QAModelOutput,
 )
 
 PINNED = {
+    "format-pick-v1": "145b8c926e700cbd59ddfa6290a9bb3dfe32f4e560613efb9711d38bf58a3556",
     "qa-v9": "a14ac9a45ea2a24ca8a52ca9eb854ce28c64cbc46159c72d7ca1d242c8f63267",
     "letter-v7": "58808a6228dd6f25c7d78d0329d23ecb071b8f84d4ed11f85c45483ebc79c601",
     "intent-v5": "17c1c2d3540d942b32f7bc161f653537f0dd075de7eb5134798931ef9cc9eff6",
@@ -44,6 +48,7 @@ def test_each_prompt_version_names_exactly_one_prompt_and_schema() -> None:
             QA_SYSTEM_PROMPT + QA_CLARIFY_RULE + QA_NO_CLARIFY_RULE, QAModelOutput
         ),
         LETTER_PROMPT_VERSION: _fingerprint(LETTER_SYSTEM_PROMPT, LetterModelOutput),
+        FORMAT_PICK_PROMPT_VERSION: _fingerprint(FORMAT_PICK_SYSTEM_PROMPT, FormatPick),
         INTENT_PROMPT_VERSION: _fingerprint(INTENT_SYSTEM_PROMPT, IntentOutput),
     }
     for version, digest in current.items():

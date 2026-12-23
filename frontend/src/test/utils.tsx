@@ -101,6 +101,7 @@ export function chatResponse(overrides: Partial<ChatResponse> = {}): ChatRespons
     options: [],
     issues: [],
     interpreted_as: null,
+    draft: null,
     conversation_id: "conv-1",
     message_id: "msg-1",
     ...overrides,

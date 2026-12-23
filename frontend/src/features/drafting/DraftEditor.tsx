@@ -1,6 +1,13 @@
 import { useEffect, useMemo, useState } from "react";
 
-import { downloadDraft, useDraft, useRereadDraft, useUpdateDraft } from "../../api/drafts";
+import {
+  downloadDraft,
+  useChangeFormat,
+  useDraft,
+  useDraftTemplates,
+  useRereadDraft,
+  useUpdateDraft,
+} from "../../api/drafts";
 import type { DraftField, DraftIssue, DraftView } from "../../api/types";
 import { LoadingLines } from "../../components/Loading";
 import { describeError } from "../../lib/errors";
@@ -13,8 +20,6 @@ const STATUS_TEXT: Record<string, string> = {
   profile: "Your saved details",
   default: "Usual wording",
 };
-
-const INTERIM = new Set(["interim_order_date", "interim_order_text"]);
 
 function statusLine(field: DraftField): string {
   if (field.status === "found") return `From page ${field.page ?? "?"} of the order`;
@@ -47,7 +52,7 @@ function FieldRow({ field, value, confirmed, problem, onChange, onConfirm }: Fie
         ))}
       </select>
     ) : field.kind === "longtext" ? (
-      <textarea id={id} rows={3} value={value} onChange={(e) => onChange(e.target.value)} />
+      <textarea id={id} rows={value.length > 400 ? 12 : 3} value={value} onChange={(e) => onChange(e.target.value)} />
     ) : (
       <input
         id={id}
@@ -76,7 +81,7 @@ function FieldRow({ field, value, confirmed, problem, onChange, onConfirm }: Fie
         {field.status === "check" && (
           <label className="draft-confirm">
             <input type="checkbox" checked={confirmed} onChange={(e) => onConfirm(e.target.checked)} />
-            I have checked it against the order
+            {field.page ? "I have checked it against the order" : "I have checked it for this case"}
           </label>
         )}
       </div>
@@ -200,6 +205,8 @@ export function DraftEditor({ id, onBack }: { id: string; onBack: () => void }) 
   const query = useDraft(id);
   const update = useUpdateDraft(id);
   const reread = useRereadDraft(id);
+  const templates = useDraftTemplates().data ?? [];
+  const changeFormat = useChangeFormat(id);
   const [edits, setEdits] = useState<Record<string, string>>({});
   const [confirm, setConfirm] = useState<Set<string>>(new Set());
   const [directions, setDirections] = useState<string[] | null>(null);
@@ -226,11 +233,16 @@ export function DraftEditor({ id, onBack }: { id: string; onBack: () => void }) 
   if (!draft) return <LoadingLines label="Opening the draft…" lines={6} />;
 
   const valueOf = (field: DraftField) => edits[field.name] ?? field.value ?? "";
-  const interim = edits.interim_order ?? draft.fields.find((f) => f.name === "interim_order")?.value;
+  /** Some fields are asked for only after a certain answer, such as the date of a stay. */
+  const applies = (field: DraftField) => {
+    if (!field.only_if_field) return true;
+    const other = draft.fields.find((f) => f.name === field.only_if_field);
+    return other !== undefined && field.only_if_values.includes(valueOf(other));
+  };
   const dirty = Object.keys(edits).length > 0 || confirm.size > 0 || directions !== null;
   const problems = new Map<string, DraftIssue>();
   for (const issue of draft.issues) for (const name of issue.fields) if (!problems.has(name)) problems.set(name, issue);
-  const saveError = update.error ?? reread.error;
+  const saveError = update.error ?? reread.error ?? changeFormat.error;
 
   function save() {
     if (!draft) return;
@@ -270,8 +282,30 @@ export function DraftEditor({ id, onBack }: { id: string; onBack: () => void }) 
       </header>
       <p className="banner banner-info">
         The AI only copies facts from the order; the wording is the department's format. Every
-        value shows where it came from. Read the whole draft before it is sworn.
+        value shows where it came from. Read the whole draft before it is sworn or signed.
       </p>
+      {templates.length > 1 && (
+        <div className="draft-format">
+          <label htmlFor="draft-format">Format</label>
+          <select
+            id="draft-format"
+            value={draft.template}
+            disabled={dirty || changeFormat.isPending}
+            onChange={(e) => changeFormat.mutate({ revision: draft.revision, template: e.target.value })}
+          >
+            {templates.map((t) => (
+              <option key={t.id} value={t.id}>
+                {t.title}
+              </option>
+            ))}
+          </select>
+          <p className="hint">
+            {dirty
+              ? "Save your changes before changing the format."
+              : `${templates.find((t) => t.id === draft.template)?.when ?? ""} If this does not fit the case, pick another: what you entered is kept.`}
+          </p>
+        </div>
+      )}
       <Issues issues={draft.issues} />
 
       <div className="draft-columns">
@@ -286,7 +320,7 @@ export function DraftEditor({ id, onBack }: { id: string; onBack: () => void }) 
             <fieldset key={group} className="draft-group">
               <legend>{group}</legend>
               {fields
-                .filter((f) => !INTERIM.has(f.name) || interim === "yes")
+                .filter(applies)
                 .map((field) => (
                   <FieldRow
                     key={field.name}

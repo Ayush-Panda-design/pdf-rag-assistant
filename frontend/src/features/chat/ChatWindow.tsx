@@ -27,8 +27,8 @@ interface Props {
   draft: string;
   setDraft: (text: string) => void;
   inputRef: RefObject<HTMLTextAreaElement | null>;
-  /** Opens the court-document drafts for this PDF. */
-  onDraft?: () => void;
+  /** Opens the court-document drafts for this PDF, or one of them. */
+  onDraft?: (draftId?: string) => void;
 }
 
 export function ChatWindow({ document, session, update, draft, setDraft, inputRef, onDraft }: Props) {
@@ -109,9 +109,9 @@ export function ChatWindow({ document, session, update, draft, setDraft, inputRe
         <h1>{document.filename}</h1>
         {document.page_count !== null && <span className="hint">{document.page_count} pages</span>}
         {onDraft && ready && (
-          <button type="button" className="button pill chat-draft" onClick={onDraft}>
+          <button type="button" className="button pill chat-draft" onClick={() => onDraft()}>
             <Icon name="file" />
-            Draft affidavit
+            Court documents
           </button>
         )}
         {session.items.length > 0 && (
@@ -170,6 +170,7 @@ export function ChatWindow({ document, session, update, draft, setDraft, inputRe
             item={item}
             onRetry={onRetry}
             onChoose={onChoose}
+            onOpenDraft={onDraft}
             canRetry={!send.isPending}
             isNew={!earlier.has(item.id)}
             isLatest={index === session.items.length - 1}

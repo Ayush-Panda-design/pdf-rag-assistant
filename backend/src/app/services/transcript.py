@@ -3,7 +3,7 @@
 from collections.abc import Sequence
 from dataclasses import dataclass
 
-from app.prompt import TranscriptTurn
+from app.prompt import APPEAL_QUESTION, FORMAT_QUESTION, TranscriptTurn
 
 
 @dataclass(frozen=True)
@@ -44,6 +44,27 @@ def finished_letter(history: Sequence[HistoryItem]) -> bool:
     return any(i.role == "assistant" and i.kind == "letter_ready" for i in history)
 
 
+def open_format_question(history: Sequence[HistoryItem]) -> tuple[str, list[str]] | None:
+    """The question about a court document's format that is waiting for an answer, and what the
+    officer has written towards it so far; None if the last reply was something else."""
+    said: list[str] = []
+    question: str | None = None
+    for item in reversed(history):
+        if item.role == "user":
+            said.append(item.content)
+            continue
+        if not _asks_format(item):
+            break
+        question = question or item.content
+    if question is None or history[-1].role != "assistant":
+        return None
+    return question, said[::-1]
+
+
+def _asks_format(item: HistoryItem) -> bool:
+    return item.kind == "clarification" and item.content in (FORMAT_QUESTION, APPEAL_QUESTION)
+
+
 def letter_transcript(
     history: Sequence[HistoryItem], message: str, *, editing: bool = False
 ) -> list[TranscriptTurn]:
@@ -63,7 +84,7 @@ def letter_transcript(
             if item.role != "assistant" or item.kind != "letter_ready":
                 continue
             seeking = False
-        elif item.role == "assistant" and item.kind not in _OPEN_LETTER:
+        elif item.role == "assistant" and item.kind not in _OPEN_LETTER and not _asks_format(item):
             break
         run.append(item)
         seeking = item.role == "user" and item.kind == LETTER_EDIT

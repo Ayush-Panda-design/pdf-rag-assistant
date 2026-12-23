@@ -12,6 +12,7 @@ FieldStatus = Literal["found", "check", "entered", "profile", "default"]
 class TemplateView(BaseModel):
     id: str
     title: str
+    when: str = Field(description="When an officer should choose this format.")
 
 
 class FieldView(BaseModel):
@@ -27,6 +28,9 @@ class FieldView(BaseModel):
     status: FieldStatus | None
     page: int | None
     quote: str | None
+    # Asked for only while another field has one of these values.
+    only_if_field: str | None
+    only_if_values: list[str]
 
 
 class DirectionView(BaseModel):
@@ -104,6 +108,11 @@ class UpdateDraftRequest(BaseModel):
     directions: list[str] | None = Field(default=None, max_length=12)
     # Also save the deponent's details for the next draft.
     save_profile: bool = False
+
+
+class ChangeFormatRequest(BaseModel):
+    revision: int = Field(ge=1)
+    template: str
 
 
 class RereadRequest(BaseModel):

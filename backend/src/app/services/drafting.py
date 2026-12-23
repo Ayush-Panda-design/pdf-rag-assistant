@@ -2,8 +2,8 @@
 render the department's format and export it to Word.
 
 The model is used for one thing only, proposing facts from the order with page and quote
-(prompt `draft-extract-v2`); app.drafting checks each against the PDF text. The affidavit's
-wording comes from the template. Nothing is exported while a check blocks it.
+(prompt `draft-extract-v2`); app.drafting checks each against the PDF text. The document's
+wording comes from the template the officer chose. Nothing is exported while a check blocks it.
 """
 
 import logging
@@ -22,7 +22,7 @@ from app.core.errors import (
     DraftHasIssues,
     ValidationFailed,
 )
-from app.drafting import show_cause
+from app.drafting.checks import Issue, blocking
 from app.drafting.evidence import PageText, find_quote, tidy
 from app.drafting.fields import (
     Direction,
@@ -31,7 +31,8 @@ from app.drafting.fields import (
     InvalidValue,
     clean_value,
 )
-from app.drafting.intake import Proposal, accept_directions, accept_facts
+from app.drafting.intake import Proposal, accept_directions, accept_facts, facts_in_request
+from app.drafting.templates import EXTRACT_SPECS, PROFILE_SPECS, TEMPLATES
 from app.drafting.word import to_docx
 from app.llm.base import LLMClient, LLMMessage
 from app.prompt import (
@@ -63,7 +64,6 @@ from app.services.turn import generation_record
 logger = logging.getLogger("app.drafting")
 
 IST = timezone(timedelta(hours=5, minutes=30))
-TEMPLATES = {show_cause.TEMPLATE_ID: show_cause}
 # How much of the PDF the model reads. A court order is a few pages; a longer upload is read
 # from the start, and the draft says how much was read.
 MAX_SOURCE_CHARS = 80_000
@@ -96,7 +96,9 @@ class DraftingService:
 
     @staticmethod
     def templates() -> list[TemplateView]:
-        return [TemplateView(id=t.TEMPLATE_ID, title=t.TITLE) for t in TEMPLATES.values()]
+        return [
+            TemplateView(id=t.TEMPLATE_ID, title=t.TITLE, when=t.WHEN) for t in TEMPLATES.values()
+        ]
 
     def profile(self, owner_id: str) -> ProfileView:
         row = self._profiles.get(owner_id=owner_id)
@@ -106,7 +108,7 @@ class DraftingService:
         )
 
     def save_profile(self, owner_id: str, values: Mapping[str, str | None]) -> ProfileView:
-        cleaned = {name: _clean(name, raw) for name, raw in values.items() if _spec(name).profile}
+        cleaned = {name: _clean(name, raw, PROFILE_SPECS) for name, raw in values.items()}
         self._store_profile(owner_id, cleaned)
         self._session.commit()
         return self.profile(owner_id)
@@ -123,24 +125,20 @@ class DraftingService:
 
     # --- drafts -----------------------------------------------------------------------------
 
-    def create(self, *, owner_id: str, document_id: uuid.UUID, template: str) -> DraftView:
+    def create(
+        self, *, owner_id: str, document_id: uuid.UUID, template: str, request: str = ""
+    ) -> DraftView:
+        """`request` is what the officer asked for in the chat, which may name the appeal."""
         module = _template(template)
         document = DocumentRepository(self._session).get(owner_id=owner_id, document_id=document_id)
         if document.status != "ready":
             raise DocumentNotReady()
         pages = self._source(owner_id, document_id)
 
-        start = {name: FieldState(value, "default") for name, value in module.DEFAULTS.items()}
-        start.update(
-            {
-                name: FieldState(value, "profile")
-                for name, value in self.profile(owner_id).fields.items()
-                if value and name in module.SPECS
-            }
-        )
+        start = self._start(owner_id, module)
         extracted, directions, read, record = self._extract(pages)
         facts = Facts(
-            fields={**start, **extracted},
+            fields={**start, **extracted, **facts_in_request(request)},
             directions=directions,
             pages_read=read,
             pages_total=len(pages),
@@ -168,6 +166,45 @@ class DraftingService:
         )
         return self._view(row, facts)
 
+    def _start(self, owner_id: str, module: Any) -> dict[str, FieldState]:
+        """What a draft knows before the order is read: the usual wording and the officer."""
+        return {
+            **{name: FieldState(value, "default") for name, value in module.DEFAULTS.items()},
+            # Usual wording the officer must confirm for this case; it blocks the download.
+            **{name: FieldState(value, "check") for name, value in module.PROPOSED.items()},
+            **{
+                name: FieldState(value, "profile")
+                for name, value in self.profile(owner_id).fields.items()
+                if value and name in module.SPECS
+            },
+        }
+
+    def change_format(
+        self, *, owner_id: str, draft_id: uuid.UUID, revision: int, template: str
+    ) -> DraftView:
+        """Put the same facts into another of the department's formats. The order is not read
+        again, and what the officer entered is kept."""
+        row = self._drafts.get(owner_id=owner_id, draft_id=draft_id)
+        module = _template(template)
+        facts = Facts.from_json(row.facts)
+        # Only the old format's usual wording is left behind.
+        old = _template(row.template).PROPOSED
+        kept = {
+            n: s
+            for n, s in facts.fields.items()
+            if s.status != "default" and not (s.status == "check" and n in old)
+        }
+        facts = Facts(
+            fields={**self._start(owner_id, module), **kept},
+            directions=facts.directions,
+            pages_read=facts.pages_read,
+            pages_total=facts.pages_total,
+        )
+        facts = facts.with_fields(module.derived_defaults(facts))
+        self._save(row, revision, facts, template=(module.TEMPLATE_ID, module.TEMPLATE_VERSION))
+        self._session.commit()
+        return self.get(owner_id=owner_id, draft_id=draft_id)
+
     def reread(self, *, owner_id: str, draft_id: uuid.UUID, revision: int) -> DraftView:
         """Ask the model again; what the officer entered or confirmed is kept."""
         row = self._drafts.get(owner_id=owner_id, draft_id=draft_id)
@@ -179,7 +216,7 @@ class DraftingService:
         dropped = {
             n: FieldState(None, "check")
             for n, s in facts.fields.items()
-            if s.status in ("found", "check") and n not in extracted
+            if s.status in ("found", "check") and n not in extracted and n not in module.PROPOSED
         }
         officer_directions = any(d.status == "entered" for d in facts.directions)
         facts = Facts(
@@ -301,10 +338,10 @@ class DraftingService:
         row = self._drafts.get(owner_id=owner_id, draft_id=draft_id)
         module = _template(row.template)
         facts = Facts.from_json(row.facts)
-        if module.blocking(self._issues(owner_id, facts, module)):
+        if blocking(self._issues(owner_id, facts, module)):
             raise DraftHasIssues()
         today = self._today()
-        content = to_docx(module.render(facts, today=today))
+        content = to_docx(module.render(facts, today=today), module.PAGE_STYLE)
         self._drafts.mark_exported(owner_id=owner_id, draft_id=draft_id)
         self._session.commit()
         logger.info("draft_exported", extra={"ctx": {"draft_id": str(draft_id)}})
@@ -316,11 +353,18 @@ class DraftingService:
 
     # --- internals ----------------------------------------------------------------------------
 
+    def source(self, *, owner_id: str, document_id: uuid.UUID) -> list[PageText]:
+        """The PDF's pages; empty for a built-in book or a PDF read before pages were kept."""
+        return [
+            PageText(number, text)
+            for number, text in self._pages.pages(owner_id=owner_id, document_id=document_id)
+        ]
+
     def _source(self, owner_id: str, document_id: uuid.UUID) -> list[PageText]:
-        pages = self._pages.pages(owner_id=owner_id, document_id=document_id)
+        pages = self.source(owner_id=owner_id, document_id=document_id)
         if not pages:
             raise DocumentNeedsReprocessing()
-        return [PageText(number, text) for number, text in pages]
+        return pages
 
     def _extract(
         self, pages: list[PageText]
@@ -341,7 +385,7 @@ class DraftingService:
         latency = (time.perf_counter() - started) * 1000
         output = response.parsed
         fields = accept_facts(
-            show_cause.SPECS,
+            EXTRACT_SPECS,
             [Proposal(f.field, f.value, f.page, f.quote) for f in output.facts],
             read,
         )
@@ -366,18 +410,28 @@ class DraftingService:
             draft_id=draft_id,
         )
 
-    def _save(self, row: DraftRow, revision: int, facts: Facts) -> None:
+    def _save(
+        self,
+        row: DraftRow,
+        revision: int,
+        facts: Facts,
+        template: tuple[str, int] | None = None,
+    ) -> None:
         try:
             self._drafts.save(
-                owner_id=row.owner_id, draft_id=row.id, revision=revision, facts=facts.to_json()
+                owner_id=row.owner_id,
+                draft_id=row.id,
+                revision=revision,
+                facts=facts.to_json(),
+                template=template,
             )
         except DraftConflict:
             self._session.rollback()
             raise DraftChanged() from None
 
-    def _issues(self, owner_id: str, facts: Facts, module: Any) -> list[show_cause.Issue]:
+    def _issues(self, owner_id: str, facts: Facts, module: Any) -> list[Issue]:
         recorded = self.profile(owner_id).age_recorded_on
-        result: list[show_cause.Issue] = module.check(
+        result: list[Issue] = module.check(
             facts,
             today=self._today(),
             profile_age_recorded=date.fromisoformat(recorded) if recorded else None,
@@ -407,6 +461,8 @@ class DraftingService:
                     status=state.status if state else None,
                     page=state.page if state else None,
                     quote=state.quote if state else None,
+                    only_if_field=spec.only_if[0] if spec.only_if else None,
+                    only_if_values=list(spec.only_if[1]) if spec.only_if else [],
                 )
                 for spec in module.FIELDS
                 for state in [facts.fields.get(spec.name)]
@@ -420,7 +476,7 @@ class DraftingService:
                 )
                 for i in issues
             ],
-            can_export=not module.blocking(issues),
+            can_export=not blocking(issues),
             preview=[
                 PreviewBlock.model_validate(b)
                 for b in module.render(facts, today=self._today()).to_json()
@@ -440,15 +496,8 @@ def _template(template: str) -> Any:
     return module
 
 
-def _spec(name: str) -> Any:
-    spec = show_cause.SPECS.get(name)
-    if spec is None:
-        raise ValidationFailed(f"Unknown field: {name}.")
-    return spec
-
-
-def _clean(name: str, raw: str | None, specs: Mapping[str, Any] | None = None) -> str | None:
-    spec = (specs or show_cause.SPECS).get(name)
+def _clean(name: str, raw: str | None, specs: Mapping[str, Any]) -> str | None:
+    spec = specs.get(name)
     if spec is None:
         raise ValidationFailed(f"Unknown field: {name}.")
     try:

@@ -2,11 +2,12 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { authKeys } from "./auth";
 import { download, postJson, request } from "./client";
-import type { DraftSummary, DraftView, UpdateDraftRequest } from "./types";
+import type { DraftSummary, DraftTemplate, DraftView, UpdateDraftRequest } from "./types";
 
 export const draftKeys = {
   forDocument: (documentId: string) => ["documents", documentId, "drafts"] as const,
   one: (id: string) => ["drafts", id] as const,
+  templates: ["draft-templates"] as const,
 };
 
 export function useDrafts(documentId: string) {
@@ -32,17 +33,22 @@ function useStore() {
   };
 }
 
-/** Reads the order with the AI (one message from the day's allowance) and starts a draft. */
-export function useCreateDraft() {
+/** The department's formats. They change only with a new release of the app. */
+export function useDraftTemplates() {
+  return useQuery({
+    queryKey: draftKeys.templates,
+    queryFn: () => request<DraftTemplate[]>("/drafts/templates"),
+    staleTime: Infinity,
+  });
+}
+
+/** Puts the same facts into another format, without reading the order again. */
+export function useChangeFormat(id: string) {
   const store = useStore();
-  const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (documentId: string) =>
-      postJson<DraftView>("/drafts", { document_id: documentId, template: "show_cause_wa_pending" }),
-    onSuccess: (draft) => {
-      store(draft);
-      void queryClient.invalidateQueries({ queryKey: authKeys.usage });
-    },
+    mutationFn: (body: { revision: number; template: string }) =>
+      postJson<DraftView>(`/drafts/${id}/format`, body),
+    onSuccess: store,
   });
 }
 
@@ -82,5 +88,5 @@ export function useDeleteDraft(documentId: string) {
 
 /** Downloads the Word file. The server refuses (409) while anything still blocks it. */
 export function downloadDraft(id: string): Promise<void> {
-  return download(`/drafts/${id}/document.docx`, "Show cause affidavit.docx");
+  return download(`/drafts/${id}/document.docx`, "Draft.docx");
 }

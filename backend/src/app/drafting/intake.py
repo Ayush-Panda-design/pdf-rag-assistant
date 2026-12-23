@@ -5,6 +5,7 @@ in the quote. Anything else is CHECK: shown with the page and quote, and blockin
 the officer confirms or corrects it. A paraphrase (what the petition asked for) is always CHECK.
 """
 
+import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
@@ -21,6 +22,18 @@ from app.drafting.evidence import (
 from app.drafting.fields import Direction, FieldSpec, FieldState, InvalidValue, clean_value
 
 MAX_DIRECTIONS = 12
+
+# Case numbers an officer writes in the request itself: "the State filed W.A. No. 2001/2024".
+_IN_REQUEST = {
+    "wa": re.compile(
+        r"\b(?:W\.?\s*A\.?|writ\s+appeal)\s*(?:No\.?)?\s*(\d{1,7})\s*(?:/|\bof\b)\s*(\d{4})\b",
+        re.IGNORECASE,
+    ),
+    "contc": re.compile(
+        r"\b(?:CONTC|contempt\s+(?:case|petition))\s*(?:No\.?)?\s*(\d{1,7})\s*(?:/|\bof\b)\s*(\d{4})\b",
+        re.IGNORECASE,
+    ),
+}
 _MAX_DIRECTION_CHARS = 3000
 
 
@@ -74,6 +87,20 @@ def accept_facts(
         if previous is None or (previous.status == "check" and state.status == "found"):
             accepted[spec.name] = state
     return accepted
+
+
+def facts_in_request(request: str) -> dict[str, FieldState]:
+    """The writ appeal's and the contempt case's numbers, when the officer gave exactly one."""
+    out: dict[str, FieldState] = {}
+    for prefix, pattern in _IN_REQUEST.items():
+        found = set(pattern.findall(request))
+        if len(found) == 1:
+            number, year = found.pop()
+            out[f"{prefix}_number"] = FieldState(number, "entered")
+            out[f"{prefix}_year"] = FieldState(year, "entered")
+    if "wa_number" in out:  # the speaking order asks for the same appeal under its own names
+        out["related_wa_number"], out["related_wa_year"] = out["wa_number"], out["wa_year"]
+    return out
 
 
 def accept_directions(

@@ -10,14 +10,14 @@ from typing import Any
 from pydantic import BaseModel
 
 from app.llm.base import LLMMessage, LLMResponse
-from app.schemas.chat import CitationView, ClaimView, Kind, LetterSegmentView
+from app.schemas.chat import CitationView, ClaimView, DraftLink, Kind, LetterSegmentView
 
 
 @dataclass(frozen=True)
 class GenerationRecord:
     """One model call, as stored in the generations table."""
 
-    kind: str  # intent | qa | letter
+    kind: str  # intent | qa | letter | format_pick | draft_extract
     model: str
     prompt_version: str
     prompt_hash: str
@@ -88,6 +88,7 @@ class Turn:
     questions: list[str] = field(default_factory=list)
     options: list[str] = field(default_factory=list)
     issues: list[str] = field(default_factory=list)
+    draft: DraftLink | None = None
     letter: list[LetterSegmentView] | None = None
     model: str | None = None
     tokens_in: int | None = None
