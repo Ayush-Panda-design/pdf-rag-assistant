@@ -121,6 +121,14 @@ def test_constrained_schema_rejects_ids_that_were_not_supplied() -> None:
     assert list(schema.model_fields) == list(QAModelOutput.model_fields)
 
 
+def test_every_law_has_to_be_judged_before_the_answer() -> None:
+    schema = qa_output_schema(["S1", "S2", "S3"], {"L1": ["S1", "S3"], "L2": ["S2"]})
+    assert list(schema.model_fields) == ["laws", *QAModelOutput.model_fields]
+    laws = schema.model_json_schema()["$defs"]["Laws"]
+    assert laws["required"] == ["L1", "L2"]
+    assert laws["properties"]["L1"]["enum"] == ["S1", "S3", "none"]
+
+
 # --- Gemini adapter (SDK stubbed) -------------------------------------------------------------
 
 

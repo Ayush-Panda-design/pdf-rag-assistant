@@ -51,6 +51,14 @@ class GroundingContext:
             for i in self.items
         ]
 
+    def laws(self) -> dict[str, list[str]]:
+        """The source ids of every law of an open rule book, by the law's title."""
+        by_law: dict[str, list[str]] = {}
+        for item in self.items if self.from_book else []:
+            if item.chunk.section:
+                by_law.setdefault(item.chunk.section, []).append(item.source_id)
+        return by_law
+
     def add_rules(self, found: Sequence[tuple[str, RetrievedChunk]]) -> None:
         """Passages of a rule book, after the document's own and numbered on from them."""
         first = len(self.items) + 1

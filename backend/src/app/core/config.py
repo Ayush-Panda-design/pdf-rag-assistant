@@ -110,7 +110,8 @@ class Settings(BaseSettings):
     anthropic_api_key: SecretStr | None = None
     anthropic_api_base_url: str | None = None
     claude_model: str | None = None
-    # Sarvam: one key serves both chat and embeddings.
+    # Sarvam: a key serves both chat and embeddings. Several can be given, separated by commas:
+    # when one is out of credits or refused, the next is used.
     sarvam_api_key: SecretStr | None = None
     sarvam_api_base_url: str | None = None
     sarvam_model: str | None = None
@@ -244,6 +245,12 @@ class Settings(BaseSettings):
     def admin_email_list(self) -> list[str]:
         return [e.strip().lower() for e in self.admin_emails.split(",") if e.strip()]
 
+    @property
+    def sarvam_api_keys(self) -> list[str]:
+        """The Sarvam keys in the order they are used, each once."""
+        given = self.sarvam_api_key.get_secret_value() if self.sarvam_api_key else ""
+        return list(dict.fromkeys(k.strip() for k in given.split(",") if k.strip()))
+
     @model_validator(mode="after")
     def _require_selected_providers(self) -> "Settings":
         missing: list[str] = []
@@ -270,7 +277,7 @@ class Settings(BaseSettings):
         elif self.embedding_provider == "sarvam" and not self.sarvam_embedding_model:
             missing.append("SARVAM_EMBEDDING_MODEL")
         if "sarvam" in (self.llm_provider, self.embedding_provider):
-            if self.sarvam_api_key is None:
+            if not self.sarvam_api_keys:
                 missing.append("SARVAM_API_KEY")
             if not self.sarvam_api_base_url:
                 missing.append("SARVAM_API_BASE_URL")

@@ -301,8 +301,10 @@ AI key, not the free tier, which may use what it is sent.
    do, it keeps what it is sent indefinitely. Do this before sending court papers.
 
 Sarvam counts requests, not chunks: one request carries `EMBEDDING_BATCH_SIZE` chunks, paced at
-`SARVAM_EMBEDDING_REQUESTS_PER_MINUTE`. When the credits run out, documents pause and carry on after
-a top-up. The rest of this file's advice on limits is about Gemini.
+`SARVAM_EMBEDDING_REQUESTS_PER_MINUTE`. `SARVAM_API_KEY` can hold several keys
+separated by commas; when one is out of credits or refused, the next is used, and the log says
+`sarvam_key_set_aside` with the key's place in the list. When every key is out of credits, documents
+pause and carry on after a top-up. The rest of this file's advice on limits is about Gemini.
 
 The built-in Education Manual appears only with Sarvam embeddings. On the first start after the
 switch it shows as being set up for a minute or so; the log says `library_book_loaded` when it is

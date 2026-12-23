@@ -88,6 +88,10 @@ SARVAM_EMBEDDING_MODEL=embeddinggemma-2
 EMBEDDING_DIM=768
 ```
 
+`SARVAM_API_KEY` can hold several keys separated by commas (`first,second,third`). When a key is out of
+credits or refused, the same request is made with the next one, and the key is tried again after 10
+minutes. Credits belong to the Sarvam account, so keys of the same account run out together.
+
 `SARVAM_MODEL` is any chat model Sarvam hosts. We compared them on 23 December 2026 (78 questions with
 `eval.hallucination`, 14 on the Education Manual, two invented court orders read twice): `gemma4` had no
 failed replies and read every fact and direction correctly. `sarvam-105b` scored lowest, changed words

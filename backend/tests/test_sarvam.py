@@ -32,6 +32,7 @@ from tests.conftest import make_settings
 from tests.test_provider_schemas import SENT_TO_PROVIDER
 
 KEY = "test-sarvam-key-123456"
+SPARE = "test-sarvam-key-spare-789"
 BASE_URL = "https://sarvam.test"
 Reply = httpx.Response | Exception
 
@@ -59,12 +60,17 @@ class Sarvam:
         body: dict[str, Any] = json.loads(self.requests[n].content)
         return body
 
-    def api(self) -> SarvamApi:
+    def keys(self) -> list[str]:
+        """The key each request was made with."""
+        return [r.headers["api-subscription-key"] for r in self.requests]
+
+    def api(self, *keys: str, **kwargs: Any) -> SarvamApi:
         return SarvamApi(
-            api_key=KEY,
+            api_keys=keys or (KEY,),
             base_url=BASE_URL,
             timeout_seconds=5,
             transport=httpx.MockTransport(self),
+            **kwargs,
         )
 
 
@@ -375,6 +381,105 @@ def test_document_requests_are_paced_and_questions_are_not() -> None:
     assert spent == [1, 1, 1]  # two batches, and the retry of the first
 
 
+# --- several keys ------------------------------------------------------------------------------------
+
+
+def by_key(**replies: httpx.Response) -> Callable[[httpx.Request], httpx.Response]:
+    """Answers by the key used: `main` for KEY and `spare` for SPARE."""
+    names = {KEY: "main", SPARE: "spare"}
+    return lambda request: replies[names[request.headers["api-subscription-key"]]]
+
+
+@pytest.mark.parametrize(
+    "failure", [error_reply(402, "insufficient_quota_error"), error_reply(403, "invalid_key")]
+)
+def test_the_next_key_answers_when_one_is_used_up_or_refused(
+    failure: httpx.Response, sleeps: list[float], caplog: pytest.LogCaptureFixture
+) -> None:
+    sarvam = Sarvam(by_key(main=failure, spare=chat_reply('{"text": "Hi"}')))
+    client = SarvamLLMClient(
+        api=sarvam.api(KEY, SPARE),
+        model="chat-model",
+        max_retries=2,
+        max_output_tokens=900,
+        reasoning_effort=None,
+    )
+    with caplog.at_level(logging.WARNING, logger="app.sarvam"):
+        assert ask(client).parsed.text == "Hi"  # the same question, answered by the spare key
+        assert ask(client).parsed.text == "Hi"
+    assert sarvam.keys() == [KEY, SPARE, SPARE]  # the used-up key is not asked every time
+    assert sleeps == []
+    assert [r.message for r in caplog.records] == ["sarvam_key_set_aside"]
+    logged = JsonFormatter().format(caplog.records[0])
+    assert "1 of 2" in logged and KEY not in logged
+
+
+def test_a_key_that_was_set_aside_is_tried_again_later() -> None:
+    now = [0.0]
+    replies = {"main": error_reply(402, "insufficient_quota_error"), "spare": chat_reply("{}")}
+    sarvam = Sarvam(lambda request: by_key(**replies)(request))
+    api = sarvam.api(KEY, SPARE, clock=lambda: now[0])
+    api.post("/chat", {})
+    replies["main"] = chat_reply("{}")  # topped up
+    now[0] = 599.0
+    api.post("/chat", {})
+    now[0] = 601.0
+    api.post("/chat", {})
+    api.post("/chat", {})
+    assert sarvam.keys() == [KEY, SPARE, SPARE, KEY, KEY]
+
+
+def test_when_every_key_fails_the_officer_is_told_and_a_top_up_works_at_once() -> None:
+    replies = {
+        "main": error_reply(402, "insufficient_quota_error"),
+        "spare": error_reply(403, "invalid_key"),
+    }
+    sarvam = Sarvam(lambda request: by_key(**replies)(request))
+    api = sarvam.api(KEY, SPARE)
+    with pytest.raises(ProviderQuotaExhausted):  # says more than "refused"
+        api.post("/chat", {})
+    assert sarvam.keys() == [KEY, SPARE]  # each key once, not round and round
+    replies["main"] = chat_reply("{}")
+    api.post("/chat", {})
+    assert sarvam.keys()[2:] == [KEY]
+
+
+@pytest.mark.parametrize(
+    ("reply", "error"),
+    [
+        (error_reply(429, "rate_limit_exceeded_error"), ProviderBusy),
+        (error_reply(500, "internal_server_error"), TransientProviderError),
+        (error_reply(400, "invalid_request_error"), ProviderError),
+    ],
+)
+def test_other_failures_do_not_move_to_another_key(
+    reply: httpx.Response, error: type[Exception]
+) -> None:
+    sarvam = Sarvam(reply)
+    with pytest.raises(error):
+        sarvam.api(KEY, SPARE).post("/chat", {})
+    assert sarvam.keys() == [KEY]
+
+
+def test_search_moves_to_the_next_key_too() -> None:
+    def answer(request: httpx.Request) -> httpx.Response:
+        used_up = request.headers["api-subscription-key"] == KEY
+        return error_reply(402, "insufficient_quota_error") if used_up else embed_reply(request)
+
+    sarvam = Sarvam(answer)
+    vectors = SarvamEmbedder(
+        api=sarvam.api(KEY, SPARE),
+        model="embed-model",
+        dimension=3,
+        batch_size=2,
+        requests_per_minute=0,
+        max_retries=3,
+        query_max_retries=1,
+    )
+    assert len(vectors.embed_documents(["a", "bb", "ccc"])) == 3
+    assert sarvam.keys() == [KEY, SPARE, SPARE]
+
+
 # --- settings and wiring ----------------------------------------------------------------------------
 
 SARVAM: dict[str, object] = {
@@ -420,6 +525,14 @@ def test_a_missing_sarvam_setting_is_named_at_startup(name: str) -> None:
         make_settings(**{**SARVAM, name: None})
 
 
+def test_keys_are_separated_by_commas() -> None:
+    settings = make_settings(**{**SARVAM, "sarvam_api_key": f" {KEY} , {SPARE},,{KEY}, "})
+    assert settings.sarvam_api_keys == [KEY, SPARE]  # in the order given, each once
+    assert KEY not in repr(settings) and SPARE not in repr(settings)
+    with pytest.raises(ValidationError, match="SARVAM_API_KEY"):
+        make_settings(**{**SARVAM, "sarvam_api_key": " , "})
+
+
 def test_the_key_is_never_sent_unencrypted_in_production() -> None:
     plain = {**SARVAM, "sarvam_api_base_url": "http://sarvam.test"}
     with pytest.raises(ValidationError, match="https"):
@@ -429,6 +542,7 @@ def test_the_key_is_never_sent_unencrypted_in_production() -> None:
 
 
 def test_the_key_is_removed_from_logs() -> None:
-    build_llm(make_settings(**SARVAM))
-    record = logging.LogRecord("app", logging.INFO, "", 0, f"refused {KEY}", None, None)
-    assert KEY not in JsonFormatter().format(record)
+    build_llm(make_settings(**{**SARVAM, "sarvam_api_key": f"{KEY},{SPARE}"}))
+    record = logging.LogRecord("app", logging.INFO, "", 0, f"refused {KEY} {SPARE}", None, None)
+    line = JsonFormatter().format(record)
+    assert KEY not in line and SPARE not in line
