@@ -12,6 +12,7 @@ FieldStatus = Literal["found", "check", "entered", "profile", "default"]
 class TemplateView(BaseModel):
     id: str
     title: str
+    when: str = Field(description="When an officer should choose this format.")
 
 
 class FieldView(BaseModel):
@@ -27,12 +28,41 @@ class FieldView(BaseModel):
     status: FieldStatus | None
     page: int | None
     quote: str | None
+    # Asked for only while another field has one of these values.
+    only_if_field: str | None
+    only_if_values: list[str]
 
 
 class DirectionView(BaseModel):
     text: str
     page: int | None
     status: FieldStatus
+
+
+class EditView(BaseModel):
+    """A paragraph of the format the officer removed, reworded or added."""
+
+    key: str
+    action: Literal["remove", "replace", "add"]
+    heading: str
+    text: str
+    was: str
+    confirmed: bool
+
+
+class RuleView(BaseModel):
+    """A rule of the built-in rule book on the claim. The officer decides whether it applies."""
+
+    book: str
+    law: str
+    provision: str
+    states: str
+    page: int
+    excerpt: str
+    # "doubt": it may not fit the case; it is used only once the officer has answered `question`.
+    origin: Literal["claim", "usual", "edit", "doubt"]
+    question: str = ""
+    key: str  # names it in `rule_answers`
 
 
 class IssueView(BaseModel):
@@ -69,6 +99,8 @@ class DraftView(BaseModel):
     revision: int
     fields: list[FieldView]
     directions: list[DirectionView]
+    edits: list[EditView]
+    rules: list[RuleView]
     issues: list[IssueView]
     can_export: bool
     preview: list[PreviewBlock]
@@ -98,12 +130,21 @@ class UpdateDraftRequest(BaseModel):
     # Field name -> new value (null or "" empties it). Every value given counts as the
     # officer's own, also when it equals what was extracted.
     fields: dict[str, str | None] = Field(default_factory=dict)
-    # Fields (or "directions") whose current values the officer has checked and accepts.
+    # Fields (or "directions" or "edits") whose current values the officer has checked and accepts.
     confirm: list[str] = Field(default_factory=list, max_length=100)
     # The quoted paragraphs of the order, replacing the current ones, when given.
     directions: list[str] | None = Field(default=None, max_length=12)
+    # Keys of changed paragraphs to put back as the format has them.
+    undo_edits: list[str] = Field(default_factory=list, max_length=100)
+    # For the key of a rule in doubt: whether it applies to this case and is to be used.
+    rule_answers: dict[str, bool] = Field(default_factory=dict, max_length=20)
     # Also save the deponent's details for the next draft.
     save_profile: bool = False
+
+
+class ChangeFormatRequest(BaseModel):
+    revision: int = Field(ge=1)
+    template: str
 
 
 class RereadRequest(BaseModel):

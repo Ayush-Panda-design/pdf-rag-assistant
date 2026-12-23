@@ -13,14 +13,19 @@ from app.llm.base import LLMClient, LLMMessage
 from app.llm.fake import FakeLLM
 from app.main import create_app
 from app.prompt import (
+    BOOK_SEARCH_SYSTEM_PROMPT,
+    BOOK_SKIM_SYSTEM_PROMPT,
     INTENT_SYSTEM_PROMPT,
     LETTER_SYSTEM_PROMPT,
     QA_SYSTEM_PROMPT,
     AnswerClaim,
+    BookSearch,
+    BookSkim,
     IntentOutput,
     QAModelOutput,
 )
 from app.rag.fake_embedder import FakeEmbedder
+from app.rag.library import LibraryBook
 from app.services.auth import GoogleVerifier
 from tests.conftest import DIM, TEST_DB_URL, make_settings
 from tests.pdf_fixtures import LEAVE_POLICY, make_pdf
@@ -35,6 +40,7 @@ def build_app(
     embedder: FakeEmbedder | None = None,
     llm: LLMClient | None = None,
     google: GoogleVerifier | None = None,
+    books: Sequence[LibraryBook] = (),
     **overrides: object,
 ) -> FastAPI:
     settings = make_settings(
@@ -44,7 +50,11 @@ def build_app(
         **overrides,
     )
     return create_app(
-        settings, embedder=embedder or FakeEmbedder(dimension=DIM), llm=llm, google=google
+        settings,
+        embedder=embedder or FakeEmbedder(dimension=DIM),
+        llm=llm,
+        google=google,
+        books=books,
     )
 
 
@@ -79,7 +89,11 @@ def fake_llm(
                 intent=intent(messages) if callable(intent) else intent,  # type: ignore[arg-type]
                 standalone_question=standalone(latest) if standalone else latest,
             )
-        if system == LETTER_SYSTEM_PROMPT:
+        if system == BOOK_SEARCH_SYSTEM_PROMPT:  # which laws of a rule book to search
+            return BookSearch(laws=[], searches=[])
+        if system == BOOK_SKIM_SYSTEM_PROMPT:
+            return BookSkim(passages=[])
+        if system.startswith(LETTER_SYSTEM_PROMPT):
             if letter is None:
                 raise AssertionError("unexpected letter call")
             return letter(messages)

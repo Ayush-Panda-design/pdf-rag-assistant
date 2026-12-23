@@ -20,6 +20,8 @@ class DocumentView(BaseModel):
     error: str | None
     page_count: int | None
     created_at: datetime
+    # A book that comes with the app: everyone can ask about it and nobody can delete it.
+    built_in: bool = False
     # Only while a document is processing, once there is something to report.
     progress: DocumentProgress | None = None
 
@@ -28,6 +30,14 @@ class UploadResponse(DocumentView):
     duplicate: bool = False
     # Documents queued before this one when it was accepted; 0 means it is next.
     queued_ahead: int | None = None
+
+
+class PageView(BaseModel):
+    """The text of one page, as it was read from the PDF or its scan."""
+
+    page: int
+    page_count: int | None
+    text: str
 
 
 class TopicsView(BaseModel):

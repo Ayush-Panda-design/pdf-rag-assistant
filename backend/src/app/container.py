@@ -4,6 +4,7 @@ This is the only module that knows which implementation backs each protocol.
 """
 
 import logging
+from collections.abc import Sequence
 from pathlib import Path
 
 from sqlalchemy.orm import Session, sessionmaker
@@ -12,29 +13,38 @@ from app.core.breaker import CircuitBreaker
 from app.core.config import Settings
 from app.core.errors import ProviderNotConfigured, StorageUnavailable
 from app.core.logging import register_secret
+from app.core.sarvam import SarvamApi
+from app.db.models import LIBRARY_OWNER
 from app.identity.google import GoogleIdTokenVerifier
 from app.llm.base import LLMClient
 from app.llm.gemini_client import GeminiLLMClient
+from app.llm.sarvam_client import SarvamLLMClient
 from app.rag.chunker import SectionChunker
 from app.rag.gemini_embedder import GeminiEmbedder
 from app.rag.gemini_keys import GeminiCredential, GeminiKeyManager
+from app.rag.library import BookPages, LibraryBook, read_library
 from app.rag.pdf_loader import PyMuPdfLoader
 from app.rag.ports import Embedder
+from app.rag.sarvam_embedder import SarvamEmbedder
 from app.repositories.documents import DocumentRepository
 from app.repositories.jobs import PostgresJobQueue
 from app.repositories.retrieval import PgChunkReader, PgHybridRetriever
 from app.services.admin import AdminService
 from app.services.auth import AuthPolicy, AuthService, GoogleVerifier
+from app.services.book_reader import Book, BookReader
 from app.services.chat import ChatService
 from app.services.documents import DocumentService
 from app.services.drafting import DraftingService
+from app.services.formats import FormatPicker
 from app.services.grounding import ContextProvider
 from app.services.idempotency import IdempotencyService
 from app.services.ingestion import IngestionProcessor
 from app.services.intent import IntentClassifier
 from app.services.letters import LetterResponder
+from app.services.library import LibraryLoader
 from app.services.outbox_relay import OutboxRelay
 from app.services.qa import QAResponder
+from app.services.rulebook import Rulebook, laws_in
 from app.services.search import SearchService
 from app.services.smalltalk import SmallTalkResponder
 from app.services.storage_cleanup import StorageCleanup, StorageReconciler
@@ -171,6 +181,18 @@ def gemini_credentials(settings: Settings) -> list[GeminiCredential]:
     return credentials
 
 
+def sarvam_api(settings: Settings) -> SarvamApi:
+    if settings.sarvam_api_key is None or not settings.sarvam_api_base_url:
+        raise ProviderNotConfigured("Sarvam settings are incomplete.")
+    api_key = settings.sarvam_api_key.get_secret_value().strip()
+    register_secret(api_key)
+    return SarvamApi(
+        api_key=api_key,
+        base_url=settings.sarvam_api_base_url,
+        timeout_seconds=settings.llm_timeout_seconds,
+    )
+
+
 def build_embedder(settings: Settings) -> Embedder:
     if settings.embedding_provider == "gemini":
         credentials = gemini_credentials(settings)
@@ -191,7 +213,28 @@ def build_embedder(settings: Settings) -> Embedder:
             retry_max_delay=settings.embedding_retry_max_seconds,
             base_url=settings.gemini_api_base_url,
         )
+    if settings.embedding_provider == "sarvam":
+        if not settings.sarvam_embedding_model or settings.embedding_dim is None:
+            raise ProviderNotConfigured("Sarvam embedding settings are incomplete.")
+        return SarvamEmbedder(
+            api=sarvam_api(settings),
+            model=settings.sarvam_embedding_model,
+            dimension=settings.embedding_dim,
+            batch_size=settings.embedding_batch_size,
+            requests_per_minute=settings.sarvam_embedding_requests_per_minute,
+            max_retries=settings.embedding_max_retries,
+            query_max_retries=settings.llm_max_retries,
+            retry_base_delay=settings.embedding_retry_base_seconds,
+            retry_max_delay=settings.embedding_retry_max_seconds,
+        )
     raise ProviderNotConfigured("The local embedding provider is not implemented yet.")
+
+
+def _breaker(settings: Settings) -> CircuitBreaker:
+    return CircuitBreaker(
+        failure_threshold=settings.llm_breaker_failures,
+        reset_seconds=settings.llm_breaker_reset_seconds,
+    )
 
 
 def build_llm(settings: Settings) -> LLMClient:
@@ -205,10 +248,19 @@ def build_llm(settings: Settings) -> LLMClient:
             timeout_seconds=settings.llm_timeout_seconds,
             max_retries=settings.llm_max_retries,
             base_url=settings.gemini_api_base_url,
-            breaker=CircuitBreaker(
-                failure_threshold=settings.llm_breaker_failures,
-                reset_seconds=settings.llm_breaker_reset_seconds,
-            ),
+            breaker=_breaker(settings),
+        )
+    if settings.llm_provider == "sarvam":
+        if not settings.sarvam_model:
+            raise ProviderNotConfigured("Sarvam LLM settings are incomplete.")
+        effort = settings.sarvam_reasoning_effort
+        return SarvamLLMClient(
+            api=sarvam_api(settings),
+            model=settings.sarvam_model,
+            max_output_tokens=settings.sarvam_max_output_tokens,
+            reasoning_effort=None if effort == "off" else effort,
+            max_retries=settings.llm_max_retries,
+            breaker=_breaker(settings),
         )
     raise ProviderNotConfigured("The Claude provider is not implemented yet.")
 
@@ -223,6 +275,7 @@ class Container:
         llm: LLMClient | None = None,
         google: GoogleVerifier | None = None,
         storage: FileStorage | None = None,
+        books: Sequence[LibraryBook] | None = None,
     ) -> None:
         self._settings = settings
         self._session_factory = session_factory
@@ -241,6 +294,25 @@ class Container:
             chunk_size=settings.chunk_size_chars, overlap=settings.chunk_overlap_chars
         )
         self.embedder = embedder or build_embedder(settings)
+        if books is None:
+            books = read_library() if settings.library_enabled else []
+        self.library = LibraryLoader(
+            session_factory=session_factory, embedder=self.embedder, books=books
+        )
+        sections = {book.document_id: book.sections() for book in books}
+        self._books = [
+            Book(
+                b.document_id,
+                b.filename,
+                tuple(sections[b.document_id]),
+                b.provisions(),
+                b.passages(),
+            )
+            for b in books
+        ]
+        self._laws = laws_in({book.filename: sections[book.document_id] for book in books})
+        self._book_pages = BookPages(books)
+        self._book_topics = {book.document_id: book.topics for book in books}
         self.processor = IngestionProcessor(
             session_factory=session_factory,
             storage=self.storage,
@@ -324,10 +396,27 @@ class Container:
 
     def drafting_service(self, session: Session) -> DraftingService:
         # Extraction copies facts; it must not vary between runs.
-        return DraftingService(session=session, llm=self.llm, temperature=0.0)
+        return DraftingService(
+            session=session, llm=self.llm, temperature=0.0, rulebook=self._rulebook(session)
+        )
+
+    def _book_reader(self, session: Session) -> BookReader:
+        return BookReader(
+            retriever=PgHybridRetriever(session, self.embedder),
+            neighbours=PgChunkReader(session),
+            llm=self.llm,
+            books=self._books,
+            owner_id=LIBRARY_OWNER,
+            max_tokens=self._settings.book_context_max_tokens,
+        )
+
+    def _rulebook(self, session: Session) -> Rulebook:
+        return Rulebook(reader=self._book_reader(session), laws=self._laws, llm=self.llm)
 
     def document_service(self, session: Session) -> DocumentService:
-        return DocumentService(session, self.storage)
+        return DocumentService(
+            session, self.storage, book_topics=self._book_topics, book_pages=self._book_pages
+        )
 
     def search_service(self, session: Session) -> SearchService:
         return SearchService(
@@ -346,6 +435,7 @@ class Container:
             neighbours=PgChunkReader(session),
             expand_top=self._settings.retrieval_expand_top,
             neighbour_window=self._settings.retrieval_neighbour_window,
+            books=self._book_reader(session),
         )
         return ChatService(
             session=session,
@@ -358,6 +448,12 @@ class Container:
                 provider=provider, llm=self.llm, temperature=self._settings.llm_temperature_letter
             ),
             small_talk=SmallTalkResponder(
-                documents=DocumentRepository(session), usage=self.usage_service(session)
+                documents=DocumentRepository(session),
+                usage=self.usage_service(session),
+                laws={book.id: book.laws for book in self._books},
             ),
+            formats=FormatPicker(llm=self.llm),
+            drafting=self.drafting_service(session),
+            rulebook=self._rulebook(session),
+            book_topics=self._book_topics,
         )

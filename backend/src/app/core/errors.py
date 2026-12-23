@@ -101,7 +101,7 @@ class StoredFileMissing(AppError):
 class ProviderBusy(AppError):
     status_code = 503
     code = "LLM_BUSY"
-    message = "The AI provider is busy. Please retry shortly."
+    message = "The assistant is busy right now. Please try again in a moment."
 
     def __init__(
         self,
@@ -122,7 +122,7 @@ class ProviderUnavailable(ProviderBusy):
     """The circuit breaker is open: recent calls kept failing, so new ones fail fast for a while
     instead of each waiting for its own timeout. Shown like ProviderBusy."""
 
-    message = "The AI provider is not responding. Please retry in a minute."
+    message = "The assistant is not available right now. Please try again in a minute."
 
 
 class ProviderQuotaExhausted(AppError):
@@ -130,7 +130,7 @@ class ProviderQuotaExhausted(AppError):
 
     status_code = 503
     code = "LLM_QUOTA_EXHAUSTED"
-    message = "The AI provider's usage limit has been reached. Try again later."
+    message = "The assistant is not available right now. Please try again later."
 
     def __init__(
         self,
@@ -146,19 +146,19 @@ class ProviderQuotaExhausted(AppError):
 class ProviderTimeout(AppError):
     status_code = 504
     code = "LLM_TIMEOUT"
-    message = "The AI provider timed out."
+    message = "That took too long. Please try again."
 
 
 class ProviderError(AppError):
     status_code = 502
     code = "PROVIDER_ERROR"
-    message = "The AI provider returned an error."
+    message = "The assistant could not finish this. Please try again."
 
 
 class ProviderNotConfigured(AppError):
     status_code = 503
     code = "PROVIDER_NOT_CONFIGURED"
-    message = "The selected provider is not configured."
+    message = "The assistant is not available right now. Please try again later."
 
 
 class AuthenticationRequired(AppError):

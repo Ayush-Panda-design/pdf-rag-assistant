@@ -83,8 +83,55 @@
   white-space: nowrap;
 }
 
-.chat-restart {
+.chat-actions {
+  display: flex;
+  flex: none;
+  gap: 10px;
   margin-left: auto;
+}
+
+.chat-menu {
+  position: relative;
+}
+
+.chat-popover {
+  position: absolute;
+  z-index: 5;
+  top: calc(100% + 8px);
+  right: 0;
+  display: flex;
+  flex-direction: column;
+  width: min(340px, calc(100vw - 32px));
+  max-height: min(420px, 60vh);
+  padding: 6px;
+  overflow-y: auto;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: var(--surface);
+  box-shadow: var(--shadow-soft);
+}
+
+.chat-link {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 10px 12px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  text-align: left;
+  transition: background 0.15s;
+}
+
+.chat-link:hover,
+.chat-link[aria-current] {
+  background: var(--surface-2);
+}
+
+.chat-link-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .banner {
@@ -305,6 +352,11 @@
   font-weight: 600;
 }
 
+.source-book {
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
 .source-excerpt {
   display: -webkit-box;
   overflow: hidden;
@@ -319,6 +371,113 @@
   display: block;
   color: var(--text);
   white-space: pre-wrap;
+}
+
+.source .open-page {
+  width: auto;
+  margin: 0 16px 16px;
+  padding: 6px 14px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  text-align: center;
+}
+
+.rule-question {
+  margin-top: 16px;
+  padding: 14px 16px;
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--accent);
+  border-radius: var(--radius);
+}
+
+.attached-order {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 8px;
+  font-size: 0.88rem;
+  overflow-wrap: anywhere;
+}
+
+.attached-order .icon {
+  flex: none;
+  width: 18px;
+  height: 18px;
+}
+
+.attach-problem {
+  margin: 0 0 8px;
+  color: var(--accent);
+  font-size: 0.88rem;
+}
+
+.composer .attach {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 12px;
+  font-size: 0.85rem;
+}
+
+.composer .attach .icon {
+  width: 16px;
+  height: 16px;
+}
+
+/* One whole page of a document, over the app. */
+.page-viewer {
+  width: min(760px, calc(100vw - 32px));
+  max-height: min(86vh, 900px);
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--text);
+}
+
+.page-viewer[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+.page-viewer::backdrop {
+  background: rgb(0 0 0 / 45%);
+}
+
+.page-viewer :is(header, footer) {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 18px;
+}
+
+.page-viewer header {
+  border-bottom: 1px solid var(--border);
+}
+
+.page-viewer footer {
+  flex-wrap: wrap;
+  border-top: 1px solid var(--border);
+}
+
+.page-viewer :is(h2, .hint) {
+  margin: 0;
+}
+
+.page-text {
+  padding: 18px;
+  overflow-y: auto;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.page-text mark {
+  padding: 2px 0;
+  background: #ffe58a;
+  color: #221b00;
 }
 
 .source-more {
@@ -490,4 +649,16 @@
   color: var(--accent);
   font-size: 0.8rem;
   font-weight: 600;
+}
+
+/* --- shown in place of a screen that failed ------------------------------------------------- */
+
+.screen-failed {
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 1rem;
+  min-height: 100dvh;
+  padding: 1.5rem;
+  text-align: center;
 }

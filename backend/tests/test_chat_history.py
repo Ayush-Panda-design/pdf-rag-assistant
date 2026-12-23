@@ -8,6 +8,7 @@ from fastapi.testclient import TestClient
 from pydantic import BaseModel
 from sqlalchemy import Engine, text
 
+from app.api.deps import get_current_owner
 from app.llm.base import LLMMessage
 from app.prompt import LETTER_NEEDS_INFO_INTRO, LetterModelOutput, LetterSegmentOutput
 from tests.helpers import API, build_app, chat, fake_llm, ready_document
@@ -69,7 +70,12 @@ def test_an_answer_comes_back_as_it_was_first_shown(engine: Engine, tmp_path: Pa
 
     assert saved["conversation_id"] == sent["conversation_id"]
     user, reply = saved["items"]
-    assert user == {"role": "user", "text": "How many days of annual leave?", "response": None}
+    assert user == {
+        "role": "user",
+        "text": "How many days of annual leave?",
+        "order": None,
+        "response": None,
+    }
     assert reply["role"] == "assistant"
     assert reply["response"] == sent
 
@@ -132,6 +138,40 @@ def test_starting_over_shows_the_newest_chat(engine: Engine, tmp_path: Path) -> 
 
     items = history(client, document_id).json()["items"]
     assert [i["text"] for i in items if i["role"] == "user"] == ["New question"]
+
+
+def test_every_chat_is_listed_and_can_be_opened_again(engine: Engine, tmp_path: Path) -> None:
+    app = build_app(tmp_path, llm=fake_llm(extractive))
+    client = TestClient(app)
+    document_id = ready_document(app, tmp_path)
+
+    def listed(who: TestClient) -> list[dict[str, str]]:
+        return who.get(f"{API}/chat/conversations", params={"document_id": document_id}).json()  # type: ignore[no-any-return]
+
+    assert listed(client) == []
+    first = chat(client, document_id, "How many days of annual leave?").json()
+    second = chat(client, document_id, "What about " + "sick leave " * 20).json()
+    assert [c["id"] for c in listed(client)] == [
+        second["conversation_id"],
+        first["conversation_id"],
+    ]
+    assert listed(client)[1]["title"] == "How many days of annual leave?"
+    assert len(listed(client)[0]["title"]) <= 70
+
+    # Going on with the first chat brings it to the top, under the question it began with.
+    talk = {"conversation_id": first["conversation_id"]}
+    chat(client, document_id, "And for a part-time employee?", **talk)
+    assert listed(client)[0] | {"last_message_at": ""} == {
+        "id": first["conversation_id"],
+        "title": "How many days of annual leave?",
+        "last_message_at": "",
+    }
+    opened = client.get(f"{API}/chat/history", params={"document_id": document_id, **talk}).json()
+    assert opened["items"][2]["text"] == "And for a part-time employee?"
+
+    app.dependency_overrides[get_current_owner] = lambda: "someone-else"
+    other = TestClient(app)
+    assert other.get(f"{API}/chat/conversations?document_id={document_id}").status_code == 404
 
 
 def test_replies_saved_before_payloads_existed_still_show(engine: Engine, tmp_path: Path) -> None:

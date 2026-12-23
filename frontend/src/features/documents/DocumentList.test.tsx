@@ -2,7 +2,7 @@ import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
-import { apiError, installFakeApi, READY_DOC, renderWithClient } from "../../test/utils";
+import { apiError, BOOK, installFakeApi, READY_DOC, renderWithClient } from "../../test/utils";
 import { DocumentList } from "./DocumentList";
 
 function show(overrides: { onDeleted?: (id: string) => void } = {}) {
@@ -33,6 +33,13 @@ describe("DocumentList delete", () => {
     await waitFor(() => expect(onDeleted).toHaveBeenCalledWith("doc-1"));
     expect(calls).toContainEqual(expect.objectContaining({ method: "DELETE", path: "/documents/doc-1" }));
     expect(await screen.findByText("No documents yet.")).toBeInTheDocument();
+  });
+
+  it("offers no delete for a book that comes with the app", async () => {
+    installFakeApi(() => ({ json: [BOOK, READY_DOC] }));
+    show();
+    expect(await screen.findByText("Built in, for everyone")).toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: /^Delete/ })).toHaveLength(1);
   });
 
   it("keeps the document when the user cancels", async () => {

@@ -13,7 +13,7 @@ backend/src/app/
   core/          config, errors, logging, request context   (imports nothing else)
   prompt.py      every prompt and fixed user-facing text    (imports nothing else)
   db/            engine and session factory
-  llm/           LLMClient protocol (Gemini, Claude, fakes)
+  llm/           LLMClient protocol (Gemini, Sarvam, fakes)
   rag/           loader, chunker, embedder, retriever protocols
   storage/       FileStorage protocol
   jobs/          JobQueue protocol
@@ -72,6 +72,60 @@ for the free tier; raise it on a paid key), saves each part, and when the daily 
 and carries on by itself later (`JOB_QUOTA_PAUSE_MINUTES`). A 500-page manual takes about an hour, or
 several days if the daily limit is reached. The embedding
 model must return one vector per text; `gemini-embedding-2` merges a batch into one and will not work.
+
+### Use Sarvam instead of Gemini
+
+Set these in `backend/.env` and restart. `LLM_PROVIDER` (chat and drafting) and `EMBEDDING_PROVIDER`
+(search) are separate, so either can stay on Gemini.
+
+```
+LLM_PROVIDER=sarvam
+EMBEDDING_PROVIDER=sarvam
+SARVAM_API_KEY=<your key>
+SARVAM_API_BASE_URL=https://api.sarvam.ai
+SARVAM_MODEL=gemma4
+SARVAM_EMBEDDING_MODEL=embeddinggemma-2
+EMBEDDING_DIM=768
+```
+
+`SARVAM_MODEL` is any chat model Sarvam hosts. We compared them on 23 December 2026 (78 questions with
+`eval.hallucination`, 14 on the Education Manual, two invented court orders read twice): `gemma4` had no
+failed replies and read every fact and direction correctly. `sarvam-105b` scored lowest, changed words
+in court directions and returned 10 unusable replies in 69.
+
+After changing `EMBEDDING_PROVIDER`, delete each document and upload it again (uploading alone
+returns the stored copy): search data made by another model cannot be compared, and the app answers
+`EMBEDDING_MISMATCH`. `LLM_QUOTA_EXHAUSTED` with Sarvam means
+the account is out of credits.
+
+## Books built into the app
+
+The Odisha Education Manual (555 pages) comes with the app: everyone who signs in sees it under
+**Rulebooks** and can ask about it or have letters written from it. Nobody uploads it, nobody can
+delete it, and it does not count towards anyone's limits. Each person's chats about it stay private.
+
+Its text and search data are in `backend/src/app/library/` (9 MB; the 99 MB PDF is not needed). At
+startup the app puts it in the database once, in the background, without calling an AI service.
+Later starts find it there. It takes about 55 MB of database space.
+
+- The search data was made with Sarvam's `embeddinggemma-2`. With any other `EMBEDDING_PROVIDER` or
+  model the book is hidden, and the log says `library_book_needs_other_embeddings`.
+- `LIBRARY_ENABLED=false` hides all built-in books.
+- To add or replace one, run `scripts/build_library.py` (its first lines show how) and commit the
+  folder. Keep the `--slug` when replacing, so that saved chats stay attached.
+- A book of many laws needs an outline (`--outline`): a JSON list of each law's name, page and first
+  words. Every passage then carries its law's name, which answers and citations show. The manual's is
+  `backend/scripts/odisha-education-manual.outline.json`.
+- **The book's text becomes part of the repository.** Anyone who can read the repository can read it.
+- The PDF is a scan, and its text has reading errors. Answers show the page; check it before relying
+  on an exact figure.
+
+Most pages of the PDF show two printed pages side by side, and a few are upside down. The app reads
+the left page and then the right one. It does the same for any uploaded PDF where most pages are
+like that.
+
+To check the answers, run `PYTHONPATH=src uv run python -m eval.manual` in `backend`: 25 questions
+whose answers were read off the page images, with about three short AI calls each.
 
 ## Accounts, sign-in and limits
 
@@ -237,6 +291,13 @@ continues the letter while a new question is answered as a question. The reply `
 - `letter_rejected`: the draft failed the checks below twice. The first failure is sent back to the
   model with the reason; the second is reported as such, never as "not in the document".
 - `insufficient_context`: the document doesn't support this letter.
+
+When the PDF is a High Court paper, a request such as "make the show cause affidavit, our appeal
+is pending" or "write the speaking order" prepares the document in the department's own format
+instead. The reply is `draft_ready`, and `draft` is the draft to open, check and download as a Word
+file. If the format is not clear from the request or the paper, the reply is a `clarification` with
+the formats as `options`. The formats are in `backend/src/app/drafting/`; "An ordinary letter" is
+always one of the choices.
 
 The model proposes the tags, and code enforces them: every `DOC` segment must cite a source that was
 really provided, a letter needs at least one `DOC` segment, and

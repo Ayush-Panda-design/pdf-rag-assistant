@@ -31,6 +31,7 @@ export default function App() {
   const sessions = useChatSessions();
   // The PDF whose drafts are open in place of its chat.
   const [draftingFor, setDraftingFor] = useState<string | null>(null);
+  const [draftId, setDraftId] = useState<string | null>(null);
   const opened = selectedId !== null && sessions.has(selectedId);
   const history = useChatHistory(selectedId, !isGuest && !opened);
   const { hydrate } = sessions;
@@ -148,17 +149,30 @@ export default function App() {
               setDraft={setDraft}
               onUploaded={(uploaded) => openChat(uploaded.id)}
               onOpen={openChat}
+              onStart={(id) => {
+                sessions.update(id, () => ({ conversationId: null, items: [] }));
+                openChat(id);
+              }}
               inputRef={inputRef}
             />
           ) : document.data && opened && draftingFor === document.data.id ? (
             <DraftWorkspace
               key={document.data.id}
               document={document.data}
+              initialId={draftId}
               onBack={() => setDraftingFor(null)}
+              onStart={() => {
+                setDraftingFor(null);
+                setDraft("Prepare the document this order needs");
+                window.setTimeout(() => inputRef.current?.focus());
+              }}
             />
           ) : document.data && opened ? (
             <ChatWindow
-              onDraft={() => setDraftingFor(document.data?.id ?? null)}
+              onDraft={(id) => {
+                setDraftId(id ?? null);
+                setDraftingFor(document.data?.id ?? null);
+              }}
               key={document.data.id}
               document={document.data}
               session={sessions.get(document.data.id)}

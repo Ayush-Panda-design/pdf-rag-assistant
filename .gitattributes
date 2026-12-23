@@ -1,2 +1,4 @@
 # PDFs are binary: never rewrite their line endings.
 *.pdf binary
+*.gz binary
+*.bin binary

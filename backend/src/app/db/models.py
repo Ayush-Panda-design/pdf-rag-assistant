@@ -1,6 +1,7 @@
 """ORM models. The schema itself is created by Alembic migrations, never by create_all.
 
 Every table that holds user data carries owner_id so isolation is enforced in every query.
+Built-in books are the one exception: everyone may read them; they belong to LIBRARY_OWNER.
 """
 
 import uuid
@@ -36,6 +37,10 @@ def _created_at() -> Mapped[datetime]:
     return mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
+# Owns the books built into the app (app/library). Not a possible user id, which are UUIDs.
+LIBRARY_OWNER = "library"
+
+
 class Document(Base):
     __tablename__ = "documents"
     __table_args__ = (UniqueConstraint("owner_id", "sha256", name="uq_documents_owner_sha256"),)
@@ -51,6 +56,10 @@ class Document(Base):
     embedding_model: Mapped[str | None] = mapped_column(Text)
     embedding_dim: Mapped[int | None] = mapped_column(Integer)
     created_at: Mapped[datetime] = _created_at()
+
+    @property
+    def built_in(self) -> bool:
+        return self.owner_id == LIBRARY_OWNER
 
 
 class Job(Base):
@@ -198,7 +207,7 @@ class Generation(Base):
     draft_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("drafts.id", ondelete="CASCADE"), index=True
     )
-    kind: Mapped[str] = mapped_column(Text)  # intent | qa | letter | draft_extract
+    kind: Mapped[str] = mapped_column(Text)  # intent | qa | letter | format_pick | draft_extract
     model: Mapped[str] = mapped_column(Text)
     prompt_version: Mapped[str] = mapped_column(Text)
     prompt_hash: Mapped[str] = mapped_column(Text)

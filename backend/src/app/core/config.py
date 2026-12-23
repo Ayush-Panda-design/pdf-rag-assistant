@@ -98,7 +98,7 @@ class Settings(BaseSettings):
     limit_login_failures_per_ip: int = Field(default=40, gt=0)  # per 15 minutes
     limit_signups_per_ip_per_hour: int = Field(default=10, gt=0)
 
-    llm_provider: Literal["gemini", "claude"] = "gemini"
+    llm_provider: Literal["gemini", "claude", "sarvam"] = "gemini"
     gemini_api_key: SecretStr | None = None
     # GEMINI_API_KEY_<n>: keys of different Google projects that share the embedding work.
     # GEMINI_PROJECT_<n> is optional; the same name on two keys makes them share one quota.
@@ -110,8 +110,18 @@ class Settings(BaseSettings):
     anthropic_api_key: SecretStr | None = None
     anthropic_api_base_url: str | None = None
     claude_model: str | None = None
+    # Sarvam: one key serves both chat and embeddings.
+    sarvam_api_key: SecretStr | None = None
+    sarvam_api_base_url: str | None = None
+    sarvam_model: str | None = None
+    # How much the model thinks before it answers. Thinking is billed as output and counts
+    # towards the limit below, so a long think can cut the answer off. Sarvam's own model is
+    # switched off with "off"; some other models it hosts want "none" for the same thing.
+    sarvam_reasoning_effort: Literal["off", "none", "low", "medium", "high", "max"] = "off"
+    # Longest reply to ask for. The entry plan allows 4096; a higher plan allows more.
+    sarvam_max_output_tokens: int = Field(default=4096, gt=0)
     llm_timeout_seconds: float = Field(default=60, gt=0)
-    llm_max_retries: int = Field(default=2, ge=0)
+    llm_max_retries: int = Field(default=3, ge=0)
     # Consecutive failed model calls (after retries) that open the circuit breaker, and how long
     # it stays open before one trial call is let through.
     llm_breaker_failures: int = Field(default=5, gt=0)
@@ -119,8 +129,12 @@ class Settings(BaseSettings):
     llm_temperature_qa: float = Field(default=0.0, ge=0, le=2)
     llm_temperature_letter: float = Field(default=0.2, ge=0, le=2)
 
-    embedding_provider: Literal["gemini", "local"] = "gemini"
+    embedding_provider: Literal["gemini", "local", "sarvam"] = "gemini"
     gemini_embedding_model: str | None = None
+    sarvam_embedding_model: str | None = None
+    # Requests (not texts) per minute while processing documents; 0 = no limit. Pay as you go
+    # allows 120; 100 leaves room for questions.
+    sarvam_embedding_requests_per_minute: int = Field(default=100, ge=0)
     embedding_dim: int | None = Field(default=None, gt=0)
     embedding_batch_size: int = Field(default=30, gt=0)
     # Texts per minute sent to each project while processing documents; 0 = no limit. Gemini
@@ -180,9 +194,12 @@ class Settings(BaseSettings):
     admin_max_pdf_pages: int = Field(default=1500, gt=0)
     chunk_size_chars: int = Field(default=800, gt=0)
     chunk_overlap_chars: int = Field(default=120, ge=0)
-    retrieval_top_k: int = Field(default=6, gt=0)
+    # In a manual of thousands of chunks the right one is often ranked just below the first few.
+    retrieval_top_k: int = Field(default=12, gt=0)
     retrieval_min_score: float | None = None
-    context_max_tokens: int = Field(default=3500, gt=0)
+    context_max_tokens: int = Field(default=7000, gt=0)
+    # A built-in rule book is read more widely: whole provisions of every law that may apply.
+    book_context_max_tokens: int = Field(default=12000, gt=0)
     # Text around the best hits is added to the context so lists and syllabi come back whole.
     retrieval_expand_top: int = Field(default=3, ge=0)
     retrieval_neighbour_window: int = Field(default=1, ge=0)
@@ -191,6 +208,8 @@ class Settings(BaseSettings):
     # The worker runs inside the API process (WORKER_ENABLED=true, the free single-service
     # deploy) or as its own process (`python -m app.worker`, with WORKER_ENABLED=false on the API).
     worker_enabled: bool = True
+    # Books shipped in app/library are put in the database at startup and shown to everyone.
+    library_enabled: bool = True
     worker_poll_seconds: float = Field(default=2.0, gt=0)
     # Two lanes, so one long document cannot hold up everyone else's: interactive threads take
     # only documents below BULK_MIN_PAGES; bulk threads take anything, oldest first.
@@ -235,6 +254,9 @@ class Settings(BaseSettings):
                 missing.append("GEMINI_API_KEY")
             if not self.gemini_model:
                 missing.append("GEMINI_MODEL")
+        elif self.llm_provider == "sarvam":
+            if not self.sarvam_model:
+                missing.append("SARVAM_MODEL")
         else:
             if self.anthropic_api_key is None:
                 missing.append("ANTHROPIC_API_KEY")
@@ -245,10 +267,23 @@ class Settings(BaseSettings):
                 missing.append("GEMINI_API_KEY")
             if not self.gemini_embedding_model:
                 missing.append("GEMINI_EMBEDDING_MODEL")
+        elif self.embedding_provider == "sarvam" and not self.sarvam_embedding_model:
+            missing.append("SARVAM_EMBEDDING_MODEL")
+        if "sarvam" in (self.llm_provider, self.embedding_provider):
+            if self.sarvam_api_key is None:
+                missing.append("SARVAM_API_KEY")
+            if not self.sarvam_api_base_url:
+                missing.append("SARVAM_API_BASE_URL")
         if self.embedding_dim is None:
             missing.append("EMBEDDING_DIM")
         if missing:
             raise ValueError("Missing required configuration: " + ", ".join(missing))
+        if self.sarvam_api_base_url:
+            sarvam = urlparse(self.sarvam_api_base_url)
+            if sarvam.scheme not in ("https", "http") or not sarvam.netloc:
+                raise ValueError("SARVAM_API_BASE_URL must be a full address starting with https")
+            if self.environment == "production" and sarvam.scheme != "https":
+                raise ValueError("SARVAM_API_BASE_URL must use https when ENVIRONMENT=production")
         if self.storage_backend == "s3" and not self.s3_bucket:
             raise ValueError("STORAGE_BACKEND=s3 requires S3_BUCKET")
         if self.storage_backend == "gcs" and not self.gcs_bucket:

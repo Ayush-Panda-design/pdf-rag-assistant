@@ -1,18 +1,29 @@
 import { useState } from "react";
 
-import { useCreateDraft, useDrafts } from "../../api/drafts";
+import { useDrafts } from "../../api/drafts";
 import type { DocumentView } from "../../api/types";
 import { LoadingLines } from "../../components/Loading";
 import { describeError } from "../../lib/errors";
 import { DraftEditor } from "./DraftEditor";
 
-/** The drafts made from one uploaded order, and starting a new one. */
-export function DraftWorkspace({ document, onBack }: { document: DocumentView; onBack: () => void }) {
-  const drafts = useDrafts(document.id);
-  const create = useCreateDraft();
-  const [openId, setOpenId] = useState<string | null>(null);
+interface Props {
+  document: DocumentView;
+  /** A draft to open at once, for example the one the chat has just prepared. */
+  initialId?: string | null;
+  onBack: () => void;
+  /** Returns to the chat with a request for a new draft ready to send. */
+  onStart: () => void;
+}
 
-  if (openId) return <DraftEditor id={openId} onBack={() => setOpenId(null)} />;
+/** The drafts made from one uploaded order. New ones are asked for in the chat. */
+export function DraftWorkspace({ document, initialId = null, onBack, onStart }: Props) {
+  const drafts = useDrafts(document.id);
+  const [openId, setOpenId] = useState<string | null>(initialId);
+
+  // A draft opened from the chat goes back to the chat; one from this list, to the list.
+  if (openId) {
+    return <DraftEditor id={openId} onBack={() => (openId === initialId ? onBack() : setOpenId(null))} />;
+  }
 
   return (
     <section className="draft" aria-labelledby="drafts-title">
@@ -23,26 +34,21 @@ export function DraftWorkspace({ document, onBack }: { document: DocumentView; o
         <h1 id="drafts-title">Drafts from {document.filename}</h1>
       </header>
       <div className="draft-start">
-        <h2>Show-cause affidavit: contempt case, writ appeal pending</h2>
+        <h2>Ask for a document in the chat</h2>
         <p className="hint">
-          Attach the order passed in the writ petition (or the contempt petition). The AI copies the
-          case numbers, dates, parties and the court's direction from it, each with its page; you
-          check them, add the writ appeal and the deponent's details, and download the affidavit in
-          the department's format.
+          Say what you need in your own words, for example "make the show cause affidavit, our
+          appeal is pending" or "write the speaking order". The app works out which of the
+          department's formats fits, copies the case numbers, dates, parties and the court's
+          direction from this order, and shows you each with its page to check.
         </p>
         <button
           type="button"
           className="button button-primary pill"
-          disabled={document.status !== "ready" || create.isPending}
-          onClick={() => create.mutate(document.id, { onSuccess: (draft) => setOpenId(draft.id) })}
+          disabled={document.status !== "ready"}
+          onClick={onStart}
         >
-          {create.isPending ? "Reading the order…" : "Start a new affidavit"}
+          Ask for a new document
         </button>
-        {create.error && (
-          <p role="alert" className="draft-error">
-            {describeError(create.error).message}
-          </p>
-        )}
       </div>
       {drafts.isError ? (
         <p className="page-note">{describeError(drafts.error).message}</p>

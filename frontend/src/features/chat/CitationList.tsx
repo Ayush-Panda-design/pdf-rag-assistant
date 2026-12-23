@@ -1,6 +1,7 @@
 import { useState } from "react";
 
 import type { Citation } from "../../api/types";
+import { OpenPageButton } from "../documents/PageViewer";
 
 export function pageLabel(citation: Pick<Citation, "page_start" | "page_end">): string {
   return citation.page_start === citation.page_end
@@ -21,9 +22,16 @@ function SourceCard({ citation, number }: { citation: Citation; number?: number 
           </span>
           <span className="source-page">{pageLabel(citation)}</span>
         </span>
+        {citation.book && <span className="source-book">From {citation.book}</span>}
         <span className="source-excerpt">{citation.excerpt}</span>
         <span className="source-more">{open ? "Show less" : "Read excerpt"}</span>
       </button>
+      <OpenPageButton
+        documentId={citation.document_id}
+        book={citation.book}
+        page={citation.page_start}
+        excerpt={citation.excerpt}
+      />
     </li>
   );
 }

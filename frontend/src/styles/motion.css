@@ -128,6 +128,23 @@
     animation: orbit 2.8s linear infinite;
   }
 
+  /* Menus, pages and chats that open: one short movement, the same everywhere. */
+  .chat-popover,
+  .user-popover,
+  .rule-question,
+  .composer .attached-order,
+  .messages-swapped {
+    animation: rise 0.22s ease-out backwards;
+  }
+
+  .page-viewer[open] {
+    animation: rise 0.25s ease-out backwards;
+  }
+
+  .page-viewer::backdrop {
+    animation: fade 0.25s ease-out backwards;
+  }
+
   /* Arriving messages */
   .turn-new .bubble-user {
     transform-origin: bottom right;
@@ -238,6 +255,12 @@
   from {
     opacity: 0;
     transform: translateY(12px);
+  }
+}
+
+@keyframes fade {
+  from {
+    opacity: 0;
   }
 }
 

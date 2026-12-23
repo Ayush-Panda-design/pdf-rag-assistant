@@ -15,6 +15,7 @@ from app.prompt import (
     render_questions,
 )
 from app.rag.letters import LetterCheck, check_letter, render_letter
+from app.rag.ports import RetrievedChunk
 from app.schemas.chat import CitationView, LetterSegmentView
 from app.services.grounding import ContextProvider, GroundingContext, citation_view
 from app.services.turn import Turn, add_tokens, generation_record
@@ -36,7 +37,9 @@ class LetterResponder:
         owner_id: str,
         document_id: str,
         today: str | None = None,
+        rules: Sequence[tuple[str, RetrievedChunk]] = (),
     ) -> Turn:
+        """`rules` are passages of the rule book on the matter, each with the book's name."""
         user_text = "\n".join(t.content for t in transcript if t.role == "user")
         # Retrieve on the user's own words, newest last, so details given later still count.
         context = self._provider.fetch(
@@ -49,10 +52,12 @@ class LetterResponder:
             reason=context.skip or "ok",
             retrieved=context.retrieved,
             timings_ms=dict(context.timings_ms),
+            generations=list(context.generations),
         )
         if context.skip is not None:
             return turn
 
+        context.add_rules(rules)
         checked = self._write(turn, transcript, context, user_text, today)
         turn.reason = checked.reason
         turn.unknown_citations = len(checked.unknown_ids)
@@ -64,6 +69,7 @@ class LetterResponder:
             turn.kind = "letter_needs_info"
             turn.questions = checked.questions
             turn.text = render_questions(checked.questions)
+            turn.citations = [citation_view(i) for i in checked.asked_from]
         elif checked.status == "ready":
             turn.kind = "letter_ready"
             turn.text = render_letter(checked.segments)
@@ -98,7 +104,11 @@ class LetterResponder:
             messages = [
                 LLMMessage(role="system" if m.role == "system" else "user", content=m.content)
                 for m in build_letter_messages(
-                    transcript, context.blocks(), rejected=rejected, today=today
+                    transcript,
+                    context.blocks(),
+                    rejected=rejected,
+                    today=today,
+                    name_laws=context.from_book,
                 )
             ]
             timer = StageTimer()

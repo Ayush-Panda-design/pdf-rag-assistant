@@ -51,7 +51,7 @@ class SearchService:
         top_k: int | None = None,
         mode: RetrievalMode = "hybrid",
     ) -> SearchResponse:
-        document = self._documents.get(owner_id=owner_id, document_id=document_id)
+        document = self._documents.get_readable(owner_id=owner_id, document_id=document_id)
         ensure_searchable(document, self._embedder)
 
         timer = StageTimer()
@@ -59,7 +59,7 @@ class SearchService:
             chunks = self._retriever.retrieve(
                 query=query,
                 document_id=str(document_id),
-                owner_id=owner_id,
+                owner_id=document.owner_id,
                 top_k=top_k or self._default_top_k,
                 mode=mode,
             )

@@ -73,7 +73,7 @@ _FORBIDDEN_LITERALS = [
     re.compile(r"https?://"),
     re.compile(r"AIza[0-9A-Za-z_\-]{20,}"),
     re.compile(r"sk-[A-Za-z0-9_\-]{20,}"),
-    re.compile(r"\b(?:gemini|claude)-[0-9a-z.\-]+", re.IGNORECASE),
+    re.compile(r"\b(?:gemini|claude|sarvam|embeddinggemma)-[0-9a-z.\-]+", re.IGNORECASE),
 ]
 
 

@@ -52,9 +52,10 @@ export function DocumentList({ selectedId, onSelect, onDeleted }: Props) {
                   {STATUS_LABEL[document.status]}
                 </span>
                 {document.page_count !== null && <span>{document.page_count} pages</span>}
+                {document.built_in && <span>Built in, for everyone</span>}
               </span>
             </button>
-            {confirmingId === document.id ? (
+            {document.built_in ? null : confirmingId === document.id ? (
               <div className="document-confirm" role="group" aria-label={`Delete ${document.filename}`}>
                 <p>Delete this file and its chat? This can't be undone.</p>
                 {remove.isError && (

@@ -1,5 +1,5 @@
 import type { ChatResponse } from "../../api/types";
-import { Avatar } from "../../components/Icon";
+import { Avatar, Icon } from "../../components/Icon";
 import { AnswerText } from "./AnswerText";
 import { CitationList } from "./CitationList";
 import { CopyButton } from "./CopyButton";
@@ -11,6 +11,7 @@ interface ContentProps {
   /** Only the newest reply's options can still be picked. */
   canChoose: boolean;
   onChoose: (option: string) => void;
+  onOpenDraft?: (draftId: string) => void;
 }
 
 interface OptionsProps extends Pick<ContentProps, "canChoose" | "onChoose"> {
@@ -37,7 +38,7 @@ function Options({ label, options, canChoose, onChoose }: OptionsProps) {
   );
 }
 
-function AssistantContent({ response, canChoose, onChoose }: ContentProps) {
+function AssistantContent({ response, canChoose, onChoose, onOpenDraft }: ContentProps) {
   switch (response.kind) {
     case "answer":
       return (
@@ -50,8 +51,8 @@ function AssistantContent({ response, canChoose, onChoose }: ContentProps) {
     case "insufficient_context":
       return (
         <>
-          <p className="bubble-label">Not found in the document</p>
           <p className="prose">{response.answer}</p>
+          <CitationList citations={response.citations} />
         </>
       );
     case "letter_rejected":
@@ -98,6 +99,46 @@ function AssistantContent({ response, canChoose, onChoose }: ContentProps) {
               <li key={question}>{question}</li>
             ))}
           </ul>
+          <CitationList citations={response.citations} />
+        </>
+      );
+    }
+    case "draft_ready": {
+      const { draft } = response;
+      return (
+        <>
+          <p className="bubble-label">Document prepared</p>
+          <p className="prose">{response.answer}</p>
+          {response.questions.length > 0 && (
+            <ul className="questions">
+              {response.questions.map((question) => (
+                <li key={question}>{question}</li>
+              ))}
+            </ul>
+          )}
+          {draft && onOpenDraft && (
+            <button
+              type="button"
+              className="button button-primary pill"
+              onClick={() => onOpenDraft(draft.id)}
+            >
+              Open, check and download
+            </button>
+          )}
+          {response.rule_question && (
+            <section className="rule-question" aria-label="A rule to decide">
+              <p className="bubble-label">Does this rule apply?</p>
+              <p className="prose">{response.rule_question}</p>
+              <CitationList citations={response.citations} />
+              <Options
+                label="Use this rule?"
+                options={response.options}
+                canChoose={canChoose}
+                onChoose={onChoose}
+              />
+              <p className="hint">You can also answer in your own words.</p>
+            </section>
+          )}
         </>
       );
     }
@@ -110,18 +151,27 @@ interface Props {
   item: ChatItem;
   onRetry: (text: string, itemId: string) => void;
   onChoose: (option: string) => void;
+  onOpenDraft?: (draftId: string) => void;
   canRetry: boolean;
   isLatest: boolean;
   /** Arrived while the chat was open, so it is animated in. */
   isNew: boolean;
 }
 
-export function MessageView({ item, onRetry, onChoose, canRetry, isLatest, isNew }: Props) {
+export function MessageView({ item, onRetry, onChoose, onOpenDraft, canRetry, isLatest, isNew }: Props) {
   const fresh = isNew ? " turn-new" : "";
   if (item.role === "user") {
     return (
       <div className={`turn turn-user${fresh}`}>
-        <p className="bubble bubble-user prose">{item.text}</p>
+        <div className="bubble bubble-user">
+          {item.order && (
+            <p className="attached-order">
+              <Icon name="file" />
+              {item.order.filename}
+            </p>
+          )}
+          <p className="prose">{item.text}</p>
+        </div>
       </div>
     );
   }
@@ -158,6 +208,7 @@ export function MessageView({ item, onRetry, onChoose, canRetry, isLatest, isNew
           response={response}
           canChoose={isLatest && canRetry}
           onChoose={onChoose}
+          onOpenDraft={onOpenDraft}
         />
       </div>
     </div>

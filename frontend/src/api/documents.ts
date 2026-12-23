@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { config } from "../config";
 import { authKeys } from "./auth";
 import { request } from "./client";
-import type { DocumentView, UploadResponse } from "./types";
+import type { DocumentPage, DocumentView, UploadResponse } from "./types";
 
 export const documentKeys = {
   all: ["documents"] as const,
@@ -41,6 +41,16 @@ export function useTopics(id: string, enabled: boolean) {
     enabled,
     staleTime: Infinity,
     queryFn: () => request<{ topics: string[] }>(`/documents/${id}/topics`),
+  });
+}
+
+/** One whole page, to compare a rule or a fact with where it was found. */
+export function useDocumentPage(id: string | null, page: number) {
+  return useQuery({
+    queryKey: [...documentKeys.one(id ?? "none"), "pages", page],
+    enabled: id !== null,
+    staleTime: Infinity,
+    queryFn: () => request<DocumentPage>(`/documents/${id}/pages/${page}`),
   });
 }
 

@@ -1,8 +1,9 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { authKeys } from "./auth";
-import { ApiError, postJson, request } from "./client";
-import type { ChatHistory, ChatRequest, ChatResponse } from "./types";
+import { draftKeys } from "./drafts";
+import { ApiError, download, postJson, request } from "./client";
+import type { ChatHistory, ChatListItem, ChatRequest, ChatResponse } from "./types";
 
 /** e.g. "Asia/Kolkata"; undefined if the browser will not say. */
 function browserTimeZone(): string | undefined {
@@ -13,6 +14,11 @@ function browserTimeZone(): string | undefined {
   }
 }
 
+/** Downloads a finished letter as a Word file. */
+export function downloadLetter(messageId: string): Promise<void> {
+  return download(`/chat/messages/${messageId}/letter.docx`, "Letter.docx");
+}
+
 /** The saved chat for a document. It is read once; after that the open chat is the truth. */
 export function useChatHistory(documentId: string | null, enabled: boolean) {
   return useQuery({
@@ -21,6 +27,24 @@ export function useChatHistory(documentId: string | null, enabled: boolean) {
     staleTime: Infinity,
     gcTime: 0,
     queryFn: () => request<ChatHistory>(`/chat/history?document_id=${documentId}`),
+  });
+}
+
+const chatListKey = (documentId: string) => ["chats", documentId] as const;
+
+/** Every saved chat about a document, the one used last first. */
+export function useChats(documentId: string) {
+  return useQuery({
+    queryKey: chatListKey(documentId),
+    queryFn: () => request<ChatListItem[]>(`/chat/conversations?document_id=${documentId}`),
+  });
+}
+
+/** Reads one saved chat, to show it in place of the open one. */
+export function useOpenChat(documentId: string) {
+  return useMutation({
+    mutationFn: (chatId: string) =>
+      request<ChatHistory>(`/chat/history?document_id=${documentId}&conversation_id=${chatId}`),
   });
 }
 
@@ -73,6 +97,13 @@ export function useSendMessage() {
   return useMutation({
     mutationFn: (body: ChatRequest) => sendChat({ ...body, timezone: browserTimeZone() }),
     // Keep the "messages left today" line in the sidebar honest.
+    onSuccess: (response, sent) => {
+      void queryClient.invalidateQueries({ queryKey: chatListKey(sent.document_id) });
+      // The message may have changed a court document that was opened before.
+      if (response.draft) {
+        void queryClient.invalidateQueries({ queryKey: draftKeys.one(response.draft.id) });
+      }
+    },
     onSettled: () => void queryClient.invalidateQueries({ queryKey: authKeys.usage }),
   });
 }

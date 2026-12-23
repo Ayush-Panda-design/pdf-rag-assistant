@@ -44,7 +44,7 @@ Contents
 | Queue | `jobs` table, `FOR UPDATE SKIP LOCKED`, 3 attempts, stale-job recovery; worker is a thread in the API process | `repositories/jobs.py`, `services/worker.py` |
 | Retrieval | One SQL query: pgvector cosine top-N + full-text top-N, fused with RRF (k=60). **Always filtered by one `document_id` and one `owner_id`.** `hnsw.iterative_scan = relaxed_order` | `repositories/retrieval.py` |
 | Context | Neighbour expansion around the top 3 hits, token budget (3,500), never cuts a chunk, sources numbered `S1..Sn` | `services/grounding.py`, `rag/context.py` |
-| Routing | Free shortcuts, then an LLM router (`intent-v5`) that also rewrites the question to stand alone | `services/shortcuts.py`, `services/intent.py` |
+| Routing | Free shortcuts, then an LLM router (`intent-v7`) that also rewrites the question to stand alone | `services/shortcuts.py`, `services/intent.py` |
 | Q&A | Structured output (parts, working, answer, citations). Code drops invented source ids and refuses an answer with no valid citation. Page numbers shown come from our records | `services/qa.py`, `rag/citations.py` |
 | Letters | Model returns tagged segments `DOC` / `USER` / `FORMAL`. Code enforces: DOC must cite a real source; USER may not contain digits the user never typed; FORMAL has no digits; at least one DOC; no placeholders; one redraft with the reason | `rag/letters.py`, `services/letters.py`, `prompt.py` (`letter-v6`) |
 | Conversations | One conversation belongs to one owner and **one document**; each message stores kind, citations, payload, model, prompt version, tokens, latency | `db/models.py`, `services/chat.py` |
@@ -1762,7 +1762,7 @@ department's show-cause affidavit in its own format. One format, done end to end
 templates, cases and roles (PR 1, 6, 9).
 
 - **Implements**: `POST /drafts` reads the attached order once with the model
-  (`draft-extract-v1`), which may only copy facts, each with its page and the words it was taken
+  (`draft-extract-v3`), which may only copy facts, each with its page and the words it was taken
   from. Code checks each one: a fact counts as read from the order only if its quote is on that
   page and its value is in the quote; anything else, and every paraphrase, is shown as "check
   this". The court's directions are found word for word or marked the same way. The officer
@@ -1781,9 +1781,44 @@ templates, cases and roles (PR 1, 6, 9).
 - **Modifies**: ingestion keeps each page's text (`document_pages`) so quotes can be checked;
   `python -m app.cli documents reprocess` reads again PDFs processed before that.
 - **Migration**: `0007_drafts_document_pages` (the later migrations move up by one).
-- **Not yet**: other formats, the officer's choice of template by case state, review and
-  approval, Odia, scanned orders (the page text must be extractable). Drafts are per user until
-  PR 1 brings organisations.
+- **Not yet**: review and approval, Odia, scanned orders (the page text must be extractable).
+  Drafts are per user until PR 1 brings organisations. The other formats came next (PR 2d).
+
+### PR 2d. The other sample formats, chosen from the officer's own words
+
+- **Implements**: three more formats beside the first: the affidavit when the order goes against
+  the Rules, the affidavit when the order was set aside in the writ appeal and the writ petition is
+  pending again, and the speaking order. Officers do not pick a format from a list. They ask in
+  the chat; `format-pick-v1` proposes a format with the words that show it, and code accepts it
+  only if those words really are in the request or the court paper and fit that format. Otherwise
+  the app asks one question with the choices as buttons. The reply names the format and why, and
+  the draft screen can change it without reading the order again or losing what was entered.
+- **Only for court papers**: the picker runs when the PDF's first pages name the High Court and a
+  case. Every other PDF, and any request for an ordinary letter, keeps the existing letter flow.
+- **Never decided by the app**: whether a claim is allowed, rejected or deferred (no default); what
+  the appeal order did (typed in and answered by the officer, with a warning if the quoted order
+  does not say so). The Rules and reasons used in the samples are offered as text to confirm, and
+  block the download until the officer has done so.
+- **New**: `drafting/affidavit.py` and `checks.py` (parts the affidavits share), one module per
+  format, `drafting/templates.py` (the registry; a new format is one module and one line there),
+  `services/formats.py`, `POST /drafts/{id}/format`. No migration.
+- **Not yet**: the case state taken from a timeline (PR 9) instead of the officer's words.
+
+### PR 2e. The manual built into the app, read page by page and law by law
+
+- **Implements**: the Education Manual shipped with the app (`rag/library.py`,
+  `services/library.py`), until PR 3 and PR 4 bring rulebooks that administrators publish.
+- **Two printed pages on one scan**: `rag/page_layout.py` reads the left page before the right one
+  and turns pages scanned upside down. It applies only when most pages of a document are like that,
+  so wide tables and slides are still read across. This covers the spread split of PR 4 for scans
+  that already carry text; reading the images again (OCR) stays in PR 4.
+- **Which law**: an outline taken from the printed contents names each law and where it starts. No
+  passage mixes two laws, and the build stops if a start is not found. The law's name is searched,
+  shown on citations and given to the model.
+- **Rules that differ by body**: `qa-v12` gives every rule that fits the question, each with its law
+  and the body it applies to, instead of choosing one.
+- **Not yet**: printed page numbers and rule numbers as data (PR 4), which version of a law is in
+  force (PR 3). The scan's text still has reading errors.
 
 ### PR 3. Corpus model and admin publishing (digital PDFs only)
 
@@ -1843,7 +1878,7 @@ templates, cases and roles (PR 1, 6, 9).
   confidence with risk-coverage threshold and one widening retry; transliterated queries;
   reranker port (off until measured).
 - **Modifies**: `repositories/retrieval.py`, `rag/ports.py` (`Retriever.retrieve(scope=…)`),
-  `services/grounding.py`, `services/intent.py` and `prompt.py` (`intent-v6`: sub-queries),
+  `services/grounding.py`, `services/intent.py` and `prompt.py` (a new intent version: sub-queries),
   `rag/citations.py` (per-domain ids), `services/qa.py`.
 - **New**: `rag/confidence.py`, `rag/rerank.py` (port only).
 - **Migration**: none (snapshot seq and retrieval confidence are recorded on `generations`).
@@ -2088,3 +2123,25 @@ Having the components above does not make the system ready. Before officers rely
 - Scaling vector search in Postgres: https://clickhouse.com/resources/engineering/scale-vector-search-postgres
 - Hybrid search patterns with Postgres: https://crunchydata.com/blog/hybrid-vector-search
 - OWASP Top 10 for LLM Applications 2025 (summary): https://www.hackerone.com/blog/owasp-top-10-llms-2025-how-genai-risks-are-evolving
+
+## PR 2f: the manual inside letters, and drafts changed in the chat
+
+- **Rules come from the manual only.** For a court paper, `services/rulebook.py` searches the built-in book with what the petition claims; the model picks governing rules (`rule-pick-v2`) and `drafting/rules.py` keeps one only if its quotation and figures are in the passage. The affidavit "against the Rules" lists those laws, the speaking order states them in its reasons. The department's standard wording is offered only in retirement claims and only if the manual holds the laws it names. Without a rule the field stays empty and blocks the download.
+- **Ordinary letters** about a court paper get up to four passages of the manual (`letter-v9`); letters from any other PDF never do.
+- **Follow-up questions.** A reply that prepares a court document lists up to five missing details. The officer answers in simple words (`draft-answer-v2`); a value is taken only if it stands in their message, and a choice (also the decision) must be confirmed on the draft.
+- **Changing the format.** Every body paragraph has a key (`document.Part`). Removing, rewording and adding are kept as `Edit`s beside the facts, so untouched paragraphs stay exactly as the format has them, numbering and the verification clause follow, and each change can be undone. New wording may use only figures from the message, the draft, the court paper or the cited passage. Changes block the download until confirmed. The court's quoted words are not changed in the chat.
+- **From the rule book's own chat.** A request about a court case typed while the built-in book is open starts the same formats without an order (`pages_total` is empty). The officer tells the facts and the court's words, the rules are looked up once the claim is known, and "Read the order again" is not offered.
+
+## PR 2g: reading the whole manual, asking when in doubt, and attaching the court order
+
+- **Reading the book as a person would.** `services/book_reader.py` is the one way the built-in book is read, for questions, letters and court papers. The model first sees the list of laws and says which could govern the matter and what words the rule would use (`book-search-v1`). The whole book is searched, and each named law again on its own, so a small law is not crowded out. The three likeliest laws are also leafed through (`book-skim-v1`): the model sees how every passage begins and picks up to eight to read in full. That finds a rule whose heading the scan garbled ("rec9g~il~on" for "recognition"), which no word search finds. It costs about one second and 18,000 input tokens. The text around the best passages is read too, and a section of the Act that a rule only points to ("the conditions in Section 6-A"), found by its heading (`LibraryBook.provisions`). If the plan fails, the search still runs on the officer's words.
+- **Asking instead of guessing.** A rule that may not fit the case is kept as a doubt (`rule-pick-v2`): the officer sees one question, the passage with its page, and Yes and No. One answer settles every rule that raised the same question. A doubt is not written into the draft and blocks the download.
+- **Attaching the order.** `ChatRequest.order_id` names a PDF of the officer's own, only in the built-in book's chat. The facts come from the order, each with its page, and the rules from the manual. It stays attached for the rest of that chat, and what the officer told before attaching it is kept.
+- **Seeing the page.** `GET /documents/{id}/pages/{page}` gives one page's text to whoever may read that document. The screen marks the quoted passage. It is the scan's text, not a picture of the page: pictures would add 70 to 95 MB to the app.
+- **Several chats.** `GET /chat/conversations` lists the officer's own chats about a document, and `GET /chat/history` opens one of them.
+- **Replies that fit the reason.** Nothing found, only related laws found (named, with their pages), found but not confirmed, and off the subject each have their own reply. Provider limits and technical faults are shown in plain words.
+- **"Leave out the first rule."** The paragraphs that state a rule of the manual are numbered for the model (`draft-answer-v2`); before, it guessed and removed another paragraph.
+- **What the book contains.** "How many rules are in it?" is answered by code from the list of laws, not by the model. With the real model `intent-v7` sends 56 of 56 messages to the right place (`eval/routing.jsonl` and nine more).
+- **Rules for another kind of institution.** A law whose title is about schools only is not offered for a college case, and the other way round (`for_another_kind`).
+- **Measured with the real model** (`eval/manual.py`, 25 questions read off the page images): 20 right before, 25 after in three runs in a row. "How often should a managing committee meet?" had given only one of four rules, because the model filled in one part for it; `qa-v12` asks for a part per rule. These questions cover part of the 76 laws, so they are a health check, not proof for every rule.
+- **Not yet**: which version of a law is in force on a given date (PR 3); a new reading of the scan (OCR), so some passages still have reading errors (PR 4).

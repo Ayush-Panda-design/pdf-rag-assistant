@@ -1,0 +1,25 @@
+{"question": "What are the conditions for recognition of a private high school?", "expect": ["land", "building", "play\\s?ground"], "pages": [66]}
+{"question": "For how long can an aided institution keep a teacher under suspension while waiting for approval?", "expect": ["thirty|30"], "pages": [498, 499]}
+{"question": "How often should a school managing committee meet?", "expect": ["four|4", "month"], "pages": [316, 328, 536]}
+{"question": "What is the quorum for a meeting of the Governing Body of a private junior college?", "expect": ["five|\\b5\\b"], "pages": [339]}
+{"question": "How many members of the Governing Body of a private junior college must ask in writing for a special meeting?", "expect": ["five|\\b5\\b"], "pages": [339]}
+{"question": "How much must Government give to the Foundation Fund of the Council of Higher Secondary Education?", "expect": ["two lakh|2,00,000|2 lakh"], "pages": [162]}
+{"question": "Within how many days can an institution appeal against withdrawal of its recognition, and to whom?", "expect": ["thirty|30", "State Government"], "pages": [67]}
+{"question": "On what grounds can recognition of an educational institution be withdrawn?", "expect": ["fraud|false|misrepresent", "misutili|funds", "standard"], "pages": [67]}
+{"question": "What is the time limit for an application to the Educational Tribunal about grant-in-aid claims under section 24-B?", "expect": ["one year|1 year"], "pages": [81, 82]}
+{"question": "Is the Educational Tribunal bound by the Code of Civil Procedure?", "expect": ["\\bnot\\b", "natural justice"], "pages": [82, 473, 474]}
+{"question": "Why was the term of the Managing Committee changed by Odisha Act 16 of 1991, and from what to what?", "expect": ["five|\\b5\\b", "three|\\b3\\b", "administration"], "pages": [57]}
+{"question": "How many days of maternity leave can an employee of an aided educational institution get?", "expect": ["ninety|90"], "pages": [481]}
+{"question": "How many years of service does an aided college teacher normally need before getting study leave?", "expect": ["five|\\b5\\b"], "pages": [481]}
+{"question": "For how long is leave salary paid during study leave of an aided college teacher?", "expect": ["two years|2 years"], "pages": [481]}
+{"question": "What penalties can be imposed on an employee of an aided educational institution?", "expect": ["censure", "compulsory retirement", "dismissal"], "pages": [498]}
+{"question": "At what ages is the efficiency of an aided institution employee reviewed for continuing in service?", "expect": ["fifty|50", "fifty-five|55"], "pages": [498]}
+{"question": "How many days' notice must members get for a meeting of the managing committee of a private upper primary school?", "expect": ["seven|\\b7\\b"], "pages": [316]}
+{"question": "How many members must approve an urgent resolution by circulation in the managing committee of a private upper primary school?", "expect": ["seven|\\b7\\b"], "pages": [316]}
+{"question": "What undertaking must go with an application for recognition of an educational institution?", "expect": ["financial resources", "grant"], "pages": [66]}
+{"question": "Is drill compulsory for girls under the Odisha Education Code?", "expect": ["\\bnot\\b"], "pages": [35]}
+{"question": "How much may the Secretary of an aided High School keep in hand for unforeseen expenses under the Education Code?", "expect": ["20"], "pages": [35]}
+{"question": "What does 'educationally backward district' mean for relaxing the recognition conditions?", "expect": ["fifty|50", "litera"], "pages": [66, 67]}
+{"question": "What is the GST rate on laptops?", "refuse": true}
+{"question": "What is the current salary of the Odisha Higher Education Secretary?", "refuse": true}
+{"question": "What is the cut-off mark for NEET admission in 2024?", "refuse": true}

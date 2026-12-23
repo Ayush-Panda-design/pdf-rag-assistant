@@ -85,11 +85,21 @@ export interface AdminUsersView {
   users: AdminUserView[];
 }
 
+export interface AttachedOrder {
+  id: string;
+  filename: string;
+}
+
 /** What the sign-in screen needs before anyone is signed in. */
 export interface AuthConfig {
   mode: "session" | "demo";
   google_client_id: string | null;
   password_min_length: number;
+}
+
+export interface ChangeFormatRequest {
+  revision: number;
+  template: string;
 }
 
 export interface ChatHistory {
@@ -100,18 +110,27 @@ export interface ChatHistory {
 export interface ChatHistoryItem {
   role: "user" | "assistant";
   text: string;
+  order: AttachedOrder | null;
   response: ChatResponse | null;
+}
+
+/** One saved chat about a document, named by its first message. */
+export interface ChatListItem {
+  id: string;
+  title: string;
+  last_message_at: string;
 }
 
 export interface ChatRequest {
   document_id: string;
   message: string;
   conversation_id?: string | null;
+  order_id?: string | null;
   timezone?: string | null;
 }
 
 export interface ChatResponse {
-  kind: "answer" | "insufficient_context" | "letter_needs_info" | "letter_ready" | "letter_rejected" | "clarification" | "chat";
+  kind: "answer" | "insufficient_context" | "letter_needs_info" | "letter_ready" | "letter_rejected" | "clarification" | "draft_ready" | "chat";
   answer: string;
   citations: CitationView[];
   claims: ClaimView[];
@@ -119,8 +138,10 @@ export interface ChatResponse {
   questions: string[];
   letter: LetterSegmentView[] | null;
   options: string[];
+  rule_question: string | null;
   issues: string[];
   interpreted_as: string | null;
+  draft: DraftLink | null;
   conversation_id: string;
   message_id: string;
 }
@@ -132,6 +153,8 @@ export interface CitationView {
   page_end: number;
   section: string | null;
   excerpt: string;
+  book: string | null;
+  document_id: string | null;
 }
 
 /**
@@ -169,7 +192,16 @@ export interface DocumentView {
   error: string | null;
   page_count: number | null;
   created_at: string;
+  built_in: boolean;
   progress: DocumentProgress | null;
+}
+
+/** The court document a reply prepared, to open and complete. */
+export interface DraftLink {
+  id: string;
+  template: string;
+  title: string;
+  document_id: string | null;
 }
 
 export interface DraftSummary {
@@ -189,6 +221,8 @@ export interface DraftView {
   revision: number;
   fields: FieldView[];
   directions: DirectionView[];
+  edits: EditView[];
+  rules: RuleView[];
   issues: IssueView[];
   can_export: boolean;
   preview: PreviewBlock[];
@@ -197,6 +231,16 @@ export interface DraftView {
   created_at: string;
   updated_at: string;
   exported_at: string | null;
+}
+
+/** A paragraph of the format the officer removed, reworded or added. */
+export interface EditView {
+  key: string;
+  action: "remove" | "replace" | "add";
+  heading: string;
+  text: string;
+  was: string;
+  confirmed: boolean;
 }
 
 export interface FieldView {
@@ -212,6 +256,8 @@ export interface FieldView {
   status: "found" | "check" | "entered" | "profile" | "default" | null;
   page: number | null;
   quote: string | null;
+  only_if_field: string | null;
+  only_if_values: string[];
 }
 
 export interface GoogleLoginRequest {
@@ -234,6 +280,13 @@ export interface LetterSegmentView {
 export interface LoginRequest {
   email: string;
   password: string;
+}
+
+/** The text of one page, as it was read from the PDF or its scan. */
+export interface PageView {
+  page: number;
+  page_count: number | null;
+  text: string;
 }
 
 /** One block of the rendered document, drawn by the preview as the Word file lays it out. */
@@ -267,6 +320,19 @@ export interface RereadRequest {
   revision: number;
 }
 
+/** A rule of the built-in rule book on the claim. The officer decides whether it applies. */
+export interface RuleView {
+  book: string;
+  law: string;
+  provision: string;
+  states: string;
+  page: number;
+  excerpt: string;
+  origin: "claim" | "usual" | "edit" | "doubt";
+  question: string;
+  key: string;
+}
+
 export interface SearchHit {
   chunk_id: string;
   page_start: number;
@@ -298,6 +364,8 @@ export interface SignupRequest {
 export interface TemplateView {
   id: string;
   title: string;
+  /** When an officer should choose this format. */
+  when: string;
 }
 
 export interface TopicsView {
@@ -309,6 +377,8 @@ export interface UpdateDraftRequest {
   fields?: Record<string, string | null>;
   confirm?: string[];
   directions?: string[] | null;
+  undo_edits?: string[];
+  rule_answers?: Record<string, boolean>;
   save_profile?: boolean;
 }
 
@@ -319,6 +389,7 @@ export interface UploadResponse {
   error: string | null;
   page_count: number | null;
   created_at: string;
+  built_in: boolean;
   progress: DocumentProgress | null;
   duplicate: boolean;
   queued_ahead: number | null;

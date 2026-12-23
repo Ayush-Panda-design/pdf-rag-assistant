@@ -17,6 +17,8 @@ interface Props {
   setDraft: (text: string) => void;
   onUploaded: (document: UploadResponse) => void;
   onOpen: (id: string) => void;
+  /** Starts a new chat about a rulebook. Its earlier chats stay in the list there. */
+  onStart: (id: string) => void;
   inputRef: RefObject<HTMLTextAreaElement | null>;
 }
 
@@ -30,6 +32,30 @@ function statusText(document: DocumentView): string {
   if (document.status === "processing") return readingStatus(document);
   if (document.status === "failed") return "Couldn't be read";
   return document.page_count === null ? "Ready" : `${document.page_count} pages`;
+}
+
+/** Books that come with the app: nothing to upload, just ask. */
+function Books({ books, onOpen }: { books: DocumentView[]; onOpen: (id: string) => void }) {
+  return (
+    <section className="recent" aria-label="Rulebooks">
+      <h2 className="recent-title">Ask a rulebook, no upload needed</h2>
+      <ul className="recent-list">
+        {books.map((book) => (
+          <li key={book.id}>
+            <button type="button" className="recent-card" onClick={() => onOpen(book.id)}>
+              <Icon name="file" />
+              <span className="recent-name" title={book.filename}>
+                {book.filename}
+              </span>
+              <span className="recent-meta">
+                {book.status === "processing" ? "Being set up…" : `${book.page_count} pages`}
+              </span>
+            </button>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
 }
 
 /** The last few documents, so a returning visitor can pick up where they stopped. */
@@ -69,10 +95,12 @@ function Features() {
 }
 
 /** A new chat with no document yet. Whatever is typed here is kept for the chat that follows. */
-export function Home({ draft, setDraft, onUploaded, onOpen, inputRef }: Props) {
+export function Home({ draft, setDraft, onUploaded, onOpen, onStart, inputRef }: Props) {
   const { isGuest, openSignIn } = useAuth();
   const [needsDocument, setNeedsDocument] = useState(false);
-  const documents = useDocuments(!isGuest).data ?? [];
+  const all = useDocuments(!isGuest).data ?? [];
+  const books = all.filter((document) => document.built_in);
+  const documents = all.filter((document) => !document.built_in);
 
   return (
     <section className="home" aria-label="New chat">
@@ -95,9 +123,11 @@ export function Home({ draft, setDraft, onUploaded, onOpen, inputRef }: Props) {
         />
         {needsDocument && (
           <p role="status" className="message message-info">
-            Add a PDF first, then send. Your message is kept.
+            {books.length > 0 ? "Choose a rulebook below or add a PDF" : "Add a PDF"} first, then send.
+            Your message is kept.
           </p>
         )}
+        {books.length > 0 && <Books books={books} onOpen={onStart} />}
         <UploadPanel
           withSample
           onUploaded={onUploaded}

@@ -1,10 +1,18 @@
 import { useEffect, useMemo, useState } from "react";
 
-import { downloadDraft, useDraft, useRereadDraft, useUpdateDraft } from "../../api/drafts";
+import {
+  downloadDraft,
+  useChangeFormat,
+  useDraft,
+  useDraftTemplates,
+  useRereadDraft,
+  useUpdateDraft,
+} from "../../api/drafts";
 import type { DraftField, DraftIssue, DraftView } from "../../api/types";
 import { LoadingLines } from "../../components/Loading";
 import { describeError } from "../../lib/errors";
 import { DraftPreview } from "./DraftPreview";
+import { OpenPageButton } from "../documents/PageViewer";
 
 const STATUS_TEXT: Record<string, string> = {
   found: "From the order",
@@ -13,8 +21,6 @@ const STATUS_TEXT: Record<string, string> = {
   profile: "Your saved details",
   default: "Usual wording",
 };
-
-const INTERIM = new Set(["interim_order_date", "interim_order_text"]);
 
 function statusLine(field: DraftField): string {
   if (field.status === "found") return `From page ${field.page ?? "?"} of the order`;
@@ -47,7 +53,7 @@ function FieldRow({ field, value, confirmed, problem, onChange, onConfirm }: Fie
         ))}
       </select>
     ) : field.kind === "longtext" ? (
-      <textarea id={id} rows={3} value={value} onChange={(e) => onChange(e.target.value)} />
+      <textarea id={id} rows={value.length > 400 ? 12 : 3} value={value} onChange={(e) => onChange(e.target.value)} />
     ) : (
       <input
         id={id}
@@ -76,7 +82,7 @@ function FieldRow({ field, value, confirmed, problem, onChange, onConfirm }: Fie
         {field.status === "check" && (
           <label className="draft-confirm">
             <input type="checkbox" checked={confirmed} onChange={(e) => onConfirm(e.target.checked)} />
-            I have checked it against the order
+            {field.page ? "I have checked it against the order" : "I have checked it for this case"}
           </label>
         )}
       </div>
@@ -118,6 +124,112 @@ function Issues({ issues }: { issues: DraftIssue[] }) {
           </li>
         ))}
       </ul>
+    </section>
+  );
+}
+
+function Rules({
+  rules,
+  busy,
+  onAnswer,
+}: {
+  rules: DraftView["rules"];
+  busy: boolean;
+  onAnswer: (key: string, use: boolean) => void;
+}) {
+  if (rules.length === 0) return null;
+  return (
+    <section className="draft-group draft-rules" aria-labelledby="draft-rules-title">
+      <h2 id="draft-rules-title">Rules from the manual on this claim</h2>
+      <p className="hint">
+        Found by the AI in the scanned manual. Compare each one with the page before you rely on it;
+        whether it applies to the petitioner is your decision.
+      </p>
+      <ul>
+        {rules.map((rule, i) => (
+          <li key={i}>
+            <strong>{rule.provision ? `${rule.provision}, ${rule.law}` : rule.law}</strong>{" "}
+            <span className="source-page">p. {rule.page}</span>
+            {rule.states ? (
+              <p>It provides that {rule.states}.</p>
+            ) : rule.origin === "usual" ? (
+              <p>Named in the department&apos;s standard wording. This is where it starts.</p>
+            ) : (
+              <p>Used in wording you asked for in the chat.</p>
+            )}
+            {rule.origin === "doubt" && (
+              <div className="rule-question">
+                <p>
+                  <strong>Your decision is needed:</strong> {rule.question}
+                </p>
+                <div className="draft-row">
+                  <button type="button" className="button pill" disabled={busy} onClick={() => onAnswer(rule.key, true)}>
+                    Yes, use this rule
+                  </button>
+                  <button type="button" className="button pill" disabled={busy} onClick={() => onAnswer(rule.key, false)}>
+                    No, leave it out
+                  </button>
+                </div>
+              </div>
+            )}
+            <details>
+              <summary>Read the passage</summary>
+              <p className="draft-quote">{rule.excerpt}</p>
+            </details>
+            <OpenPageButton book={rule.book} page={rule.page} excerpt={rule.excerpt} />
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+const EDIT_LABEL = { remove: "Removed", replace: "Changed", add: "Added" } as const;
+
+/** What the officer changed in the format, in the chat: each can be undone, all are confirmed. */
+function Edits({
+  edits,
+  busy,
+  confirmed,
+  setConfirmed,
+  onUndo,
+}: {
+  edits: DraftView["edits"];
+  busy: boolean;
+  confirmed: boolean;
+  setConfirmed: (value: boolean) => void;
+  onUndo: (key: string) => void;
+}) {
+  if (edits.length === 0) {
+    return (
+      <p className="hint">
+        To remove, change or add a paragraph, ask for it in the chat, for example &ldquo;remove
+        paragraph 5&rdquo;.
+      </p>
+    );
+  }
+  return (
+    <section className="draft-group draft-rules" aria-labelledby="draft-edits-title">
+      <h2 id="draft-edits-title">Your changes to the format</h2>
+      <ul>
+        {edits.map((edit) => (
+          <li key={edit.key}>
+            <strong>{EDIT_LABEL[edit.action]}</strong>
+            <p className="draft-quote">
+              {edit.action === "remove" ? edit.was : [edit.heading, edit.text].filter(Boolean).join(": ")}
+            </p>
+            <button type="button" className="button pill" disabled={busy} onClick={() => onUndo(edit.key)}>
+              Undo
+            </button>
+          </li>
+        ))}
+      </ul>
+      {edits.some((edit) => !edit.confirmed) && (
+        <label className="draft-confirm">
+          <input type="checkbox" checked={confirmed} onChange={(e) => setConfirmed(e.target.checked)} />
+          I have read these changes and they are right
+        </label>
+      )}
     </section>
   );
 }
@@ -200,6 +312,8 @@ export function DraftEditor({ id, onBack }: { id: string; onBack: () => void }) 
   const query = useDraft(id);
   const update = useUpdateDraft(id);
   const reread = useRereadDraft(id);
+  const templates = useDraftTemplates().data ?? [];
+  const changeFormat = useChangeFormat(id);
   const [edits, setEdits] = useState<Record<string, string>>({});
   const [confirm, setConfirm] = useState<Set<string>>(new Set());
   const [directions, setDirections] = useState<string[] | null>(null);
@@ -226,11 +340,16 @@ export function DraftEditor({ id, onBack }: { id: string; onBack: () => void }) 
   if (!draft) return <LoadingLines label="Opening the draft…" lines={6} />;
 
   const valueOf = (field: DraftField) => edits[field.name] ?? field.value ?? "";
-  const interim = edits.interim_order ?? draft.fields.find((f) => f.name === "interim_order")?.value;
+  /** Some fields are asked for only after a certain answer, such as the date of a stay. */
+  const applies = (field: DraftField) => {
+    if (!field.only_if_field) return true;
+    const other = draft.fields.find((f) => f.name === field.only_if_field);
+    return other !== undefined && field.only_if_values.includes(valueOf(other));
+  };
   const dirty = Object.keys(edits).length > 0 || confirm.size > 0 || directions !== null;
   const problems = new Map<string, DraftIssue>();
   for (const issue of draft.issues) for (const name of issue.fields) if (!problems.has(name)) problems.set(name, issue);
-  const saveError = update.error ?? reread.error;
+  const saveError = update.error ?? reread.error ?? changeFormat.error;
 
   function save() {
     if (!draft) return;
@@ -269,9 +388,34 @@ export function DraftEditor({ id, onBack }: { id: string; onBack: () => void }) 
         )}
       </header>
       <p className="banner banner-info">
-        The AI only copies facts from the order; the wording is the department's format. Every
-        value shows where it came from. Read the whole draft before it is sworn.
+        {draft.pages_total === null
+          ? "This draft was made without a court order: the facts are only what you gave. "
+          : "The facts are copied from the order. "}
+        The rules come from the manual and the wording is the
+        department's format. Every value shows where it came from. Read the whole draft before it is sworn or signed.
       </p>
+      {templates.length > 1 && (
+        <div className="draft-format">
+          <label htmlFor="draft-format">Format</label>
+          <select
+            id="draft-format"
+            value={draft.template}
+            disabled={dirty || changeFormat.isPending}
+            onChange={(e) => changeFormat.mutate({ revision: draft.revision, template: e.target.value })}
+          >
+            {templates.map((t) => (
+              <option key={t.id} value={t.id}>
+                {t.title}
+              </option>
+            ))}
+          </select>
+          <p className="hint">
+            {dirty
+              ? "Save your changes before changing the format."
+              : `${templates.find((t) => t.id === draft.template)?.when ?? ""} If this does not fit the case, pick another: what you entered is kept.`}
+          </p>
+        </div>
+      )}
       <Issues issues={draft.issues} />
 
       <div className="draft-columns">
@@ -282,11 +426,28 @@ export function DraftEditor({ id, onBack }: { id: string; onBack: () => void }) 
             save();
           }}
         >
+          <Rules
+            rules={draft.rules}
+            busy={dirty || update.isPending}
+            onAnswer={(key, use) => update.mutate({ revision: draft.revision, rule_answers: { [key]: use } })}
+          />
+          <Edits
+            edits={draft.edits}
+            busy={dirty || update.isPending}
+            confirmed={confirm.has("edits")}
+            setConfirmed={(checked) => {
+              const next = new Set(confirm);
+              if (checked) next.add("edits");
+              else next.delete("edits");
+              setConfirm(next);
+            }}
+            onUndo={(key) => update.mutate({ revision: draft.revision, undo_edits: [key] })}
+          />
           {groups.map(([group, fields]) => (
             <fieldset key={group} className="draft-group">
               <legend>{group}</legend>
               {fields
-                .filter((f) => !INTERIM.has(f.name) || interim === "yes")
+                .filter(applies)
                 .map((field) => (
                   <FieldRow
                     key={field.name}
@@ -327,7 +488,7 @@ export function DraftEditor({ id, onBack }: { id: string; onBack: () => void }) 
             <button type="submit" className="button button-primary pill" disabled={!dirty || update.isPending}>
               {update.isPending ? "Saving…" : "Save changes"}
             </button>
-            <button
+            {draft.pages_total !== null && <button
               type="button"
               className="button pill"
               disabled={dirty || reread.isPending}
@@ -335,7 +496,7 @@ export function DraftEditor({ id, onBack }: { id: string; onBack: () => void }) 
               onClick={() => reread.mutate(draft.revision)}
             >
               {reread.isPending ? "Reading the order…" : "Read the order again"}
-            </button>
+            </button>}
           </div>
           {saveError && (
             <p role="alert" className="draft-error">

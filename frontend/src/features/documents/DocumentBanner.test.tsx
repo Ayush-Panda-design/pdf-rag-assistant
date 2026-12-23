@@ -19,7 +19,7 @@ describe("a document being read", () => {
     const document = { ...reading, progress: { percent: 21, paused: true } };
     render(<DocumentBanner document={document} />);
     expect(screen.getByRole("status")).toHaveTextContent("paused at 21%");
-    expect(screen.getByRole("status")).toHaveTextContent("carries on by itself");
+    expect(screen.getByRole("status")).toHaveTextContent("carry on by itself");
     expect(readingStatus(document)).toBe("Paused at 21%");
   });
 

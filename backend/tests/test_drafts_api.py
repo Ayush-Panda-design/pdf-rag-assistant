@@ -233,7 +233,7 @@ def test_a_completed_draft_downloads_as_the_department_s_affidavit(
             text("SELECT kind, prompt_version, conversation_id FROM generations")
         ).one()
     assert exported == 1
-    assert tuple(record) == ("draft_extract", "draft-extract-v1", None)
+    assert tuple(record) == ("draft_extract", "draft-extract-v3", None)
 
 
 def test_nothing_is_downloaded_while_something_blocks(
@@ -379,9 +379,11 @@ def test_a_pdf_still_being_read_cannot_be_drafted(client: TestClient, tmp_path: 
 
 
 def test_templates_are_listed(client: TestClient) -> None:
-    assert client.get(f"{API}/drafts/templates").json() == [
-        {
-            "id": "show_cause_wa_pending",
-            "title": "Show-cause affidavit: contempt case, writ appeal pending",
-        }
+    listed = client.get(f"{API}/drafts/templates").json()
+    assert [t["id"] for t in listed] == [
+        "show_cause_wa_pending",
+        "show_cause_wa_pending_rules",
+        "show_cause_order_set_aside",
+        "speaking_order",
     ]
+    assert all(t["title"] and t["when"] for t in listed)

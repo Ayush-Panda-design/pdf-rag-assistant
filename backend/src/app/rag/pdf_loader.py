@@ -6,6 +6,7 @@ from typing import Any
 import pymupdf
 
 from app.core.errors import EncryptedPdf, InvalidPdf, NoExtractableText, TooManyPages
+from app.rag.page_layout import read_facing_pages
 from app.rag.ports import ExtractedPage
 
 
@@ -79,10 +80,12 @@ class PyMuPdfLoader:
 
     def load(self, path: Path) -> list[ExtractedPage]:
         with _open(path, self._max_pages) as document:
-            pages: list[ExtractedPage] = []
             try:
-                for index, page in enumerate(document, start=1):
-                    pages.append(ExtractedPage(index, _page_text(page)))
+                facing = read_facing_pages(document) or [None] * document.page_count
+                pages = [
+                    ExtractedPage(index, _page_text(page) if text is None else text)
+                    for index, (page, text) in enumerate(zip(document, facing, strict=True), 1)
+                ]
             except Exception as exc:
                 raise InvalidPdf("The PDF could not be read.") from exc
 

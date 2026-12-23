@@ -273,6 +273,31 @@ def test_breaks_the_model_already_made_are_not_doubled() -> None:
     assert render_letter(check.segments).startswith("Anil Kapoor\nTo,\nThe Secretary\nDear Sir,")
 
 
+def test_each_paragraph_the_model_marks_begins_on_its_own() -> None:
+    first = "Under Rule 14(1), leave is granted for up to ninety days in all."
+    second = "Under Rule 14(3), leave salary equals the pay drawn at the time."
+    segments = [
+        seg("USER", "Wednesday, 23 December 2026"),
+        seg("FORMAL", "Subject: Leave rules Sir,"),
+        seg("DOC", first, "S1").model_copy(update={"starts_paragraph": True}),
+        seg("DOC", second, "S1").model_copy(update={"starts_paragraph": True}),
+        seg("FORMAL", "It is for your information.").model_copy(update={"starts_paragraph": True}),
+    ]
+    checked = check_letter(letter("ready", None, *segments), [item("S1")], "23 December 2026")
+    assert render_letter(checked.segments) == (
+        "23 December 2026\nSubject: Leave rules\n\nSir,\n\n"
+        f"{first}\n\n{second} It is for your information."
+    )
+
+
+def test_a_question_names_the_sources_that_raise_it() -> None:
+    asked = letter("needs_info", ["Which post?"])
+    checked = check_letter(
+        asked.model_copy(update={"question_sources": ["S1", "S9"]}), [item("S1")], ""
+    )
+    assert [i.source_id for i in checked.asked_from] == ["S1"]
+
+
 def test_numbers_the_user_typed_are_allowed_in_user_segments() -> None:
     segments = [seg("DOC", "A rule.", "S2"), seg("USER", "From 3 March until 7 March.")]
     assert check_letter(letter("ready", None, *segments), CONTEXT, USER_TEXT).status == "ready"
@@ -472,3 +497,37 @@ def test_classifier_returns_the_models_choice_and_usage(answer: str) -> None:
     result = IntentClassifier(llm=llm).classify("anything", pending_letter=False)
     assert (result.intent, result.model, result.tokens_in) == (answer, "fake-llm", 10)
     assert len(intent_calls(llm)) == 1
+
+
+def test_nothing_follows_the_date_the_salutation_or_the_closing_on_one_line() -> None:
+    """Regression: "23 December 2026 The President of ..." and "Dear President, I am writing"."""
+    segments = [
+        seg("USER", "Asha\nCuttack"),
+        seg("USER", "\n3 March 2026"),
+        seg("USER", "The President of the School Committee\nExample High School"),
+        seg("USER", "\nSubject: School improvement fund"),
+        seg("FORMAL", "\n\nDear President,"),
+        seg("DOC", "I ask that the rule be followed.", "S1"),
+        seg("USER", "Please reply soon."),
+        seg("FORMAL", "\n\nYours sincerely,"),
+        seg("USER", "Asha"),
+    ]
+    check = check_letter(letter("ready", None, *segments), CONTEXT, "Asha 3 March 2026")
+    assert render_letter(check.segments) == (
+        "Asha\nCuttack\n3 March 2026\nThe President of the School Committee\n"
+        "Example High School\nSubject: School improvement fund\n\nDear President,\n\n"
+        "I ask that the rule be followed. Please reply soon.\n\nYours sincerely,\nAsha"
+    )
+
+
+def test_a_sentence_that_only_mentions_a_date_or_a_greeting_is_not_split() -> None:
+    segments = [
+        seg("DOC", "The rule applies from 3 March 2026", "S1"),
+        seg("USER", "to my request."),
+        seg("FORMAL", "Thanking you for your time,"),
+        seg("USER", "I am Asha."),
+    ]
+    check = check_letter(letter("ready", None, *segments), CONTEXT, "Asha 3 March 2026")
+    assert render_letter(check.segments).startswith(
+        "The rule applies from 3 March 2026 to my request."
+    )

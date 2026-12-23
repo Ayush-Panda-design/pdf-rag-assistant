@@ -3,6 +3,7 @@ import { Fragment } from "react";
 import type { ChatResponse, LetterSegment, LetterTag } from "../../api/types";
 import { CitationList, pageLabel } from "./CitationList";
 import { CopyButton } from "./CopyButton";
+import { DownloadLetterButton } from "./DownloadLetterButton";
 
 const TAG_LABEL: Record<LetterTag, string> = {
   DOC: "From the document",
@@ -65,6 +66,7 @@ export function LetterView({ response }: { response: ChatResponse }) {
           </Fragment>
         ))}
       </div>
+      <DownloadLetterButton messageId={response.message_id} />
       <CopyButton text={response.answer} label="Copy letter" />
       <CitationList citations={response.citations} />
     </div>

@@ -7,6 +7,7 @@ import type { ChatHistory, DocumentView } from "./api/types";
 import { AuthContext } from "./features/auth/AuthContext";
 import {
   apiError,
+  BOOK,
   chatResponse,
   CITATION,
   fakeTopics,
@@ -64,6 +65,49 @@ describe("with no document selected", () => {
     );
     renderWithClient(<App />);
     await waitFor(() => expect(localStorage.getItem("pdfrag.selectedDocument")).toBeNull());
+  });
+});
+
+describe("a book built into the app", () => {
+  const withBook = (documents: DocumentView[]) =>
+    installFakeApi((call) => {
+      if (call.path === "/documents") return { json: documents };
+      if (call.path.startsWith("/chat/history")) return { json: { conversation_id: null, items: [] } };
+      const found = documents.find((d) => call.path === `/documents/${d.id}`);
+      if (found) return { json: found };
+      throw new Error(`unexpected request: ${call.method} ${call.path}`);
+    });
+
+  it("is offered on the new-chat page and opens without an upload", async () => {
+    withBook([BOOK]);
+    renderWithClient(<App />);
+    const books = await screen.findByRole("region", { name: "Rulebooks" });
+    expect(screen.queryByRole("region", { name: "Recent documents" })).not.toBeInTheDocument();
+    await userEvent.setup().click(within(books).getByRole("button", { name: /The Example Manual/ }));
+    expect(await screen.findByRole("heading", { name: "The Example Manual" })).toBeInTheDocument();
+    expect(message()).toBeEnabled();
+    expect(screen.queryByRole("button", { name: "Draft affidavit" })).not.toBeInTheDocument();
+  });
+
+  it("is listed apart from the person's own documents", async () => {
+    withBook([BOOK, READY_DOC]);
+    renderWithClient(<App />);
+    const books = await screen.findByRole("navigation", { name: "Rulebooks" });
+    expect(within(books).getByRole("button", { name: "The Example Manual" })).toBeInTheDocument();
+    const own = screen.getByRole("navigation", { name: "Your documents" });
+    expect(within(own).getByRole("button", { name: "policy.pdf" })).toBeInTheDocument();
+    expect(within(own).queryByRole("button", { name: "The Example Manual" })).not.toBeInTheDocument();
+    const recent = screen.getByRole("region", { name: "Recent documents" });
+    expect(within(recent).queryByText("The Example Manual")).not.toBeInTheDocument();
+  });
+
+  it("suggests the book when a message is sent with nothing open", async () => {
+    withBook([BOOK]);
+    renderWithClient(<App />);
+    await screen.findByRole("region", { name: "Rulebooks" });
+    await ask(userEvent.setup(), "When may I appeal?");
+    expect(screen.getByText(/Choose a rulebook below or add a PDF/)).toBeInTheDocument();
+    expect(message()).toHaveValue("When may I appeal?");
   });
 });
 
@@ -202,15 +246,14 @@ describe("asking questions", () => {
     backend(() => ({
       json: chatResponse({
         kind: "insufficient_context",
-        answer: "I can't find this in the uploaded document, so I can't answer it.",
+        answer: "I looked through this document and didn't find anything on that.",
         citations: [],
       }),
     }));
     renderWithClient(<App />);
     await ask(userEvent.setup(), "Who won the World Cup?");
 
-    expect(await screen.findByText("Not found in the document")).toBeInTheDocument();
-    expect(screen.getByText(/can't find this in the uploaded document/)).toBeInTheDocument();
+    expect(await screen.findByText(/didn't find anything on that/)).toBeInTheDocument();
     expect(screen.queryByText("Sources")).not.toBeInTheDocument();
   });
 
@@ -250,7 +293,7 @@ describe("writing a letter", () => {
     renderWithClient(<App />);
     await ask(userEvent.setup(), "Write a letter");
     expect(await screen.findByText("Letter not finished")).toBeInTheDocument();
-    expect(screen.queryByText("Not found in the document")).not.toBeInTheDocument();
+    expect(screen.queryByText(/didn't find anything/)).not.toBeInTheDocument();
   });
 
   it("asks for missing details, then shows the finished letter", async () => {
@@ -289,7 +332,7 @@ describe("when something goes wrong", () => {
 
     await ask(user, "How many days?");
     const alert = await screen.findByRole("alert");
-    expect(alert).toHaveTextContent("The AI service is busy right now");
+    expect(alert).toHaveTextContent("The assistant is busy right now");
     expect(alert).toHaveTextContent("req-123");
 
     await user.click(screen.getByRole("button", { name: "Try again" }));
@@ -305,7 +348,7 @@ describe("when something goes wrong", () => {
     renderWithClient(<App />);
     await ask(userEvent.setup(), "Anything");
 
-    expect(await screen.findByRole("alert")).toHaveTextContent("different AI model");
+    expect(await screen.findByRole("alert")).toHaveTextContent("needs to be added again");
     expect(screen.queryByRole("button", { name: "Try again" })).not.toBeInTheDocument();
   });
 
@@ -324,7 +367,7 @@ describe("when something goes wrong", () => {
 
     // One resend with the same Idempotency-Key, a second later, before giving up.
     expect(await screen.findByRole("alert", {}, { timeout: 3000 })).toHaveTextContent(
-      "Couldn't reach the server",
+      "Couldn't connect",
     );
     expect(chatCalls).toBe(2);
   });
@@ -398,7 +441,7 @@ describe("small talk", () => {
     await ask(user, "hi");
     expect(await screen.findByText("Hello! Ask me anything.")).toBeInTheDocument();
     expect(screen.queryByText("Which one do you mean?")).not.toBeInTheDocument();
-    expect(screen.queryByText("Not found in the document")).not.toBeInTheDocument();
+    expect(screen.queryByText(/didn't find anything/)).not.toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "Parking" }));
     expect(await screen.findByText("Twenty days.")).toBeInTheDocument();
@@ -504,7 +547,7 @@ describe("the sidebar", () => {
     await ask(user, "First question");
     await screen.findByText("Twenty days.");
 
-    await user.click(screen.getByRole("button", { name: "Start over" }));
+    await user.click(screen.getByRole("button", { name: "Start a new chat" }));
     expect(screen.queryByText("Twenty days.")).not.toBeInTheDocument();
     await ask(user, "Second question");
     await screen.findByText("Twenty days.");
@@ -550,16 +593,18 @@ describe("saved chats", () => {
   const saved: ChatHistory = {
     conversation_id: "conv-9",
     items: [
-      { role: "user", text: "How many days?", response: null },
+      { role: "user", text: "How many days?", order: null, response: null },
       {
         role: "assistant",
         text: "Twenty days.",
+        order: null,
         response: chatResponse({ conversation_id: "conv-9", message_id: "msg-9" }),
       },
-      { role: "user", text: "Write a letter", response: null },
+      { role: "user", text: "Write a letter", order: null, response: null },
       {
         role: "assistant",
         text: "Dear Sir",
+        order: null,
         response: chatResponse({
           kind: "letter_ready",
           answer: "Dear Sir, thank you.",
@@ -585,7 +630,7 @@ describe("saved chats", () => {
     expect(screen.getByText("Twenty days.")).toBeInTheDocument();
     expect(screen.getByTestId("letter-body")).toHaveTextContent("Dear Sir, thank you.");
     expect(screen.queryByText("Ask about this document")).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Start over" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Start a new chat" })).toBeInTheDocument();
 
     await ask(user, "And the notice period?");
     await screen.findAllByText("Twenty days.");
@@ -621,6 +666,7 @@ describe("saved chats", () => {
         {
           role: "assistant",
           text: "Dear Sir",
+          order: null,
           response: chatResponse({ kind: "letter_ready", answer: "Dear Sir, old letter.", citations: [], letter: null }),
         },
       ],

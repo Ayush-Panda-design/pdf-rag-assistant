@@ -3,7 +3,7 @@ import { render } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { vi } from "vitest";
 
-import type { ChatResponse, Citation, DocumentView } from "../api/types";
+import type { ChatListItem, ChatResponse, Citation, DocumentView } from "../api/types";
 
 export function renderWithClient(ui: ReactElement) {
   const client = new QueryClient({
@@ -35,10 +35,14 @@ export const USAGE = {
 /** Starter topics the fake backend offers for any document; set per test, cleared after each. */
 export const fakeTopics: string[] = [];
 
+/** Earlier chats the fake backend lists for any document; set per test, cleared after each. */
+export const fakeChats: ChatListItem[] = [];
+
 /** Background requests the whole app makes. With `withBackground` they are answered here. */
 function ambient(path: string): Reply | null {
   if (path === "/auth/usage") return { json: USAGE };
   if (path.endsWith("/topics")) return { json: { topics: fakeTopics } };
+  if (path.startsWith("/chat/conversations")) return { json: fakeChats };
   return null;
 }
 
@@ -78,6 +82,16 @@ export const READY_DOC: DocumentView = {
   page_count: 3,
   progress: null,
   created_at: "2026-01-01T00:00:00Z",
+  built_in: false,
+};
+
+/** A book that comes with the app. */
+export const BOOK: DocumentView = {
+  ...READY_DOC,
+  id: "book-1",
+  filename: "The Example Manual",
+  page_count: 555,
+  built_in: true,
 };
 
 export const CITATION: Citation = {
@@ -86,6 +100,8 @@ export const CITATION: Citation = {
   page_start: 1,
   page_end: 1,
   section: "Annual Leave",
+  book: null,
+  document_id: null,
   excerpt: "Every full-time employee is entitled to twenty days of paid annual leave.",
 };
 
@@ -99,8 +115,10 @@ export function chatResponse(overrides: Partial<ChatResponse> = {}): ChatRespons
     questions: [],
     letter: null,
     options: [],
+    rule_question: null,
     issues: [],
     interpreted_as: null,
+    draft: null,
     conversation_id: "conv-1",
     message_id: "msg-1",
     ...overrides,

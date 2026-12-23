@@ -11,23 +11,44 @@ import json
 from pydantic import BaseModel
 
 from app.prompt import (
+    BOOK_SEARCH_PROMPT_VERSION,
+    BOOK_SEARCH_SYSTEM_PROMPT,
+    BOOK_SKIM_PROMPT_VERSION,
+    BOOK_SKIM_SYSTEM_PROMPT,
+    DRAFT_ANSWER_PROMPT_VERSION,
+    DRAFT_ANSWER_SYSTEM_PROMPT,
+    FORMAT_PICK_PROMPT_VERSION,
+    FORMAT_PICK_SYSTEM_PROMPT,
     INTENT_PROMPT_VERSION,
     INTENT_SYSTEM_PROMPT,
     LETTER_PROMPT_VERSION,
+    LETTER_RULEBOOK_RULE,
     LETTER_SYSTEM_PROMPT,
     PROMPT_VERSION,
     QA_CLARIFY_RULE,
     QA_NO_CLARIFY_RULE,
     QA_SYSTEM_PROMPT,
+    RULE_PICK_PROMPT_VERSION,
+    RULE_PICK_SYSTEM_PROMPT,
+    BookSearch,
+    BookSkim,
+    DraftAnswers,
+    FormatPick,
     IntentOutput,
     LetterModelOutput,
     QAModelOutput,
+    RulePick,
 )
 
 PINNED = {
-    "qa-v9": "a14ac9a45ea2a24ca8a52ca9eb854ce28c64cbc46159c72d7ca1d242c8f63267",
-    "letter-v7": "58808a6228dd6f25c7d78d0329d23ecb071b8f84d4ed11f85c45483ebc79c601",
-    "intent-v5": "17c1c2d3540d942b32f7bc161f653537f0dd075de7eb5134798931ef9cc9eff6",
+    "book-skim-v1": "6f92dfb4c7bce59c2ab156d3fe839eb659f2b21355e53254df10811e8c7f0019",
+    "book-search-v1": "3f98e88fdd5ee6e260a3a3669d1a031abebd9a4fbe32cb6bc76a3b6fffd03ac0",
+    "format-pick-v1": "145b8c926e700cbd59ddfa6290a9bb3dfe32f4e560613efb9711d38bf58a3556",
+    "qa-v12": "f831d6c7dd9ca3c72bcd5076d98bde51782156431f9fe60431f65b12e6921bd4",
+    "letter-v9": "9c17feca7c257fc37372587358b4bfd182da8e6f32a58d4d10cfc467236dd429",
+    "draft-answer-v2": "6960d5c6d6d5907f8f5504aa3261fd0dad70c9a7f85aef7d5850c28d3c4e7007",
+    "rule-pick-v2": "c7b9fb3d61c4f09d127b709af799669feea6f1caf1760f7fd6ab3e26964ba49e",
+    "intent-v7": "976570dfb8d82b94fe272e273912b8869e172a228253421dd6786fab1346425e",
 }
 
 
@@ -43,7 +64,14 @@ def test_each_prompt_version_names_exactly_one_prompt_and_schema() -> None:
         PROMPT_VERSION: _fingerprint(
             QA_SYSTEM_PROMPT + QA_CLARIFY_RULE + QA_NO_CLARIFY_RULE, QAModelOutput
         ),
-        LETTER_PROMPT_VERSION: _fingerprint(LETTER_SYSTEM_PROMPT, LetterModelOutput),
+        LETTER_PROMPT_VERSION: _fingerprint(
+            LETTER_SYSTEM_PROMPT + LETTER_RULEBOOK_RULE, LetterModelOutput
+        ),
+        DRAFT_ANSWER_PROMPT_VERSION: _fingerprint(DRAFT_ANSWER_SYSTEM_PROMPT, DraftAnswers),
+        RULE_PICK_PROMPT_VERSION: _fingerprint(RULE_PICK_SYSTEM_PROMPT, RulePick),
+        FORMAT_PICK_PROMPT_VERSION: _fingerprint(FORMAT_PICK_SYSTEM_PROMPT, FormatPick),
+        BOOK_SEARCH_PROMPT_VERSION: _fingerprint(BOOK_SEARCH_SYSTEM_PROMPT, BookSearch),
+        BOOK_SKIM_PROMPT_VERSION: _fingerprint(BOOK_SKIM_SYSTEM_PROMPT, BookSkim),
         INTENT_PROMPT_VERSION: _fingerprint(INTENT_SYSTEM_PROMPT, IntentOutput),
     }
     for version, digest in current.items():

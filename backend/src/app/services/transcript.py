@@ -1,9 +1,10 @@
 """Which earlier messages belong to the letter currently being drafted. Pure, no database."""
 
+import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass
 
-from app.prompt import TranscriptTurn
+from app.prompt import APPEAL_QUESTION, FORMAT_QUESTION, TranscriptTurn
 
 
 @dataclass(frozen=True)
@@ -11,6 +12,8 @@ class HistoryItem:
     role: str  # "user" | "assistant"
     kind: str | None
     content: str
+    draft_id: uuid.UUID | None = None  # the court document this reply prepared or changed
+    order_id: uuid.UUID | None = None  # the court order attached to this message
 
 
 # The letter is still open after these: more details or "try again" continue it.
@@ -44,6 +47,45 @@ def finished_letter(history: Sequence[HistoryItem]) -> bool:
     return any(i.role == "assistant" and i.kind == "letter_ready" for i in history)
 
 
+def attached_order(history: Sequence[HistoryItem]) -> uuid.UUID | None:
+    """The court order last attached in this conversation."""
+    return next((i.order_id for i in reversed(history) if i.order_id is not None), None)
+
+
+def open_draft(history: Sequence[HistoryItem]) -> uuid.UUID | None:
+    """The court document the last reply was about: the next message probably completes it."""
+    return history[-1].draft_id if history else None
+
+
+def latest_draft(history: Sequence[HistoryItem]) -> uuid.UUID | None:
+    """The court document to change, when it is the last thing written in this conversation."""
+    for item in reversed(history):
+        if item.draft_id is not None or item.kind == "letter_ready":
+            return item.draft_id
+    return None
+
+
+def open_format_question(history: Sequence[HistoryItem]) -> tuple[str, list[str]] | None:
+    """The question about a court document's format that is waiting for an answer, and what the
+    officer has written towards it so far; None if the last reply was something else."""
+    said: list[str] = []
+    question: str | None = None
+    for item in reversed(history):
+        if item.role == "user":
+            said.append(item.content)
+            continue
+        if not _asks_format(item):
+            break
+        question = question or item.content
+    if question is None or history[-1].role != "assistant":
+        return None
+    return question, said[::-1]
+
+
+def _asks_format(item: HistoryItem) -> bool:
+    return item.kind == "clarification" and item.content in (FORMAT_QUESTION, APPEAL_QUESTION)
+
+
 def letter_transcript(
     history: Sequence[HistoryItem], message: str, *, editing: bool = False
 ) -> list[TranscriptTurn]:
@@ -63,7 +105,7 @@ def letter_transcript(
             if item.role != "assistant" or item.kind != "letter_ready":
                 continue
             seeking = False
-        elif item.role == "assistant" and item.kind not in _OPEN_LETTER:
+        elif item.role == "assistant" and item.kind not in _OPEN_LETTER and not _asks_format(item):
             break
         run.append(item)
         seeking = item.role == "user" and item.kind == LETTER_EDIT

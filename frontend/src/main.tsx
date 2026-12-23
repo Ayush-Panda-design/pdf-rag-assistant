@@ -3,6 +3,7 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 
 import App from "./App";
+import { ErrorBoundary } from "./components/ErrorBoundary";
 import { AuthGate } from "./features/auth/AuthGate";
 import { createQueryClient } from "./queryClient";
 import "./styles/index.css";
@@ -13,9 +14,11 @@ if (!root) throw new Error("Missing #root element");
 createRoot(root).render(
   <StrictMode>
     <QueryClientProvider client={createQueryClient()}>
-      <AuthGate>
-        <App />
-      </AuthGate>
+      <ErrorBoundary>
+        <AuthGate>
+          <App />
+        </AuthGate>
+      </ErrorBoundary>
     </QueryClientProvider>
   </StrictMode>,
 );

@@ -1,6 +1,6 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { chatResponse, CITATION } from "../../test/utils";
 import { LetterView, separator } from "./LetterView";
@@ -73,6 +73,38 @@ describe("LetterView", () => {
     render(<LetterView response={LETTER} />);
     expect(screen.getByText("Sources")).toBeInTheDocument();
     expect(screen.getByText("Annual Leave")).toBeInTheDocument();
+  });
+
+  describe("download", () => {
+    afterEach(() => vi.restoreAllMocks());
+
+    it("saves the letter as a Word file under the name the server gives", async () => {
+      const fetched = vi.spyOn(globalThis, "fetch").mockResolvedValue(
+        new Response("docx", {
+          headers: { "Content-Disposition": "attachment; filename*=UTF-8''Letter%20-%20Leave.docx" },
+        }),
+      );
+      URL.createObjectURL = vi.fn(() => "blob:letter");
+      URL.revokeObjectURL = vi.fn();
+      const names: string[] = [];
+      vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) {
+        names.push(this.download);
+      });
+      render(<LetterView response={LETTER} />);
+      await userEvent.setup().click(screen.getByRole("button", { name: "Download Word file" }));
+      await vi.waitFor(() => expect(names).toEqual(["Letter - Leave.docx"]));
+      expect(String(fetched.mock.calls[0]?.[0])).toMatch(
+        new RegExp(`/chat/messages/${LETTER.message_id}/letter\\.docx$`),
+      );
+    });
+
+    it("says so when the download fails", async () => {
+      vi.spyOn(globalThis, "fetch").mockRejectedValue(new TypeError("offline"));
+      render(<LetterView response={LETTER} />);
+      await userEvent.setup().click(screen.getByRole("button", { name: "Download Word file" }));
+      expect(await screen.findByRole("alert")).toHaveTextContent("Couldn't connect");
+      expect(screen.getByRole("button", { name: "Download Word file" })).toBeEnabled();
+    });
   });
 
   it("copies the whole letter", async () => {

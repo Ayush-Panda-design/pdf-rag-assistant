@@ -5,7 +5,7 @@ Usage (from the backend folder, with the database running):
     uv run python -m eval.ablation --pdf path/to/policy.pdf --questions eval/questions.jsonl
 
 --fake-embedder uses offline hashed vectors: it checks the plumbing but says nothing about real
-embedding quality. Run without it (needs GEMINI_* in .env) for numbers worth reporting.
+embedding quality. Run without it (needs the AI settings in .env) for numbers worth reporting.
 """
 
 import argparse

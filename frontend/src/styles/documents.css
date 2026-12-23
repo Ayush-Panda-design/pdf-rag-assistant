@@ -228,7 +228,7 @@
   margin-left: auto;
 }
 
-.chat-draft + .chat-restart {
+.chat-draft + .chat-actions {
   margin-left: 0;
 }
 
@@ -296,6 +296,15 @@
   color: var(--muted);
 }
 
+.draft-format {
+  display: grid;
+  gap: 0.35rem;
+}
+
+.draft-format select {
+  max-width: 40rem;
+}
+
 .draft-list {
   list-style: none;
   padding: 0;
@@ -354,6 +363,7 @@
 
 .draft-field input,
 .draft-field select,
+.draft-format select,
 .draft-field textarea,
 .draft-group textarea {
   font: inherit;
@@ -559,4 +569,26 @@
   border: 1px solid #333;
   padding: 4px 6px;
   vertical-align: top;
+}
+
+.draft-rules h2 {
+  font-size: 1rem;
+  margin: 0 0 6px;
+}
+
+.draft-rules ul {
+  display: grid;
+  gap: 14px;
+  list-style: none;
+  margin: 10px 0 0;
+  padding: 0;
+}
+
+.draft-rules li p {
+  margin: 4px 0;
+}
+
+.draft-rules summary {
+  color: var(--accent);
+  cursor: pointer;
 }

@@ -1,16 +1,20 @@
-"""Document use cases: reading and deleting. Everything is scoped to the calling owner."""
+"""Document use cases: reading and deleting. Everything is scoped to the calling owner, who may
+also read the books built into the app."""
 
 import logging
 import uuid
+from collections.abc import Mapping, Sequence
 
 from sqlalchemy.orm import Session
 
-from app.core.errors import StorageUnavailable
+from app.core.errors import NotFoundError, StorageUnavailable
+from app.rag.library import BookPages
 from app.repositories.chunks import ChunkRepository
 from app.repositories.documents import DocumentRepository
+from app.repositories.drafts import DocumentPageRepository
 from app.repositories.jobs import PostgresJobQueue
 from app.repositories.outbox import OutboxRepository
-from app.schemas.documents import DocumentProgress, DocumentView
+from app.schemas.documents import DocumentProgress, DocumentView, PageView
 from app.services.suggestions import suggest_topics
 from app.storage.ports import FileStorage
 from app.workflow.events import DOCUMENT_DELETED
@@ -19,7 +23,16 @@ logger = logging.getLogger(__name__)
 
 
 class DocumentService:
-    def __init__(self, session: Session, storage: FileStorage) -> None:
+    def __init__(
+        self,
+        session: Session,
+        storage: FileStorage,
+        *,
+        book_topics: Mapping[uuid.UUID, Sequence[str]] | None = None,
+        book_pages: BookPages | None = None,
+    ) -> None:
+        self._book_topics = book_topics or {}
+        self._book_pages = book_pages
         self._session = session
         self._documents = DocumentRepository(session)
         self._chunks = ChunkRepository(session)
@@ -27,7 +40,7 @@ class DocumentService:
 
     def get(self, *, owner_id: str, document_id: uuid.UUID) -> DocumentView:
         document = DocumentView.model_validate(
-            self._documents.get(owner_id=owner_id, document_id=document_id)
+            self._documents.get_readable(owner_id=owner_id, document_id=document_id)
         )
         return self._with_progress([document])[0]
 
@@ -35,7 +48,7 @@ class DocumentService:
         return self._with_progress(
             [
                 DocumentView.model_validate(d)
-                for d in self._documents.list_for_owner(owner_id=owner_id)
+                for d in self._documents.list_readable(owner_id=owner_id)
             ]
         )
 
@@ -58,10 +71,25 @@ class DocumentService:
 
     def topics(self, *, owner_id: str, document_id: uuid.UUID) -> list[str]:
         """Section headings worth asking about, shown as starter questions for this document."""
-        self._documents.get(owner_id=owner_id, document_id=document_id)  # 404 if not theirs
+        self._documents.get_readable(owner_id=owner_id, document_id=document_id)  # or 404
+        if document_id in self._book_topics:
+            return list(self._book_topics[document_id])
         return suggest_topics(
             self._chunks.section_labels(owner_id=owner_id, document_id=document_id)
         )
+
+    def page(self, *, owner_id: str, document_id: uuid.UUID, page: int) -> PageView:
+        document = self._documents.get_readable(owner_id=owner_id, document_id=document_id)
+        if document.owner_id != owner_id:
+            text = self._book_pages.text(document_id, page) if self._book_pages else None
+        else:
+            pages = DocumentPageRepository(self._session).pages(
+                owner_id=owner_id, document_id=document_id
+            )
+            text = dict(pages).get(page)
+        if text is None:
+            raise NotFoundError("Page not found.")
+        return PageView(page=page, page_count=document.page_count, text=text)
 
     def delete(self, *, owner_id: str, document_id: uuid.UUID) -> None:
         """Delete a document with its chunks, chats and file, so the PDF can be uploaded again.

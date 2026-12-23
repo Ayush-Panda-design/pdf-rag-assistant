@@ -37,10 +37,11 @@ describe("describeError", () => {
     expect(encrypted.message).toMatch(/password/i);
   });
 
-  it("explains a spent usage limit and does not offer an instant retry", () => {
+  it("says the assistant is away without naming the service's limits", () => {
     const info = describeError(new ApiError(503, "LLM_QUOTA_EXHAUSTED", "raw"));
     expect(info.retryable).toBe(false);
-    expect(info.message).toMatch(/usage limit/i);
+    expect(info.message).toMatch(/not available right now/i);
+    expect(info.message).not.toMatch(/limit|quota|credit|key|AI/);
   });
 
   it("never shows raw server text for an unknown code", () => {

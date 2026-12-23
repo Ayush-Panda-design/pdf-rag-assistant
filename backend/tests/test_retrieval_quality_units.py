@@ -31,7 +31,7 @@ from tests.helpers import qa_output
 def chunk(index: int | None, text: str = "text", *, score: float = 0.5, sim: float = 0.8):
     return RetrievedChunk(
         chunk_id=f"c{index}",
-        document_id="d",
+        document_id="00000000-0000-0000-0000-000000000000",
         page_start=1,
         page_end=1,
         section=None,

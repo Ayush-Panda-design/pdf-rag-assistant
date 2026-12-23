@@ -1,6 +1,6 @@
 """Hallucination test: runs the golden cases through the real chat pipeline and scores the replies.
 
-Usage (from the backend folder, with the database running and GEMINI_* set in .env):
+Usage (from the backend folder, with the database running and the AI settings in .env):
     uv run python -m eval.hallucination
     uv run python -m eval.hallucination --only A,B,G03 --pause 8
     uv run python -m eval.hallucination --fake      # offline: checks the plumbing, says nothing
@@ -670,6 +670,11 @@ def ingest(
         return document.id, len(chunks)
 
 
+def configured_model(settings: Settings) -> str | None:
+    """The chat model in use. Settings refuses to load without its key, so no check is needed."""
+    return settings.sarvam_model if settings.llm_provider == "sarvam" else settings.gemini_model
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawTextHelpFormatter
@@ -695,8 +700,6 @@ def main() -> None:
 
     cases = select_cases(args.only)
     settings = get_settings()
-    if not args.fake and settings.gemini_api_key is None:
-        raise SystemExit("GEMINI_API_KEY is not set in .env; refusing to run without the model")
     stamp = datetime.now(UTC).strftime("%Y%m%d-%H%M%S")
     prefix = args.output or RESULTS_DIR / f"hallucination-{stamp}"
     prefix.parent.mkdir(parents=True, exist_ok=True)
@@ -707,7 +710,7 @@ def main() -> None:
     container = build_container(settings, session_factory, fake=args.fake)
     llm_name = type(container.llm).__name__
     embedder_name = type(container.embedder).__name__
-    generation_model = "fake-llm" if args.fake else settings.gemini_model
+    generation_model = "fake-llm" if args.fake else configured_model(settings)
     print(
         f"generation: {llm_name} ({generation_model}); embeddings: {embedder_name} "
         f"({container.embedder.model_name}, {container.embedder.dimension} dims); "
