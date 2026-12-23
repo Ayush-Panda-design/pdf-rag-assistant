@@ -15,6 +15,7 @@
 {"message": "the pdf contains how many rules", "intent": "about_contents"}
 {"message": "which acts are in this book?", "intent": "about_contents"}
 {"message": "how many rules are in the Tribunal Rules", "intent": "question"}
+{"message": "how many sections are in the Education Act", "intent": "question"}
 {"message": "how do I add another pdf?", "intent": "help_upload"}
 {"message": "how can I delete this file", "intent": "help_delete"}
 {"message": "how many messages do I have left today", "intent": "help_limits"}

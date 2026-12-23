@@ -17,7 +17,7 @@ from app.drafting import show_cause_rules, speaking_order
 from app.drafting.changes import apply_changes, show
 from app.drafting.edits import Change
 from app.drafting.evidence import PageText
-from app.drafting.fields import Facts
+from app.drafting.fields import Facts, FieldState
 from app.drafting.rules import (
     Passage,
     Rule,
@@ -297,6 +297,23 @@ def test_a_rule_with_a_figure_the_scan_does_not_show_is_named_not_written() -> N
     changed, done, unclear = add("Rule 5(1) gives full pension after 30 years.")
     assert done and not unclear
     assert [(r.law, r.page, r.origin) for r in changed.rules] == [(PENSION, 7, "edit")]
+
+
+def test_the_rules_in_a_draft_are_numbered_as_the_officer_counts_them() -> None:
+    module = TEMPLATES["speaking_order"]
+    rules = [
+        Rule("Book", PENSION, "Rule 5(1)", "full pension needs thirty years", 1, "", "claim"),
+        Rule("Book", PENSION, "Rule 6", "all approved service counts", 2, "", "claim"),
+    ]
+    lines = "\n".join(["The matter has been reviewed.", *(r.sentence() for r in rules)])
+    facts = Facts(rules=rules).with_fields({"reasons": FieldState(lines, "check")})
+    document = module.render(facts, today=date(2026, 1, 1))
+    marked = [p for p in show(document, facts, module).paragraphs if "states rule" in p]
+    assert [("states rule 1" in p, "thirty years" in p) for p in marked] == [
+        (True, True),
+        (False, False),
+    ]
+    assert "states rule 2" in marked[1] and "approved service" in marked[1]
 
 
 def test_a_repealed_law_says_so_in_the_sentence() -> None:

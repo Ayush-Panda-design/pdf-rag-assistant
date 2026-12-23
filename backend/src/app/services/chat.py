@@ -57,7 +57,7 @@ from app.services.letters import LetterResponder
 from app.services.qa import QAResponder
 from app.services.rulebook import Rulebook, claim_in
 from app.services.search import ensure_searchable
-from app.services.shortcuts import match_shortcut
+from app.services.shortcuts import asks_what_it_holds, match_shortcut
 from app.services.smalltalk import SmallTalkResponder
 from app.services.suggestions import suggest_topics
 from app.services.transcript import (
@@ -279,6 +279,14 @@ class ChatService:
                 in_book=in_book and order is None,
                 picked_topic=picked_topic,
             )
+            # "how many rules are there in total" says which document only once it is reworded.
+            if (
+                in_book
+                and order is None
+                and intent.intent == "question"
+                and asks_what_it_holds(intent.standalone_question, document.filename)
+            ):
+                intent = replace(intent, intent="about_contents")
             changing = latest_draft(history) if intent.intent == "letter_edit" else None
             if changing is not None:
                 if changing != drafted:  # otherwise it was tried above

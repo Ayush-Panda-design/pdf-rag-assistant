@@ -49,6 +49,7 @@ class Model:
 
     def __init__(self) -> None:
         self.intent = "letter"
+        self.standalone = "q"
         self.pick = FormatPick(format="unknown", evidence="")
         self.answers: list[tuple[str, str]] = []
         self.changes: list[DraftChange] = []
@@ -61,7 +62,10 @@ class Model:
     def __call__(self, messages: Sequence[LLMMessage]) -> BaseModel:
         system = system_of(messages)
         if system == INTENT_SYSTEM_PROMPT:
-            return IntentOutput(intent=self.intent, standalone_question="q")  # type: ignore[arg-type]
+            return IntentOutput(
+                intent=self.intent,  # type: ignore[arg-type]
+                standalone_question=self.standalone,
+            )
         if system == FORMAT_PICK_SYSTEM_PROMPT:
             return self.pick
         if system == DRAFT_ANSWER_SYSTEM_PROMPT:

@@ -31,6 +31,7 @@ def show(document: CourtDocument, facts: Facts, module: Any) -> Shown:
     lines: dict[str, tuple[str, int]] = {}
     texts: list[str] = []
     number = 0
+    rules = _RuleMarks(facts.rules)
     for i, part in enumerate(document.parts, start=1):
         number += part.numbered
         line = line_of(part.key)
@@ -41,13 +42,17 @@ def show(document: CourtDocument, facts: Facts, module: Any) -> Shown:
             lines[f"P{i}"] = line
             by_line.add(line[0])
         where = f"paragraph {number}" if part.numbered else "not numbered"
-        texts.append(f"P{i} ({where}): {part.text}")
+        texts.append(f"P{i} ({where}{rules.mark(part.text)}): {part.text}")
     drawn = {field for field, _ in lines.values()}
     for name in sorted(by_line - drawn):  # its lines stand inside another paragraph
         label = f"\u201c{module.SPECS[name].label}\u201d"
         for i, text in enumerate((facts.value(name) or "").splitlines() or [""]):
             lines[f"L{len(lines) + 1}"] = (name, i)
-            what = f"line of {label}" if text else f"{label} is still empty: add its lines here"
+            what = (
+                f"line of {label}{rules.mark(text)}"
+                if text
+                else f"{label} is still empty: add its lines here"
+            )
             texts.append(f"L{len(lines)} ({what}): {text}")
     removed = {
         f"X{i}": e.key
@@ -70,6 +75,21 @@ def show(document: CourtDocument, facts: Facts, module: Any) -> Shown:
         lines=lines,
         removed=removed,
     )
+
+
+class _RuleMarks:
+    """Numbers the paragraphs that state a rule of the manual, as an officer counts them: "leave
+    out the first rule"."""
+
+    def __init__(self, rules: Sequence[Rule]) -> None:
+        self._states = [tidy(r.states) for r in rules if r.states]
+        self._count = 0
+
+    def mark(self, text: str) -> str:
+        if not any(states in tidy(text) for states in self._states):
+            return ""
+        self._count += 1
+        return f"; states rule {self._count}"
 
 
 def _field_line(spec: FieldSpec, value: str | None) -> str:

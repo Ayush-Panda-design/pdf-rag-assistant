@@ -158,6 +158,10 @@ def test_what_the_book_contains_is_counted_not_guessed(case: Case) -> None:
     assert "• 2 sets of Rules" in reply["answer"] and PENSION not in reply["answer"]
     assert len(case.model.llm.calls) == calls  # no model is asked
 
+    case.model.intent = "question"
+    case.model.standalone = "How many rules are there in total in The Example Manual?"
+    assert "2 laws on 2 pages" in case.say("how many rules are there in total")["answer"]
+    case.model.standalone = "q"
     case.model.intent = "about_contents"
     listed = case.say("Which laws are in it?")["answer"]
     assert f"• {PENSION}" in listed and f"• {LEAVE}" in listed

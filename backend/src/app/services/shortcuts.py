@@ -47,6 +47,7 @@ _PHRASES: dict[ChatIntent, tuple[str, ...]] = {
     ),
 }
 # "the pdf contains how many rules", "how many laws are there in this book".
+_EXTRA_WORDS = re.compile(r"\b(?:in total|altogether|in all|total|please)\b")
 _BOOK = r"(?:the |this )?(?:open |uploaded )?(?:pdf|book|manual|document|rule ?book)"
 _HOW_MANY = r"how many (?:rules|laws|acts)(?: and (?:rules|laws|acts))?"
 _ABOUT_CONTENTS = re.compile(
@@ -73,6 +74,14 @@ def match_shortcut(message: str, *, awaiting_reply: bool) -> ChatIntent | None:
     text = _plain(message)
     if text in _ACKNOWLEDGEMENTS:
         return None if awaiting_reply else "thanks"
-    if _ABOUT_CONTENTS.fullmatch(text):
+    if asks_what_it_holds(message):
         return "about_contents"
     return _LOOKUP.get(text)
+
+
+def asks_what_it_holds(question: str, name: str = "") -> bool:
+    """Whether it asks how many rules or laws the whole document has; `name` is the document's."""
+    text = _plain(question)
+    if title := _plain(name).removeprefix("the "):
+        text = text.replace(title, "book")
+    return bool(_ABOUT_CONTENTS.fullmatch(" ".join(_EXTRA_WORDS.sub(" ", text).split())))
