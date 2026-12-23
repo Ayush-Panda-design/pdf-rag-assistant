@@ -321,8 +321,9 @@ class Statements:
         return out
 
 
-def add_introduction(statements: Statements, facts: Facts) -> None:
-    """The paragraphs every affidavit opens with: who swears it, the petition and the order."""
+def add_introduction(statements: Statements, facts: Facts, *, order_apart: bool = True) -> None:
+    """The paragraphs every affidavit opens with: who swears it, the petition and the order. Some
+    of the department's formats give the order its own paragraph, others do not (`order_apart`)."""
     statements.add(
         "joined",
         "knowledge",
@@ -343,20 +344,23 @@ def add_introduction(statements: Statements, facts: Facts) -> None:
         if retired
         else ""
     )
-    statements.add(
-        "petition",
-        "records",
+    petition = (
         f"That, the petitioner in the captioned contempt matter had earlier filed "
         f"W.P.(C) No. {value_of(facts, 'wp_number')} of {value_of(facts, 'wp_year')} before the "
-        f"{HON} Court {_relief(facts)}{retirement}.",
+        f"{HON} Court {_relief(facts)}{retirement}."
     )
-    statements.add(
-        "court_order",
-        "records",
-        f"That, the {HON} Court by order dated {value_of(facts, 'order_date')} disposed of the "
-        "writ petition with the following observation and direction:",
-        *quote([d.text for d in facts.directions] or ["[The court's observation and direction]"]),
+    order = (
+        f"{HON} Court by order dated {value_of(facts, 'order_date')} disposed of the "
+        "writ petition with the following observation and direction:"
     )
+    direction = quote(
+        [d.text for d in facts.directions] or ["[The court's observation and direction]"]
+    )
+    if order_apart:
+        statements.add("petition", "records", petition)
+        statements.add("court_order", "records", f"That, the {order}", *direction)
+    else:
+        statements.add("petition", "records", f"{petition} The {order}", *direction)
 
 
 def add_interim_order(statements: Statements, facts: Facts, wa: str) -> None:

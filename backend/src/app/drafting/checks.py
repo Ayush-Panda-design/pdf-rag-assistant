@@ -8,6 +8,7 @@ from typing import Literal
 
 from app.drafting.evidence import parse_date
 from app.drafting.fields import ACCEPTED, Facts, FieldSpec, applies
+from app.drafting.rules import doubts
 
 Severity = Literal["blocking", "warning", "info"]
 
@@ -71,6 +72,19 @@ def check_fields(fields: Sequence[FieldSpec], facts: Facts) -> list[Issue]:
             )
         )
     return issues
+
+
+def check_rules(facts: Facts) -> list[Issue]:
+    """A rule that may not fit is settled by the officer, never silently dropped or used."""
+    return [
+        Issue(
+            "rule_in_doubt",
+            "blocking",
+            f"Decide whether {rule.key} of the manual applies: {rule.question}",
+            ("rules",),
+        )
+        for rule in doubts(facts.rules)
+    ]
 
 
 def check_edits(facts: Facts, *, affidavit: bool) -> list[Issue]:

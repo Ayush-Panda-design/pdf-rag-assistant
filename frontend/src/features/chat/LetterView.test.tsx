@@ -102,7 +102,7 @@ describe("LetterView", () => {
       vi.spyOn(globalThis, "fetch").mockRejectedValue(new TypeError("offline"));
       render(<LetterView response={LETTER} />);
       await userEvent.setup().click(screen.getByRole("button", { name: "Download Word file" }));
-      expect(await screen.findByRole("alert")).toHaveTextContent("Couldn't reach the server");
+      expect(await screen.findByRole("alert")).toHaveTextContent("Couldn't connect");
       expect(screen.getByRole("button", { name: "Download Word file" })).toBeEnabled();
     });
   });

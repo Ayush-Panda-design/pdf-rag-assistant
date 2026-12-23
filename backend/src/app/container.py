@@ -22,7 +22,7 @@ from app.llm.sarvam_client import SarvamLLMClient
 from app.rag.chunker import SectionChunker
 from app.rag.gemini_embedder import GeminiEmbedder
 from app.rag.gemini_keys import GeminiCredential, GeminiKeyManager
-from app.rag.library import LibraryBook, read_library
+from app.rag.library import BookPages, LibraryBook, read_library
 from app.rag.pdf_loader import PyMuPdfLoader
 from app.rag.ports import Embedder
 from app.rag.sarvam_embedder import SarvamEmbedder
@@ -31,6 +31,7 @@ from app.repositories.jobs import PostgresJobQueue
 from app.repositories.retrieval import PgChunkReader, PgHybridRetriever
 from app.services.admin import AdminService
 from app.services.auth import AuthPolicy, AuthService, GoogleVerifier
+from app.services.book_reader import Book, BookReader
 from app.services.chat import ChatService
 from app.services.documents import DocumentService
 from app.services.drafting import DraftingService
@@ -298,8 +299,19 @@ class Container:
         self.library = LibraryLoader(
             session_factory=session_factory, embedder=self.embedder, books=books
         )
-        self._book_names = {book.document_id: book.filename for book in books}
-        self._laws = laws_in({book.filename: book.sections() for book in books})
+        sections = {book.document_id: book.sections() for book in books}
+        self._books = [
+            Book(
+                b.document_id,
+                b.filename,
+                tuple(sections[b.document_id]),
+                b.provisions(),
+                b.passages(),
+            )
+            for b in books
+        ]
+        self._laws = laws_in({book.filename: sections[book.document_id] for book in books})
+        self._book_pages = BookPages(books)
         self._book_topics = {book.document_id: book.topics for book in books}
         self.processor = IngestionProcessor(
             session_factory=session_factory,
@@ -388,17 +400,23 @@ class Container:
             session=session, llm=self.llm, temperature=0.0, rulebook=self._rulebook(session)
         )
 
-    def _rulebook(self, session: Session) -> Rulebook:
-        return Rulebook(
+    def _book_reader(self, session: Session) -> BookReader:
+        return BookReader(
             retriever=PgHybridRetriever(session, self.embedder),
-            books=self._book_names,
-            laws=self._laws,
-            owner_id=LIBRARY_OWNER,
+            neighbours=PgChunkReader(session),
             llm=self.llm,
+            books=self._books,
+            owner_id=LIBRARY_OWNER,
+            max_tokens=self._settings.book_context_max_tokens,
         )
 
+    def _rulebook(self, session: Session) -> Rulebook:
+        return Rulebook(reader=self._book_reader(session), laws=self._laws, llm=self.llm)
+
     def document_service(self, session: Session) -> DocumentService:
-        return DocumentService(session, self.storage, book_topics=self._book_topics)
+        return DocumentService(
+            session, self.storage, book_topics=self._book_topics, book_pages=self._book_pages
+        )
 
     def search_service(self, session: Session) -> SearchService:
         return SearchService(
@@ -417,6 +435,7 @@ class Container:
             neighbours=PgChunkReader(session),
             expand_top=self._settings.retrieval_expand_top,
             neighbour_window=self._settings.retrieval_neighbour_window,
+            books=self._book_reader(session),
         )
         return ChatService(
             session=session,
@@ -429,7 +448,9 @@ class Container:
                 provider=provider, llm=self.llm, temperature=self._settings.llm_temperature_letter
             ),
             small_talk=SmallTalkResponder(
-                documents=DocumentRepository(session), usage=self.usage_service(session)
+                documents=DocumentRepository(session),
+                usage=self.usage_service(session),
+                laws={book.id: book.laws for book in self._books},
             ),
             formats=FormatPicker(llm=self.llm),
             drafting=self.drafting_service(session),

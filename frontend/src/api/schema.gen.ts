@@ -85,6 +85,11 @@ export interface AdminUsersView {
   users: AdminUserView[];
 }
 
+export interface AttachedOrder {
+  id: string;
+  filename: string;
+}
+
 /** What the sign-in screen needs before anyone is signed in. */
 export interface AuthConfig {
   mode: "session" | "demo";
@@ -105,13 +110,22 @@ export interface ChatHistory {
 export interface ChatHistoryItem {
   role: "user" | "assistant";
   text: string;
+  order: AttachedOrder | null;
   response: ChatResponse | null;
+}
+
+/** One saved chat about a document, named by its first message. */
+export interface ChatListItem {
+  id: string;
+  title: string;
+  last_message_at: string;
 }
 
 export interface ChatRequest {
   document_id: string;
   message: string;
   conversation_id?: string | null;
+  order_id?: string | null;
   timezone?: string | null;
 }
 
@@ -124,6 +138,7 @@ export interface ChatResponse {
   questions: string[];
   letter: LetterSegmentView[] | null;
   options: string[];
+  rule_question: string | null;
   issues: string[];
   interpreted_as: string | null;
   draft: DraftLink | null;
@@ -139,6 +154,7 @@ export interface CitationView {
   section: string | null;
   excerpt: string;
   book: string | null;
+  document_id: string | null;
 }
 
 /**
@@ -185,6 +201,7 @@ export interface DraftLink {
   id: string;
   template: string;
   title: string;
+  document_id: string | null;
 }
 
 export interface DraftSummary {
@@ -265,6 +282,13 @@ export interface LoginRequest {
   password: string;
 }
 
+/** The text of one page, as it was read from the PDF or its scan. */
+export interface PageView {
+  page: number;
+  page_count: number | null;
+  text: string;
+}
+
 /** One block of the rendered document, drawn by the preview as the Word file lays it out. */
 export interface PreviewBlock {
   type: "paragraph" | "table" | "page_break";
@@ -304,7 +328,9 @@ export interface RuleView {
   states: string;
   page: number;
   excerpt: string;
-  origin: "claim" | "usual" | "edit";
+  origin: "claim" | "usual" | "edit" | "doubt";
+  question: string;
+  key: string;
 }
 
 export interface SearchHit {
@@ -352,6 +378,7 @@ export interface UpdateDraftRequest {
   confirm?: string[];
   directions?: string[] | null;
   undo_edits?: string[];
+  rule_answers?: Record<string, boolean>;
   save_profile?: boolean;
 }
 

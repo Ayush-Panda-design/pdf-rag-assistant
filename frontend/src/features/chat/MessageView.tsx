@@ -1,5 +1,5 @@
 import type { ChatResponse } from "../../api/types";
-import { Avatar } from "../../components/Icon";
+import { Avatar, Icon } from "../../components/Icon";
 import { AnswerText } from "./AnswerText";
 import { CitationList } from "./CitationList";
 import { CopyButton } from "./CopyButton";
@@ -51,8 +51,8 @@ function AssistantContent({ response, canChoose, onChoose, onOpenDraft }: Conten
     case "insufficient_context":
       return (
         <>
-          <p className="bubble-label">Not found in the document</p>
           <p className="prose">{response.answer}</p>
+          <CitationList citations={response.citations} />
         </>
       );
     case "letter_rejected":
@@ -99,6 +99,7 @@ function AssistantContent({ response, canChoose, onChoose, onOpenDraft }: Conten
               <li key={question}>{question}</li>
             ))}
           </ul>
+          <CitationList citations={response.citations} />
         </>
       );
     }
@@ -124,6 +125,20 @@ function AssistantContent({ response, canChoose, onChoose, onOpenDraft }: Conten
               Open, check and download
             </button>
           )}
+          {response.rule_question && (
+            <section className="rule-question" aria-label="A rule to decide">
+              <p className="bubble-label">Does this rule apply?</p>
+              <p className="prose">{response.rule_question}</p>
+              <CitationList citations={response.citations} />
+              <Options
+                label="Use this rule?"
+                options={response.options}
+                canChoose={canChoose}
+                onChoose={onChoose}
+              />
+              <p className="hint">You can also answer in your own words.</p>
+            </section>
+          )}
         </>
       );
     }
@@ -148,7 +163,15 @@ export function MessageView({ item, onRetry, onChoose, onOpenDraft, canRetry, is
   if (item.role === "user") {
     return (
       <div className={`turn turn-user${fresh}`}>
-        <p className="bubble bubble-user prose">{item.text}</p>
+        <div className="bubble bubble-user">
+          {item.order && (
+            <p className="attached-order">
+              <Icon name="file" />
+              {item.order.filename}
+            </p>
+          )}
+          <p className="prose">{item.text}</p>
+        </div>
       </div>
     );
   }

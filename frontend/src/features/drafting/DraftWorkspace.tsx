@@ -20,7 +20,10 @@ export function DraftWorkspace({ document, initialId = null, onBack, onStart }: 
   const drafts = useDrafts(document.id);
   const [openId, setOpenId] = useState<string | null>(initialId);
 
-  if (openId) return <DraftEditor id={openId} onBack={() => setOpenId(null)} />;
+  // A draft opened from the chat goes back to the chat; one from this list, to the list.
+  if (openId) {
+    return <DraftEditor id={openId} onBack={() => (openId === initialId ? onBack() : setOpenId(null))} />;
+  }
 
   return (
     <section className="draft" aria-labelledby="drafts-title">

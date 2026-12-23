@@ -7,25 +7,28 @@ const MESSAGES: Record<string, string> = {
   TOO_MANY_PAGES: "That PDF has more pages than are supported.",
   ENCRYPTED_PDF: "Password-protected PDFs aren't supported. Remove the password and try again.",
   NO_EXTRACTABLE_TEXT:
-    "No text could be read from that PDF. Scanned documents aren't supported yet.",
-  DOCUMENT_NOT_READY: "The document is still being processed. Try again in a moment.",
-  EMBEDDING_MISMATCH:
-    "This document was processed with a different AI model. Delete it, then upload it again.",
-  LLM_BUSY: "The AI service is busy right now. Please try again shortly.",
+    "This PDF is a scanned picture, so its text can't be read. Use a PDF whose text can be selected, or type the details in the chat.",
+  DOCUMENT_NOT_READY: "The document is still being read. Please try again in a moment.",
+  EMBEDDING_MISMATCH: "This document needs to be added again. Please delete it and upload it once more.",
+  LLM_BUSY: "The assistant is busy right now. Please try again in a moment.",
   LLM_QUOTA_EXHAUSTED:
-    "The AI service's usage limit has been reached (a free plan's daily cap, for example). Trying again soon won't help; wait for the limit to reset or use a different model or key.",
-  LLM_TIMEOUT: "The AI service took too long to respond. Please try again.",
-  PROVIDER_ERROR: "The AI service returned an error. Please try again.",
-  PROVIDER_NOT_CONFIGURED: "The AI service isn't set up on the server yet.",
-  DB_UNAVAILABLE: "The server can't reach its database right now.",
-  VALIDATION_ERROR: "That request wasn't valid. Check your input and try again.",
+    "The assistant is not available right now. Your work is saved. Please try again in a little while.",
+  LLM_TIMEOUT: "That took longer than expected. Please try again.",
+  PROVIDER_ERROR: "The assistant couldn't finish this. Please try again.",
+  PROVIDER_NOT_CONFIGURED: "The assistant is not available right now. Please try again in a little while.",
+  STORAGE_UNAVAILABLE: "Your file couldn't be saved just now. Please try again in a minute.",
+  STORED_FILE_MISSING: "This document needs to be added again. Please delete it and upload it once more.",
+  QUEUE_FULL: "Many documents are being read right now. Please upload this one again in a few minutes.",
+  REQUEST_IN_PROGRESS: "Your last message is still being answered. Please wait a moment.",
+  DB_UNAVAILABLE: "The app is not available right now. Please try again in a minute.",
+  VALIDATION_ERROR: "Something in that entry isn't right. Please check it and try again.",
   NOT_FOUND: "That item no longer exists.",
-  NETWORK_ERROR: "Couldn't reach the server. Check your connection and try again.",
+  NETWORK_ERROR: "Couldn't connect. Check your internet connection and try again.",
   UNAUTHENTICATED: "Your session has ended. Please sign in again.",
   INVALID_CREDENTIALS: "That email and password don't match. Check them and try again.",
   EMAIL_TAKEN: "An account with this email already exists. Try signing in instead.",
   GOOGLE_AUTH_FAILED: "Google sign-in didn't work. Please try again.",
-  GOOGLE_NOT_CONFIGURED: "Sign-in with Google isn't set up yet.",
+  GOOGLE_NOT_CONFIGURED: "Google sign-in isn't available. Please use your email and password.",
   FORBIDDEN: "That request was blocked for your safety. Reload the page and try again.",
 };
 
@@ -49,7 +52,15 @@ export function formatWait(seconds: number): string {
 }
 
 /** Codes where trying the same thing again may well work. */
-const RETRYABLE = new Set(["LLM_BUSY", "LLM_TIMEOUT", "PROVIDER_ERROR", "NETWORK_ERROR", "DB_UNAVAILABLE"]);
+const RETRYABLE = new Set([
+  "LLM_BUSY",
+  "LLM_TIMEOUT",
+  "PROVIDER_ERROR",
+  "NETWORK_ERROR",
+  "DB_UNAVAILABLE",
+  "REQUEST_IN_PROGRESS",
+  "STORAGE_UNAVAILABLE",
+]);
 
 export interface ErrorInfo {
   code: string;

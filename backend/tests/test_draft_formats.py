@@ -91,6 +91,30 @@ def codes(template: str, severity: str = "blocking", **overrides: str | None) ->
 # --- what every format must provide ----------------------------------------------------------
 
 
+def test_a_petitioner_whose_retirement_date_the_order_gives_is_not_asked_about_it() -> None:
+    dated = FieldState("31.05.2022", "found", 1, "retired on 31.05.2022 as a Lecturer")
+    known = speaking_order.derived_defaults(Facts(fields={"retirement_date": dated}))
+    assert known == {"petitioner_retired": FieldState("yes", "check", 1, dated.quote)}
+    entered = Facts(fields={"retirement_date": dated, "petitioner_retired": FieldState("no")})
+    assert speaking_order.derived_defaults(entered) == {}
+
+
+@pytest.mark.parametrize(
+    ("told", "decision"),
+    [
+        ("write the order, we are rejecting the claim", speaking_order.REJECTED),
+        ("The department allows his claim.", speaking_order.ALLOWED),
+        ("he says his claim was rejected", None),
+        ("we reject the claim for arrears but allow the claim for pension", None),
+    ],
+)
+def test_a_decision_given_in_the_chat_is_filled_in_to_confirm(
+    told: str, decision: str | None
+) -> None:
+    found = speaking_order.derived_defaults(Facts(told=told)).get("decision")
+    assert (found and (found.value, found.status)) == (decision and (decision, "check"))
+
+
 @pytest.mark.parametrize("template", TEMPLATES)
 def test_a_complete_draft_of_every_format_can_be_downloaded(template: str) -> None:
     module: Any = TEMPLATES[template]

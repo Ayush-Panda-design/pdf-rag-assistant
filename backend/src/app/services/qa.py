@@ -6,9 +6,11 @@ from app.prompt import (
     CLAIMS_DROPPED_NOTE,
     PROMPT_VERSION,
     REFUSAL_TEXT,
+    UNCONFIRMED_TEXT,
     QAModelOutput,
     build_qa_messages,
     qa_output_schema,
+    render_nearest,
 )
 from app.rag.citations import check_claims
 from app.rag.clarify import check_clarification
@@ -42,6 +44,7 @@ class QAResponder:
             retrieved=context.retrieved,
             expanded=context.expanded,
             timings_ms=dict(context.timings_ms),
+            generations=list(context.generations),
         )
         if context.skip is not None:
             return turn
@@ -121,4 +124,10 @@ class QAResponder:
                 )
                 for claim in checked.claims
             ]
+            return turn
+        if checked.reason == "no_valid_citations":
+            turn.text = UNCONFIRMED_TEXT
+        elif context.closest:
+            turn.text = render_nearest([i.chunk.section or "" for i in context.closest])
+        turn.citations = [citation_view(item) for item in context.closest]
         return turn

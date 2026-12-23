@@ -1,8 +1,7 @@
-import { useEffect, useRef, useState } from "react";
-
 import { useLogout, useUsage } from "../../api/auth";
 import type { UsageItem } from "../../api/types";
 import { formatWait } from "../../lib/errors";
+import { usePopover } from "../../lib/usePopover";
 import { useAuth } from "./AuthContext";
 
 function initials(name: string, email: string): string {
@@ -43,27 +42,10 @@ function Meter({ label, item }: { label: string; item: UsageItem }) {
 /** The person's avatar at the bottom of the sidebar, with usage and sign-out like ChatGPT. */
 export function UserMenu({ onShowTour }: { onShowTour?: () => void }) {
   const { user } = useAuth();
-  const [open, setOpen] = useState(false);
-  const holder = useRef<HTMLDivElement>(null);
+  const { open, setOpen, holder } = usePopover();
   const usage = useUsage(open);
   const logout = useLogout(false);
   const logoutAll = useLogout(true);
-
-  useEffect(() => {
-    if (!open) return;
-    const onPointer = (event: MouseEvent) => {
-      if (holder.current && !holder.current.contains(event.target as Node)) setOpen(false);
-    };
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setOpen(false);
-    };
-    document.addEventListener("mousedown", onPointer);
-    document.addEventListener("keydown", onKey);
-    return () => {
-      document.removeEventListener("mousedown", onPointer);
-      document.removeEventListener("keydown", onKey);
-    };
-  }, [open]);
 
   if (!user) return null;
   const busy = logout.isPending || logoutAll.isPending;
@@ -124,7 +106,7 @@ export function UserMenu({ onShowTour }: { onShowTour?: () => void }) {
         className="user-button"
         aria-haspopup="menu"
         aria-expanded={open}
-        onClick={() => setOpen((value) => !value)}
+        onClick={() => setOpen(!open)}
       >
         {user.picture_url ? (
           <img className="avatar" src={user.picture_url} alt="" referrerPolicy="no-referrer" />

@@ -273,6 +273,31 @@ def test_breaks_the_model_already_made_are_not_doubled() -> None:
     assert render_letter(check.segments).startswith("Anil Kapoor\nTo,\nThe Secretary\nDear Sir,")
 
 
+def test_each_paragraph_the_model_marks_begins_on_its_own() -> None:
+    first = "Under Rule 14(1), leave is granted for up to ninety days in all."
+    second = "Under Rule 14(3), leave salary equals the pay drawn at the time."
+    segments = [
+        seg("USER", "Wednesday, 23 December 2026"),
+        seg("FORMAL", "Subject: Leave rules Sir,"),
+        seg("DOC", first, "S1").model_copy(update={"starts_paragraph": True}),
+        seg("DOC", second, "S1").model_copy(update={"starts_paragraph": True}),
+        seg("FORMAL", "It is for your information.").model_copy(update={"starts_paragraph": True}),
+    ]
+    checked = check_letter(letter("ready", None, *segments), [item("S1")], "23 December 2026")
+    assert render_letter(checked.segments) == (
+        "23 December 2026\nSubject: Leave rules\n\nSir,\n\n"
+        f"{first}\n\n{second} It is for your information."
+    )
+
+
+def test_a_question_names_the_sources_that_raise_it() -> None:
+    asked = letter("needs_info", ["Which post?"])
+    checked = check_letter(
+        asked.model_copy(update={"question_sources": ["S1", "S9"]}), [item("S1")], ""
+    )
+    assert [i.source_id for i in checked.asked_from] == ["S1"]
+
+
 def test_numbers_the_user_typed_are_allowed_in_user_segments() -> None:
     segments = [seg("DOC", "A rule.", "S2"), seg("USER", "From 3 March until 7 March.")]
     assert check_letter(letter("ready", None, *segments), CONTEXT, USER_TEXT).status == "ready"

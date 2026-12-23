@@ -7,12 +7,14 @@ from collections.abc import Mapping, Sequence
 
 from sqlalchemy.orm import Session
 
-from app.core.errors import StorageUnavailable
+from app.core.errors import NotFoundError, StorageUnavailable
+from app.rag.library import BookPages
 from app.repositories.chunks import ChunkRepository
 from app.repositories.documents import DocumentRepository
+from app.repositories.drafts import DocumentPageRepository
 from app.repositories.jobs import PostgresJobQueue
 from app.repositories.outbox import OutboxRepository
-from app.schemas.documents import DocumentProgress, DocumentView
+from app.schemas.documents import DocumentProgress, DocumentView, PageView
 from app.services.suggestions import suggest_topics
 from app.storage.ports import FileStorage
 from app.workflow.events import DOCUMENT_DELETED
@@ -27,8 +29,10 @@ class DocumentService:
         storage: FileStorage,
         *,
         book_topics: Mapping[uuid.UUID, Sequence[str]] | None = None,
+        book_pages: BookPages | None = None,
     ) -> None:
         self._book_topics = book_topics or {}
+        self._book_pages = book_pages
         self._session = session
         self._documents = DocumentRepository(session)
         self._chunks = ChunkRepository(session)
@@ -73,6 +77,19 @@ class DocumentService:
         return suggest_topics(
             self._chunks.section_labels(owner_id=owner_id, document_id=document_id)
         )
+
+    def page(self, *, owner_id: str, document_id: uuid.UUID, page: int) -> PageView:
+        document = self._documents.get_readable(owner_id=owner_id, document_id=document_id)
+        if document.owner_id != owner_id:
+            text = self._book_pages.text(document_id, page) if self._book_pages else None
+        else:
+            pages = DocumentPageRepository(self._session).pages(
+                owner_id=owner_id, document_id=document_id
+            )
+            text = dict(pages).get(page)
+        if text is None:
+            raise NotFoundError("Page not found.")
+        return PageView(page=page, page_count=document.page_count, text=text)
 
     def delete(self, *, owner_id: str, document_id: uuid.UUID) -> None:
         """Delete a document with its chunks, chats and file, so the PDF can be uploaded again.

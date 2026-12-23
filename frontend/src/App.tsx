@@ -149,6 +149,10 @@ export default function App() {
               setDraft={setDraft}
               onUploaded={(uploaded) => openChat(uploaded.id)}
               onOpen={openChat}
+              onStart={(id) => {
+                sessions.update(id, () => ({ conversationId: null, items: [] }));
+                openChat(id);
+              }}
               inputRef={inputRef}
             />
           ) : document.data && opened && draftingFor === document.data.id ? (

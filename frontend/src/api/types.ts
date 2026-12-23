@@ -7,6 +7,9 @@ import type * as Api from "./schema.gen";
 export type DocumentView = Api.DocumentView;
 export type DocumentStatus = DocumentView["status"];
 export type UploadResponse = Api.UploadResponse;
+export type DocumentPage = Api.PageView;
+/** The court order sent with a message in the chat of the manual. */
+export type AttachedOrder = Api.AttachedOrder;
 
 export type Citation = Api.CitationView;
 
@@ -57,7 +60,10 @@ export type Usage = Api.UsageView;
 /** `response` is the reply as it was first shown; set for assistant messages. */
 export type ChatHistoryItem = Api.ChatHistoryItem;
 
-/** The latest saved chat about a document. `conversation_id` is null before the first message. */
+/** One saved chat about a document, named by its first message. */
+export type ChatListItem = Api.ChatListItem;
+
+/** A saved chat about a document. `conversation_id` is null before the first message. */
 export type ChatHistory = Api.ChatHistory;
 
 /**

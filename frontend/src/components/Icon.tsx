@@ -7,6 +7,7 @@ const PATHS = {
   copy: "M9 9h10v10H9zM5 15V5h10",
   download: "M12 4v11M7 10.5l5 5 5-5M5 20h14",
   restart: "M4 12a8 8 0 1 0 2.5-5.8M4 4v4.5h4.5",
+  clip: "M8 12.5l6.5-6.5a3 3 0 0 1 4.2 4.2l-8.4 8.4a5 5 0 0 1-7-7L11 4",
   file: "M6 3h8l4 4v14H6zM14 3v4h4M9 12h6M9 16h6",
   close: "M6 6l12 12M18 6L6 18",
   chat: "M5 5h14v10h-8.5L6 19v-4H5z",

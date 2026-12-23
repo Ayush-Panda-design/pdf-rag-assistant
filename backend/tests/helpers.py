@@ -13,10 +13,14 @@ from app.llm.base import LLMClient, LLMMessage
 from app.llm.fake import FakeLLM
 from app.main import create_app
 from app.prompt import (
+    BOOK_SEARCH_SYSTEM_PROMPT,
+    BOOK_SKIM_SYSTEM_PROMPT,
     INTENT_SYSTEM_PROMPT,
     LETTER_SYSTEM_PROMPT,
     QA_SYSTEM_PROMPT,
     AnswerClaim,
+    BookSearch,
+    BookSkim,
     IntentOutput,
     QAModelOutput,
 )
@@ -85,6 +89,10 @@ def fake_llm(
                 intent=intent(messages) if callable(intent) else intent,  # type: ignore[arg-type]
                 standalone_question=standalone(latest) if standalone else latest,
             )
+        if system == BOOK_SEARCH_SYSTEM_PROMPT:  # which laws of a rule book to search
+            return BookSearch(laws=[], searches=[])
+        if system == BOOK_SKIM_SYSTEM_PROMPT:
+            return BookSkim(passages=[])
         if system.startswith(LETTER_SYSTEM_PROMPT):
             if letter is None:
                 raise AssertionError("unexpected letter call")

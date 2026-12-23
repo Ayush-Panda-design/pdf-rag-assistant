@@ -60,6 +60,7 @@ class Facts:
     pages_total: int | None = None
     edits: Sequence[Edit] = ()  # paragraphs the officer removed, reworded or added
     rules: Sequence[Rule] = ()  # what the rule book says on the claim, for the officer to confirm
+    told: str = ""  # what the officer wrote about the case, to judge which rules fit it
 
     def value(self, name: str) -> str | None:
         state = self.fields.get(name)
@@ -78,6 +79,7 @@ class Facts:
             "pages_total": self.pages_total,
             "edits": [edit.to_json() for edit in self.edits],
             "rules": [rule.to_json() for rule in self.rules],
+            "told": self.told,
         }
 
     @classmethod
@@ -100,6 +102,7 @@ class Facts:
             pages_total=data.get("pages_total"),
             edits=[Edit.from_json(e) for e in data.get("edits") or []],
             rules=[Rule.from_json(r) for r in data.get("rules") or []],
+            told=data.get("told") or "",
         )
 
     def with_fields(self, updates: Mapping[str, FieldState]) -> "Facts":

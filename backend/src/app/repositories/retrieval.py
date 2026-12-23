@@ -19,6 +19,7 @@ dense AS (
     SELECT id, ROW_NUMBER() OVER (ORDER BY embedding <=> CAST(:qvec AS vector)) AS rnk
     FROM chunks
     WHERE document_id = :document_id AND owner_id = :owner_id
+      AND (CAST(:section AS text) IS NULL OR section = :section)
     ORDER BY embedding <=> CAST(:qvec AS vector)
     LIMIT :candidates
 )"""
@@ -36,6 +37,7 @@ fts AS (
              ) AS query
          ) AS q
     WHERE document_id = :document_id AND owner_id = :owner_id AND tsv @@ q.query
+      AND (CAST(:section AS text) IS NULL OR section = :section)
     ORDER BY ts_rank_cd(tsv, q.query) DESC
     LIMIT :candidates
 )"""
@@ -75,6 +77,12 @@ class PgHybridRetriever:
         self._embedder = embedder
         self._rrf_k = rrf_k
         self._min_candidates = min_candidates
+        self._vectors: dict[str, str] = {}  # one wording is searched in several laws
+
+    def _vector(self, query: str) -> str:
+        if query not in self._vectors:
+            self._vectors[query] = _vector_literal(self._embedder.embed_query(query))
+        return self._vectors[query]
 
     def retrieve(
         self,
@@ -84,6 +92,7 @@ class PgHybridRetriever:
         owner_id: str,
         top_k: int,
         mode: RetrievalMode = "hybrid",
+        section: str | None = None,
     ) -> list[RetrievedChunk]:
         if top_k <= 0:
             raise ValueError("top_k must be positive")
@@ -98,7 +107,8 @@ class PgHybridRetriever:
             "candidates": max(self._min_candidates, top_k * 5),
             "rrf_k": self._rrf_k,
             "top_k": top_k,
-            "qvec": _vector_literal(self._embedder.embed_query(query)) if uses_vector else None,
+            "qvec": self._vector(query) if uses_vector else None,
+            "section": section,
         }
         similarity = "1 - (c.embedding <=> CAST(:qvec AS vector))" if uses_vector else "NULL"
         sql = f"""

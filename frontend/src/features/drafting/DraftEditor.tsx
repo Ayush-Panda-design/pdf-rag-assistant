@@ -12,6 +12,7 @@ import type { DraftField, DraftIssue, DraftView } from "../../api/types";
 import { LoadingLines } from "../../components/Loading";
 import { describeError } from "../../lib/errors";
 import { DraftPreview } from "./DraftPreview";
+import { OpenPageButton } from "../documents/PageViewer";
 
 const STATUS_TEXT: Record<string, string> = {
   found: "From the order",
@@ -127,7 +128,15 @@ function Issues({ issues }: { issues: DraftIssue[] }) {
   );
 }
 
-function Rules({ rules }: { rules: DraftView["rules"] }) {
+function Rules({
+  rules,
+  busy,
+  onAnswer,
+}: {
+  rules: DraftView["rules"];
+  busy: boolean;
+  onAnswer: (key: string, use: boolean) => void;
+}) {
   if (rules.length === 0) return null;
   return (
     <section className="draft-group draft-rules" aria-labelledby="draft-rules-title">
@@ -148,10 +157,26 @@ function Rules({ rules }: { rules: DraftView["rules"] }) {
             ) : (
               <p>Used in wording you asked for in the chat.</p>
             )}
+            {rule.origin === "doubt" && (
+              <div className="rule-question">
+                <p>
+                  <strong>Your decision is needed:</strong> {rule.question}
+                </p>
+                <div className="draft-row">
+                  <button type="button" className="button pill" disabled={busy} onClick={() => onAnswer(rule.key, true)}>
+                    Yes, use this rule
+                  </button>
+                  <button type="button" className="button pill" disabled={busy} onClick={() => onAnswer(rule.key, false)}>
+                    No, leave it out
+                  </button>
+                </div>
+              </div>
+            )}
             <details>
               <summary>Read the passage</summary>
               <p className="draft-quote">{rule.excerpt}</p>
             </details>
+            <OpenPageButton book={rule.book} page={rule.page} excerpt={rule.excerpt} />
           </li>
         ))}
       </ul>
@@ -401,7 +426,11 @@ export function DraftEditor({ id, onBack }: { id: string; onBack: () => void }) 
             save();
           }}
         >
-          <Rules rules={draft.rules} />
+          <Rules
+            rules={draft.rules}
+            busy={dirty || update.isPending}
+            onAnswer={(key, use) => update.mutate({ revision: draft.revision, rule_answers: { [key]: use } })}
+          />
           <Edits
             edits={draft.edits}
             busy={dirty || update.isPending}

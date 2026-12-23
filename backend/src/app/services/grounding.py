@@ -1,5 +1,6 @@
 """Shared by both responders: retrieve for a query, gate on relevance, pack the context."""
 
+import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import Literal
@@ -14,6 +15,8 @@ from app.rag.context import (
 )
 from app.rag.ports import NeighbourFetcher, RetrievedChunk, Retriever
 from app.schemas.chat import CitationView
+from app.services.book_reader import BookReader
+from app.services.turn import GenerationRecord
 
 Skip = Literal["below_similarity_floor", "context_empty"]
 
@@ -25,6 +28,9 @@ class GroundingContext:
     expanded: int = 0  # neighbouring chunks added around the best hits
     skip: Skip | None = None  # set when the model should not be called at all
     timings_ms: dict[str, float] = field(default_factory=dict)
+    generations: list[GenerationRecord] = field(default_factory=list)  # that chose where to look
+    closest: list[ContextItem] = field(default_factory=list)  # to show when there is no answer
+    from_book: bool = False  # the open document is a built-in rule book: name each source's law
 
     def chunk_ids(self) -> list[str]:
         return [i.chunk.chunk_id for i in self.items]
@@ -65,6 +71,7 @@ class ContextProvider:
         neighbours: NeighbourFetcher | None = None,
         expand_top: int = 3,
         neighbour_window: int = 1,
+        books: BookReader | None = None,
     ) -> None:
         self._retriever = retriever
         self._top_k = top_k
@@ -73,8 +80,22 @@ class ContextProvider:
         self._neighbours = neighbours
         self._expand_top = expand_top
         self._neighbour_window = neighbour_window
+        self._books = books
 
     def fetch(self, *, query: str, owner_id: str, document_id: str) -> GroundingContext:
+        book = self._books.book(document_id) if self._books else None
+        if self._books is not None and book is not None:
+            reading = self._books.read(book, query)
+            return GroundingContext(
+                items=reading.items,
+                retrieved=reading.retrieved,
+                expanded=sum(1 for i in reading.items if i.chunk.score == 0.0),
+                skip=None if reading.items else "context_empty",
+                timings_ms=reading.timings_ms,
+                generations=reading.generations,
+                closest=reading.closest,
+                from_book=True,
+            )
         timer = StageTimer()
         with timer.stage("retrieval"):
             chunks = self._retriever.retrieve(
@@ -125,4 +146,5 @@ def citation_view(item: ContextItem) -> CitationView:
         section=chunk.section,
         excerpt=chunk.raw_text,
         book=item.book,
+        document_id=uuid.UUID(chunk.document_id),
     )

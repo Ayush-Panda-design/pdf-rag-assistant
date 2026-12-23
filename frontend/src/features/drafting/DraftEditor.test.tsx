@@ -84,6 +84,8 @@ describe("DraftEditor", () => {
       page: 443,
       excerpt: "5. (1) Full pension is payable after thirty years.",
       origin: "claim" as const,
+      question: "",
+      key: "Rule 5(1), page 443",
     };
     installFakeApi(() => ({ json: draft({ rules: [rule] }) }));
     renderWithClient(<DraftEditor id="draft-1" onBack={() => {}} />);

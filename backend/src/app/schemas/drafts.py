@@ -59,7 +59,10 @@ class RuleView(BaseModel):
     states: str
     page: int
     excerpt: str
-    origin: Literal["claim", "usual", "edit"]
+    # "doubt": it may not fit the case; it is used only once the officer has answered `question`.
+    origin: Literal["claim", "usual", "edit", "doubt"]
+    question: str = ""
+    key: str  # names it in `rule_answers`
 
 
 class IssueView(BaseModel):
@@ -133,6 +136,8 @@ class UpdateDraftRequest(BaseModel):
     directions: list[str] | None = Field(default=None, max_length=12)
     # Keys of changed paragraphs to put back as the format has them.
     undo_edits: list[str] = Field(default_factory=list, max_length=100)
+    # For the key of a rule in doubt: whether it applies to this case and is to be used.
+    rule_answers: dict[str, bool] = Field(default_factory=dict, max_length=20)
     # Also save the deponent's details for the next draft.
     save_profile: bool = False
 

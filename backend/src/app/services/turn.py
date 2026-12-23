@@ -87,6 +87,7 @@ class Turn:
     claims: list[ClaimView] = field(default_factory=list)
     questions: list[str] = field(default_factory=list)
     options: list[str] = field(default_factory=list)
+    rule_question: str | None = None  # draft_ready: whether a rule of the manual applies
     issues: list[str] = field(default_factory=list)
     draft: DraftLink | None = None
     letter: list[LetterSegmentView] | None = None

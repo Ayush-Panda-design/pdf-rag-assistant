@@ -1,12 +1,12 @@
 import { useCallback, useState } from "react";
 
-import type { ChatHistory, ChatResponse } from "../../api/types";
+import type { AttachedOrder, ChatHistory, ChatResponse } from "../../api/types";
 import type { ErrorInfo } from "../../lib/errors";
 
 export type ChatItem =
-  | { id: string; role: "user"; text: string }
+  | { id: string; role: "user"; text: string; order?: AttachedOrder | null }
   | { id: string; role: "assistant"; response: ChatResponse }
-  | { id: string; role: "error"; error: ErrorInfo; retryText: string };
+  | { id: string; role: "error"; error: ErrorInfo; retryText: string; retryOrder?: AttachedOrder | null };
 
 export interface ChatSession {
   conversationId: string | null;
@@ -30,7 +30,7 @@ export function sessionFromHistory(history: ChatHistory): ChatSession {
     items: history.items.map((item): ChatItem =>
       item.role === "assistant" && item.response
         ? { id: nextItemId(), role: "assistant", response: item.response }
-        : { id: nextItemId(), role: "user", text: item.text },
+        : { id: nextItemId(), role: "user", text: item.text, order: item.order },
     ),
   };
 }

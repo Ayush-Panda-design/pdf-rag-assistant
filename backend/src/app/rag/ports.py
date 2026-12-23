@@ -74,7 +74,10 @@ class Retriever(Protocol):
         owner_id: str,
         top_k: int,
         mode: RetrievalMode = "hybrid",
-    ) -> list[RetrievedChunk]: ...
+        section: str | None = None,
+    ) -> list[RetrievedChunk]:
+        """`section` limits the search to one section, or in a manual to one law."""
+        ...
 
 
 class NeighbourFetcher(Protocol):

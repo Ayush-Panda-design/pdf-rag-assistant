@@ -11,6 +11,10 @@ import json
 from pydantic import BaseModel
 
 from app.prompt import (
+    BOOK_SEARCH_PROMPT_VERSION,
+    BOOK_SEARCH_SYSTEM_PROMPT,
+    BOOK_SKIM_PROMPT_VERSION,
+    BOOK_SKIM_SYSTEM_PROMPT,
     DRAFT_ANSWER_PROMPT_VERSION,
     DRAFT_ANSWER_SYSTEM_PROMPT,
     FORMAT_PICK_PROMPT_VERSION,
@@ -26,6 +30,8 @@ from app.prompt import (
     QA_SYSTEM_PROMPT,
     RULE_PICK_PROMPT_VERSION,
     RULE_PICK_SYSTEM_PROMPT,
+    BookSearch,
+    BookSkim,
     DraftAnswers,
     FormatPick,
     IntentOutput,
@@ -35,12 +41,14 @@ from app.prompt import (
 )
 
 PINNED = {
+    "book-skim-v1": "6f92dfb4c7bce59c2ab156d3fe839eb659f2b21355e53254df10811e8c7f0019",
+    "book-search-v1": "3f98e88fdd5ee6e260a3a3669d1a031abebd9a4fbe32cb6bc76a3b6fffd03ac0",
     "format-pick-v1": "145b8c926e700cbd59ddfa6290a9bb3dfe32f4e560613efb9711d38bf58a3556",
-    "qa-v10": "14b22a3d6ffa32d6b6ecc4da718a211049bd941b4c15697682c2455a0a933f05",
-    "letter-v8": "7eb16b01b3f34b0d4474586b351b1a09d1e9b056306acebaa77decf344b600d6",
+    "qa-v11": "c32dd2fad29f6f90125c0e5737e9f49301c4c3fdd41586effeffcc827a333db3",
+    "letter-v9": "9c17feca7c257fc37372587358b4bfd182da8e6f32a58d4d10cfc467236dd429",
     "draft-answer-v1": "03826222491c4477bada41d224e766794b3fd61220ba779e9ccb86223065894f",
-    "rule-pick-v1": "332fa67321c272f71b681c9b24bd8a8d8a9c640139d47333dfd0b2617fe60ec9",
-    "intent-v5": "17c1c2d3540d942b32f7bc161f653537f0dd075de7eb5134798931ef9cc9eff6",
+    "rule-pick-v2": "c7b9fb3d61c4f09d127b709af799669feea6f1caf1760f7fd6ab3e26964ba49e",
+    "intent-v6": "5ac9d88dfeac4fe90c2014919c471f90cde6022f80a84149f6980ca545f216f2",
 }
 
 
@@ -62,6 +70,8 @@ def test_each_prompt_version_names_exactly_one_prompt_and_schema() -> None:
         DRAFT_ANSWER_PROMPT_VERSION: _fingerprint(DRAFT_ANSWER_SYSTEM_PROMPT, DraftAnswers),
         RULE_PICK_PROMPT_VERSION: _fingerprint(RULE_PICK_SYSTEM_PROMPT, RulePick),
         FORMAT_PICK_PROMPT_VERSION: _fingerprint(FORMAT_PICK_SYSTEM_PROMPT, FormatPick),
+        BOOK_SEARCH_PROMPT_VERSION: _fingerprint(BOOK_SEARCH_SYSTEM_PROMPT, BookSearch),
+        BOOK_SKIM_PROMPT_VERSION: _fingerprint(BOOK_SKIM_SYSTEM_PROMPT, BookSkim),
         INTENT_PROMPT_VERSION: _fingerprint(INTENT_SYSTEM_PROMPT, IntentOutput),
     }
     for version, digest in current.items():

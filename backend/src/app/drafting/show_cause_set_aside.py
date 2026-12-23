@@ -44,7 +44,7 @@ from app.drafting.word import AFFIDAVIT as PAGE_STYLE
 __all__ = ["PAGE_STYLE", "derived_defaults", "file_name"]
 
 TEMPLATE_ID = "show_cause_order_set_aside"
-TEMPLATE_VERSION = 1
+TEMPLATE_VERSION = 2
 TITLE = "Show-cause affidavit: order set aside in appeal, writ petition pending"
 WHEN = (
     "The Division Bench has already set aside the order and sent the writ petition back, where "
@@ -195,7 +195,7 @@ def render(facts: Facts, *, today: date) -> CourtDocument:
     order, decided = v("order_date"), v("wa_order_date")
     wp = f"{v('wp_number')} of {v('wp_year')}"
     statements = Statements(facts.edits)
-    add_introduction(statements, facts)
+    add_introduction(statements, facts, order_apart=False)
     statements.add(
         "appeal",
         "records",

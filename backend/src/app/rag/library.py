@@ -13,6 +13,7 @@ rounding is far below the differences that decide a search ranking."""
 import gzip
 import hashlib
 import json
+import re
 import struct
 import uuid
 from collections.abc import Iterator, Sequence
@@ -75,12 +76,74 @@ class LibraryBook:
                 first.setdefault(section, (page, text))
         return first
 
+    def passages(self) -> dict[str, range]:
+        """The indexes of every law's passages; a law stands in one piece in the book."""
+        spans: dict[str, range] = {}
+        for index, _, _, law, _, _ in json.loads(gzip.decompress(self._read(1))):
+            if law:
+                spans[law] = range(spans[law].start if law in spans else index, index + 1)
+        return spans
+
+    def provisions(self) -> dict[tuple[str, str], range]:
+        """Where each section of an Act stands: (law, "6-A") to the indexes of its passages. Read
+        from the headings, so a section whose heading the scan lost is not in it."""
+        starts: dict[str, list[tuple[str, int]]] = {}
+        ends: dict[str, int] = {}
+        for index, _, _, law, _, text in json.loads(gzip.decompress(self._read(1))):
+            if not law or not _AN_ACT.search(law):
+                continue
+            ends[law] = index + 1
+            found = starts.setdefault(law, [])
+            for match in _SECTION_HEADING.finditer(text):
+                number, title = re.sub(r"\s", "", match[1]), match[2]
+                if number == "1" and title.startswith("Short"):
+                    found.clear()  # what came before is the statement of objects, not the Act
+                before = _order(found[-1][0]) if found else (0, "")
+                if before < _order(number) and _order(number)[0] <= before[0] + _MOST_LOST:
+                    found.append((number, index))
+        spans: dict[tuple[str, str], range] = {}
+        for law, found in starts.items():
+            stops = [*(start for _, start in found[1:]), ends[law]]
+            for (number, start), stop in zip(found, stops, strict=False):
+                spans[law, number] = range(start, max(stop, start + 1))
+        return spans
+
     def _read(self, which: int) -> bytes:
         name = _FILES[which]
         data = (self.folder / name).read_bytes()
         if hashlib.sha256(data).hexdigest() != self.checksums[name]:
             raise LibraryDamaged(f"{self.slug}/{name}")
         return data
+
+
+_MOST_LOST = 5  # headings lost in a row to the scan; a bigger jump is some other number
+_AN_ACT = re.compile(r"\bAct\b")
+# "6-A. Condition for recognition", but not the footnote "6. Substituted by Odisha Act No. 13".
+_SECTION_HEADING = re.compile(
+    r"^\W{0,3}(?:\d{0,2}\[)?(\d{1,3}(?:\s?-\s?[A-Z])?)[.,]\s*[\[(]?\s*"
+    r"((?!Substituted|Inserted|Added|Omitted|Deleted|Renumbered|Amended)[A-Z]\w+)",
+    re.MULTILINE,
+)
+
+
+def _order(number: str) -> tuple[int, str]:
+    digits, _, letter = number.partition("-")
+    return int(digits), letter
+
+
+class BookPages:
+    """The whole pages of the built-in books, unpacked the first time one is looked at."""
+
+    def __init__(self, books: Sequence[LibraryBook]) -> None:
+        self._books = {book.document_id: book for book in books}
+        self._pages: dict[uuid.UUID, dict[int, str]] = {}
+
+    def text(self, document_id: uuid.UUID, page: int) -> str | None:
+        if document_id not in self._books:
+            return None
+        if document_id not in self._pages:
+            self._pages[document_id] = dict(self._books[document_id].pages())
+        return self._pages[document_id].get(page)
 
 
 def read_library(root: Path = LIBRARY_DIR) -> list[LibraryBook]:

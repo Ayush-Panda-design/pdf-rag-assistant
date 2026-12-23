@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_owner, get_services, get_session
 from app.api.files import word_file
-from app.schemas.chat import ChatHistory, ChatRequest, ChatResponse
+from app.schemas.chat import ChatHistory, ChatListItem, ChatRequest, ChatResponse
 from app.services.factory import ServiceFactory
 
 router = APIRouter(prefix="/chat", tags=["chat"])
@@ -20,10 +20,25 @@ IdempotencyKeyHeader = Annotated[str | None, Header(min_length=1, max_length=200
 
 @router.get("/history")
 def history(
-    document_id: uuid.UUID, owner_id: Owner, services: Services, session: DbSession
+    document_id: uuid.UUID,
+    owner_id: Owner,
+    services: Services,
+    session: DbSession,
+    conversation_id: uuid.UUID | None = None,
 ) -> ChatHistory:
-    """The latest saved chat about a document, so it comes back after logging out and in."""
-    return services.chat_service(session).history(owner_id=owner_id, document_id=document_id)
+    """A saved chat about a document, so it comes back after logging out and in: the given one,
+    or the latest."""
+    return services.chat_service(session).history(
+        owner_id=owner_id, document_id=document_id, conversation_id=conversation_id
+    )
+
+
+@router.get("/conversations")
+def conversations(
+    document_id: uuid.UUID, owner_id: Owner, services: Services, session: DbSession
+) -> list[ChatListItem]:
+    """Every saved chat about a document, to open an earlier one again."""
+    return services.chat_service(session).chats(owner_id=owner_id, document_id=document_id)
 
 
 @router.get("/messages/{message_id}/letter.docx", response_class=Response)
@@ -59,6 +74,7 @@ def chat(
             document_id=body.document_id,
             message=body.message,
             conversation_id=body.conversation_id,
+            order_id=body.order_id,
             timezone=body.timezone,
         )
 

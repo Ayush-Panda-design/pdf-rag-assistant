@@ -13,6 +13,9 @@ from sqlalchemy.orm import Session
 from app.core.errors import NotFoundError
 from app.db.models import LIBRARY_OWNER, Document
 
+# The row itself, for the services that hold one without knowing the database layer.
+DocumentRow = Document
+
 
 def _readable_by(owner_id: str) -> ColumnElement[bool]:
     return or_(

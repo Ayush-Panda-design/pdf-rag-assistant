@@ -1,4 +1,5 @@
 import uuid
+from datetime import datetime
 from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field, StringConstraints
@@ -21,6 +22,9 @@ class ChatRequest(BaseModel):
     document_id: uuid.UUID
     message: Message
     conversation_id: uuid.UUID | None = None
+    # A court order the officer uploaded, attached in the chat of a built-in rule book: the case is
+    # read from it and the rules from the book. It stays attached for the rest of the chat.
+    order_id: uuid.UUID | None = None
     # The browser's IANA time zone, e.g. "Asia/Kolkata", so "today" is the user's today.
     timezone: str | None = Field(default=None, max_length=64)
 
@@ -33,6 +37,7 @@ class CitationView(BaseModel):
     section: str | None
     excerpt: str
     book: str | None = None  # the built-in rule book, when it is not the open document
+    document_id: uuid.UUID | None = None  # to open the whole page; empty in older saved replies
 
 
 class ClaimView(BaseModel):
@@ -59,6 +64,7 @@ class DraftLink(BaseModel):
     id: uuid.UUID
     template: str
     title: str
+    document_id: uuid.UUID | None = None  # the order it was made from, or the rule book
 
 
 class ChatResponse(BaseModel):
@@ -69,7 +75,10 @@ class ChatResponse(BaseModel):
     dropped_claims: int = 0  # answer: sentences left out because they cited nothing supplied
     questions: list[str] = Field(default_factory=list)  # letter_needs_info
     letter: list[LetterSegmentView] | None = None  # letter_ready
-    options: list[str] = Field(default_factory=list)  # clarification, chat: the choices offered
+    # clarification, chat: the choices offered. draft_ready: the answers to `rule_question`.
+    options: list[str] = Field(default_factory=list)
+    # draft_ready: a rule of the manual that may not fit the case, with its page in `citations`.
+    rule_question: str | None = None
     issues: list[str] = Field(default_factory=list)  # letter_ready: problems to read before sending
     interpreted_as: str | None = None  # how the question was understood, when it was rephrased
     draft: DraftLink | None = None  # draft_ready
@@ -77,10 +86,24 @@ class ChatResponse(BaseModel):
     message_id: uuid.UUID
 
 
+class AttachedOrder(BaseModel):
+    id: uuid.UUID
+    filename: str
+
+
 class ChatHistoryItem(BaseModel):
     role: Literal["user", "assistant"]
     text: str  # what the person typed (user messages)
+    order: AttachedOrder | None = None  # the court order sent with it (user messages)
     response: ChatResponse | None = None  # the reply, exactly as it was first shown (assistant)
+
+
+class ChatListItem(BaseModel):
+    """One saved chat about a document, named by its first message."""
+
+    id: uuid.UUID
+    title: str
+    last_message_at: datetime
 
 
 class ChatHistory(BaseModel):

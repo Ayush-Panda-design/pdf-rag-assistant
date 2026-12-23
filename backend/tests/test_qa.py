@@ -15,7 +15,7 @@ from app.api.deps import get_current_owner
 from app.core.errors import ProviderBusy, ProviderError, ProviderTimeout
 from app.llm.base import LLMMessage
 from app.llm.fake import FakeLLM
-from app.prompt import PROMPT_VERSION, REFUSAL_TEXT
+from app.prompt import PROMPT_VERSION, REFUSAL_TEXT, UNCONFIRMED_TEXT
 from tests.helpers import (
     API,
     build_app,
@@ -115,7 +115,7 @@ def test_a_model_that_says_it_cannot_answer_is_refused(engine: Engine, tmp_path:
 def test_an_answer_citing_only_invented_sources_is_refused(engine: Engine, tmp_path: Path) -> None:
     app = make_app(tmp_path, fake_llm(reply(answer="Forty days.", citations=["S99", "page 3"])))
     body = chat(TestClient(app), ready_document(app, tmp_path)).json()
-    assert body["kind"] == "insufficient_context" and body["answer"] == REFUSAL_TEXT
+    assert body["kind"] == "insufficient_context" and body["answer"] == UNCONFIRMED_TEXT
 
 
 def test_an_answer_with_no_citations_is_refused(engine: Engine, tmp_path: Path) -> None:

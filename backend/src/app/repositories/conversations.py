@@ -1,9 +1,11 @@
 """Conversation and message persistence. Every lookup is scoped by owner."""
 
 import uuid
+from datetime import datetime
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import func, select
+from sqlalchemy.dialects.postgresql import aggregate_order_by
 from sqlalchemy.orm import Session
 
 from app.core.errors import NotFoundError
@@ -43,6 +45,31 @@ class ConversationRepository:
             .order_by(Conversation.created_at.desc())
             .limit(1)
         )
+
+    def list_for_document(
+        self, *, owner_id: str, document_id: uuid.UUID, limit: int
+    ) -> list[tuple[uuid.UUID, str, datetime]]:
+        """(id, first message, time of the last message) of this owner's chats about the document,
+        the one used last first."""
+        spoken = (
+            select(
+                Message.conversation_id.label("id"),
+                func.max(Message.created_at).label("last"),
+                func.array_agg(aggregate_order_by(Message.content, Message.created_at.asc()))
+                .filter(Message.role == "user")
+                .label("asked"),
+            )
+            .join(Conversation, Conversation.id == Message.conversation_id)
+            .where(Conversation.owner_id == owner_id, Conversation.document_id == document_id)
+            .group_by(Message.conversation_id)
+            .subquery()
+        )
+        rows = self._session.execute(
+            select(spoken.c.id, spoken.c.asked[1], spoken.c.last)
+            .order_by(spoken.c.last.desc())
+            .limit(limit)
+        )
+        return [(row[0], row[1] or "", row[2]) for row in rows]
 
     def reply(self, *, owner_id: str, message_id: uuid.UUID, kind: str) -> Message:
         """One saved reply of the given kind. Someone else's is reported as not found."""

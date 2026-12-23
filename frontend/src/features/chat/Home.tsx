@@ -17,6 +17,8 @@ interface Props {
   setDraft: (text: string) => void;
   onUploaded: (document: UploadResponse) => void;
   onOpen: (id: string) => void;
+  /** Starts a new chat about a rulebook. Its earlier chats stay in the list there. */
+  onStart: (id: string) => void;
   inputRef: RefObject<HTMLTextAreaElement | null>;
 }
 
@@ -93,7 +95,7 @@ function Features() {
 }
 
 /** A new chat with no document yet. Whatever is typed here is kept for the chat that follows. */
-export function Home({ draft, setDraft, onUploaded, onOpen, inputRef }: Props) {
+export function Home({ draft, setDraft, onUploaded, onOpen, onStart, inputRef }: Props) {
   const { isGuest, openSignIn } = useAuth();
   const [needsDocument, setNeedsDocument] = useState(false);
   const all = useDocuments(!isGuest).data ?? [];
@@ -125,7 +127,7 @@ export function Home({ draft, setDraft, onUploaded, onOpen, inputRef }: Props) {
             Your message is kept.
           </p>
         )}
-        {books.length > 0 && <Books books={books} onOpen={onOpen} />}
+        {books.length > 0 && <Books books={books} onOpen={onStart} />}
         <UploadPanel
           withSample
           onUploaded={onUploaded}

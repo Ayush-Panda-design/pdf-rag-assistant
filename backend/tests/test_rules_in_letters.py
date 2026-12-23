@@ -18,7 +18,14 @@ from app.drafting.changes import apply_changes, show
 from app.drafting.edits import Change
 from app.drafting.evidence import PageText
 from app.drafting.fields import Facts
-from app.drafting.rules import Passage, Rule, RuleProposal, accept_rules
+from app.drafting.rules import (
+    Passage,
+    Rule,
+    RuleProposal,
+    accept_rules,
+    for_another_kind,
+    settle,
+)
 from app.drafting.templates import TEMPLATES
 from app.llm.base import LLMMessage
 from app.prompt import (
@@ -49,9 +56,12 @@ LAWS = [
 ]
 FULL_PENSION = PickedRule(
     source="S1",
+    applies_to="employees of the institutions of the rules",
     provision="Rule 5(1)",
     states="full pension is sanctioned to an employee after thirty years of service",
     quote="Full pension shall be sanctioned to an employee after thirty years service",
+    fits="yes",
+    question="",
 )
 SENTENCE = f"Rule 5(1) of the {PENSION} provides that {FULL_PENSION.states}."
 
@@ -134,7 +144,7 @@ def test_the_affidavit_names_the_law_found_in_the_manual(
     assert rule["book"] == "The Example Manual" and rule["excerpt"] == LAWS[0][1]
     with engine.connect() as conn:
         kinds = set(conn.execute(text("SELECT kind FROM generations")).scalars())
-    assert kinds == {"draft_extract", "rule_pick"}
+    assert kinds == {"draft_extract", "book_search", "rule_pick"}
 
     # The same rules go into another format, without asking the model again.
     changed = client.post(
@@ -229,6 +239,41 @@ def test_only_a_rule_that_is_really_in_the_passage_is_kept(
     assert [r.provision for r in accept_rules([proposal], [PASSAGE])] == (
         [] if kept is None else [kept]
     )
+
+
+@pytest.mark.parametrize(
+    ("law", "case", "left_out"),
+    [
+        ("Pension of Taken Over High Schools", "a Lecturer of an aided college", True),
+        ("Private Colleges Rules, 1991", "Headmaster of a High School", True),
+        ("Private Colleges Rules, 1991", "a Lecturer of an aided college", False),
+        ("Employees Retirement Benefit Rules, 1981", "a Lecturer of an aided college", False),
+        ("Colleges and Higher Secondary Schools Order, 2008", "a Lecturer of a college", False),
+        ("High Schools Order, 2004", "a teacher in a school, later at a college", False),
+        ("High Schools Order, 2004", "the petitioner asks for his pension", False),
+    ],
+)
+def test_a_law_for_another_kind_of_institution_is_not_offered(
+    law: str, case: str, left_out: bool
+) -> None:
+    assert for_another_kind(law, case) is left_out
+
+
+def test_a_rule_is_written_the_same_way_however_the_model_words_it() -> None:
+    states = "the rule provides that pension is due after 30 years"
+    [rule] = accept_rules([RuleProposal("S1", "5.(1)", states, QUOTE)], [PASSAGE])
+    assert (rule.provision, rule.states) == ("Rule 5(1)", "pension is due after 30 years")
+
+
+def test_one_answer_settles_every_rule_that_raised_the_same_question() -> None:
+    def doubt(page: int, question: str) -> Rule:
+        return Rule("Book", PENSION, f"Rule {page}", "x", page, "", "doubt", question)
+
+    rules = [doubt(1, "Is he a teacher?"), doubt(2, "Is he a teacher?"), doubt(3, "Is it aided?")]
+    left = settle(rules, {rules[0].key: False})
+    assert [r.page for r in left] == [3] and left[0].origin == "doubt"
+    used = settle(rules, {rules[0].key: True})
+    assert [r.origin for r in used] == ["claim", "claim", "doubt"]
 
 
 def test_a_rule_with_a_figure_the_scan_does_not_show_is_named_not_written() -> None:

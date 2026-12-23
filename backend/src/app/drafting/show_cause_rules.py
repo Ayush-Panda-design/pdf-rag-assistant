@@ -71,7 +71,7 @@ USUAL_LAWS = tuple(_AS_WRITTEN)
 def proposed(rules: Sequence[Rule]) -> dict[str, str]:
     """The laws of the rule book on this claim. Without one it stays empty: a law is never
     suggested that the rule book does not hold."""
-    laws = [_AS_WRITTEN.get(r.law, r.law_name) for r in rules if r.origin != "edit"]
+    laws = [_AS_WRITTEN.get(r.law, r.law_name) for r in rules if r.origin not in ("edit", "doubt")]
     return {RULES.name: "\n".join(dict.fromkeys(laws))} if laws else {}
 
 

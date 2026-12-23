@@ -201,7 +201,7 @@ def test_an_unusable_reply_is_a_provider_error(reply: httpx.Response) -> None:
         ask(chat(Sarvam(reply)))
 
 
-def test_a_busy_or_failing_service_is_tried_again() -> None:
+def test_a_busy_or_failing_service_is_tried_again(sleeps: list[float]) -> None:
     sarvam = Sarvam(
         error_reply(503, "server_error"),
         error_reply(429, "rate_limit_exceeded_error"),
@@ -209,6 +209,13 @@ def test_a_busy_or_failing_service_is_tried_again() -> None:
     )
     assert ask(chat(sarvam)).parsed.text == "Hi"
     assert len(sarvam.requests) == 3
+
+
+def test_a_refused_chat_call_waits_as_told_but_never_long(sleeps: list[float]) -> None:
+    busy = error_reply(429, "rate_limit_exceeded_error", **{"retry-after": "4"})
+    forever = error_reply(429, "rate_limit_exceeded_error", **{"retry-after": "9999"})
+    assert ask(chat(Sarvam(busy, forever, chat_reply('{"text": "Hi"}')))).parsed.text == "Hi"
+    assert sleeps == [4.0, 12.0]
 
 
 def test_the_breaker_opens_for_outages_only() -> None:

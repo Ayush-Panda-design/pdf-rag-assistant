@@ -121,7 +121,7 @@ class Settings(BaseSettings):
     # Longest reply to ask for. The entry plan allows 4096; a higher plan allows more.
     sarvam_max_output_tokens: int = Field(default=4096, gt=0)
     llm_timeout_seconds: float = Field(default=60, gt=0)
-    llm_max_retries: int = Field(default=2, ge=0)
+    llm_max_retries: int = Field(default=3, ge=0)
     # Consecutive failed model calls (after retries) that open the circuit breaker, and how long
     # it stays open before one trial call is let through.
     llm_breaker_failures: int = Field(default=5, gt=0)
@@ -198,6 +198,8 @@ class Settings(BaseSettings):
     retrieval_top_k: int = Field(default=12, gt=0)
     retrieval_min_score: float | None = None
     context_max_tokens: int = Field(default=7000, gt=0)
+    # A built-in rule book is read more widely: whole provisions of every law that may apply.
+    book_context_max_tokens: int = Field(default=12000, gt=0)
     # Text around the best hits is added to the context so lists and syllabi come back whole.
     retrieval_expand_top: int = Field(default=3, ge=0)
     retrieval_neighbour_window: int = Field(default=1, ge=0)

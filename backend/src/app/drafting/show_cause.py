@@ -39,7 +39,7 @@ from app.drafting.word import AFFIDAVIT as PAGE_STYLE
 __all__ = ["DEFAULTS", "PAGE_STYLE", "derived_defaults", "file_name"]
 
 TEMPLATE_ID = "show_cause_wa_pending"
-TEMPLATE_VERSION = 1
+TEMPLATE_VERSION = 2
 TITLE = "Show-cause affidavit: contempt case, writ appeal pending"
 WHEN = (
     "The State's writ appeal is still pending. Asks the court for time until the appeal is decided."
@@ -71,7 +71,7 @@ def check(facts: Facts, *, today: date, profile_age_recorded: date | None = None
 def render(facts: Facts, *, today: date) -> CourtDocument:
     wa = f"{value_of(facts, 'wa_number')}/{value_of(facts, 'wa_year')}"
     statements = Statements(facts.edits)
-    add_introduction(statements, facts)
+    add_introduction(statements, facts, order_apart=False)
     statements.add(
         "appeal",
         "records",

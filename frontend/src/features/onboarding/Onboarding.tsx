@@ -64,17 +64,17 @@ function cards(firstName: string): Card[] {
   return [
     {
       title: firstName ? `Welcome, ${firstName}` : "Welcome",
-      text: `Start by adding a PDF, such as a policy, a contract or a set of rules, up to ${config.maxUploadMb} MB. It gets its own chat in the sidebar.`,
+      text: `The rulebook is ready to use: open it and start asking. You can also add a PDF of your own, up to ${config.maxUploadMb} MB. Each has its own chats.`,
       art: <UploadArt />,
     },
     {
       title: "Ask in your own words",
-      text: "Every answer comes from your PDF and shows the page it was found on. If the PDF doesn't say, you'll be told that.",
+      text: "Every answer comes from the document you have open and shows the page it was found on. You can open that page to check it.",
       art: <AskArt />,
     },
     {
       title: "Draft letters you can check",
-      text: "Ask for a letter and fill in any missing details. Colours show which parts came from the document and which came from you.",
+      text: "Say what letter you need, or attach the court order. You'll be asked for anything missing, and you get a Word file.",
       art: <LetterArt />,
     },
   ];

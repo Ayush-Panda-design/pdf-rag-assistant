@@ -32,5 +32,13 @@ class UploadResponse(DocumentView):
     queued_ahead: int | None = None
 
 
+class PageView(BaseModel):
+    """The text of one page, as it was read from the PDF or its scan."""
+
+    page: int
+    page_count: int | None
+    text: str
+
+
 class TopicsView(BaseModel):
     topics: list[str]

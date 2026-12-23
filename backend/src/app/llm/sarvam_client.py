@@ -8,13 +8,24 @@ from typing import Any
 from pydantic import BaseModel, ValidationError
 
 from app.core.breaker import CircuitBreaker
-from app.core.errors import ProviderError
+from app.core.errors import ProviderBusy, ProviderError
 from app.core.provider_errors import is_retryable
 from app.core.retry import retry_call
 from app.core.sarvam import SarvamApi
 from app.llm.base import LLMMessage, LLMResponse
 
 _CHAT_PATH = "/v2/chat/completions"
+
+
+# Sarvam limits calls per minute, so a refused call needs seconds, not fractions of one.
+_BASE_DELAY = 2.0
+_LONGEST_WAIT = 12.0  # an officer is waiting for the reply
+
+
+def _told_to_wait(exc: Exception) -> float | None:
+    """The wait the service asked for; None means the usual growing one."""
+    wait = exc.retry_after if isinstance(exc, ProviderBusy) else None
+    return min(wait, _LONGEST_WAIT) if wait is not None else None
 
 
 class SarvamLLMClient:
@@ -66,6 +77,8 @@ class SarvamLLMClient:
                 lambda: self._api.post(_CHAT_PATH, body),
                 retries=self._max_retries,
                 is_retryable=is_retryable,
+                base_delay=_BASE_DELAY,
+                wait_for=_told_to_wait,
             )
 
         # As for Gemini: only outages and timeouts that outlasted the retries open the breaker.

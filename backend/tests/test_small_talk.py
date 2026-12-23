@@ -145,6 +145,30 @@ def test_questions_about_the_files_use_our_records(engine: Engine, tmp_path: Pat
     assert "bylaws.pdf" in both
 
 
+@pytest.mark.parametrize(
+    ("message", "about_the_whole_book"),
+    [
+        ("the pdf contains how many rules", True),
+        ("the uploaded document contains how many rules", True),
+        ("How many acts and rules are there in this rule book?", True),
+        ("how many laws does the manual have", True),
+        ("how many rules are in the Tribunal Rules", False),
+        ("how many rules on leave are in the manual", False),
+    ],
+)
+def test_a_count_of_the_whole_book_is_told_from_one_about_a_subject(
+    message: str, about_the_whole_book: bool
+) -> None:
+    found = match_shortcut(message, awaiting_reply=False)
+    assert found == ("about_contents" if about_the_whole_book else None)
+
+
+def test_an_uploaded_pdf_is_searched_for_what_it_contains(engine: Engine, tmp_path: Path) -> None:
+    app = build_app(tmp_path, llm=fake_llm(extractive))
+    body = chat(TestClient(app), ready_document(app, tmp_path), "the pdf contains how many rules")
+    assert body.json()["kind"] == "answer"
+
+
 def test_the_limits_reply_shows_real_numbers(engine: Engine, tmp_path: Path) -> None:
     app = build_app(tmp_path, llm=fake_llm(intent="help_limits"), limit_chat_per_day=7)
     document_id = ready_document(app, tmp_path)
@@ -160,7 +184,7 @@ def test_off_topic_is_friendly_only_when_the_document_has_nothing(
     document_id = ready_document(app, tmp_path)
     body = chat(TestClient(app), document_id, "What is the capital of France?").json()
     assert body["kind"] == "chat"
-    assert "couldn't find" in body["answer"]
+    assert "outside what I can help with" in body["answer"]
 
     # A wrong "off topic" guess must not hide an answer that is in the document.
     app = build_app(tmp_path, llm=fake_llm(extractive, intent="off_topic"))

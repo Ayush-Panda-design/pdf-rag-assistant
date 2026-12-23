@@ -3,7 +3,7 @@ import { render } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { vi } from "vitest";
 
-import type { ChatResponse, Citation, DocumentView } from "../api/types";
+import type { ChatListItem, ChatResponse, Citation, DocumentView } from "../api/types";
 
 export function renderWithClient(ui: ReactElement) {
   const client = new QueryClient({
@@ -35,10 +35,14 @@ export const USAGE = {
 /** Starter topics the fake backend offers for any document; set per test, cleared after each. */
 export const fakeTopics: string[] = [];
 
+/** Earlier chats the fake backend lists for any document; set per test, cleared after each. */
+export const fakeChats: ChatListItem[] = [];
+
 /** Background requests the whole app makes. With `withBackground` they are answered here. */
 function ambient(path: string): Reply | null {
   if (path === "/auth/usage") return { json: USAGE };
   if (path.endsWith("/topics")) return { json: { topics: fakeTopics } };
+  if (path.startsWith("/chat/conversations")) return { json: fakeChats };
   return null;
 }
 
@@ -97,6 +101,7 @@ export const CITATION: Citation = {
   page_end: 1,
   section: "Annual Leave",
   book: null,
+  document_id: null,
   excerpt: "Every full-time employee is entitled to twenty days of paid annual leave.",
 };
 
@@ -110,6 +115,7 @@ export function chatResponse(overrides: Partial<ChatResponse> = {}): ChatRespons
     questions: [],
     letter: null,
     options: [],
+    rule_question: null,
     issues: [],
     interpreted_as: null,
     draft: null,

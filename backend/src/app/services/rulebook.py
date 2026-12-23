@@ -2,14 +2,19 @@
 
 import logging
 import re
-import uuid
 from collections.abc import Mapping, Sequence
-from typing import Any
 
 from app.core.errors import AppError
 from app.core.timing import StageTimer
 from app.drafting.evidence import PageText, tidy
-from app.drafting.rules import Passage, Rule, RuleProposal, accept_rules
+from app.drafting.rules import (
+    Passage,
+    Rule,
+    RuleProposal,
+    accept_rules,
+    doubts,
+    for_another_kind,
+)
 from app.llm.base import LLMClient, LLMMessage
 from app.prompt import (
     RULE_PICK_PROMPT_VERSION,
@@ -17,14 +22,16 @@ from app.prompt import (
     RulePick,
     build_rule_pick_messages,
 )
-from app.rag.ports import RetrievedChunk, Retriever
+from app.rag.ports import RetrievedChunk
+from app.services.book_reader import BookReader
+from app.services.turn import GenerationRecord as Record
 from app.services.turn import generation_record
 
 logger = logging.getLogger("app.rulebook")
 
 _QUERY_CHARS = 700
-_PASSAGES = 10  # shown to the model that picks the rules for a court document
-_LETTER_PASSAGES = 4
+_LETTER_TOKENS = 8000  # of the book, beside the open document or the draft
+_DOES_IT_FIT = "Does this rule apply to this case?"
 _CLAIM = re.compile(
     r"\b(?:pray|seek|relief|claim|entitle|grievance|sanction|release|regulari|approv)",
     re.IGNORECASE,
@@ -40,54 +47,50 @@ def claim_in(pages: Sequence[PageText]) -> str:
 
 
 class Rulebook:
-    """`books` maps the id of each built-in book to its name, `laws` each law in them to where it
-    starts; `owner_id` is whose they are."""
+    """`laws` maps each law of the built-in books to where it starts."""
 
-    def __init__(
-        self,
-        *,
-        retriever: Retriever,
-        books: Mapping[uuid.UUID, str],
-        laws: Mapping[str, Rule],
-        owner_id: str,
-        llm: LLMClient,
-    ) -> None:
-        self._retriever = retriever
-        self._books = books
+    def __init__(self, *, reader: BookReader, laws: Mapping[str, Rule], llm: LLMClient) -> None:
+        self._reader = reader
         self._laws = laws
-        self._owner_id = owner_id
         self._llm = llm
 
-    def for_letter(self, query: str) -> list[tuple[str, RetrievedChunk]]:
-        """(book, passage), best first. Nothing when the search fails: the letter can still be
-        written from the open document."""
+    def for_letter(self, query: str) -> tuple[list[tuple[str, RetrievedChunk]], list[Record]]:
+        """(book, passage) in the order of the book, and the records of the model calls that
+        chose where to look. Nothing when the search fails: the letter can still be written from the
+        open document."""
         try:
-            return self._search(query, _LETTER_PASSAGES)
+            return self._read(query, _LETTER_TOKENS)
         except AppError as exc:
             logger.warning("rulebook_search_failed", extra={"ctx": {"error": type(exc).__name__}})
-            return []
+            return [], []
 
-    def passages(self, query: str) -> tuple[list[Passage], list[ContextBlock]]:
+    def passages(self, query: str) -> tuple[list[Passage], list[ContextBlock], list[Record]]:
         """What the books say on `query`, for a prompt. Nothing when the search fails."""
-        passages = _passages(self.for_letter(query))
-        return passages, _blocks(passages)
+        found, records = self.for_letter(query)
+        passages = _passages(found)
+        return passages, _blocks(passages), records
 
     def laws(self, titles: Sequence[str]) -> list[Rule]:
         """Those of these laws that the books hold, each with the page it starts on."""
         return [self._laws[title] for title in titles if title in self._laws]
 
-    def rules_for(self, claim: str, *, about: str) -> tuple[list[Rule], dict[str, Any] | None]:
-        """The rules that govern a claim, picked knowing what the paper says `about` the person
-        claiming (a lecturer is not under the school teachers' rules), and the record of the model
-        call that picked them. A failure gives no rules instead of losing the draft."""
+    def rules_for(self, claim: str, *, about: str) -> tuple[list[Rule], list[Record]]:
+        """The rules that govern a claim, picked knowing what is known `about` the case (a
+        lecturer is not under the school teachers' rules), and the records of the model calls that
+        found them. A rule that may not fit comes back as a doubt with a question for the officer.
+        A failure gives no rules instead of losing the draft."""
+        records: list[Record] = []
         try:
-            hits = self._search(claim, _PASSAGES)
-            if not hits:
-                return [], None
-            passages = _passages(hits)
+            found, searched = self._read(f"{claim} {about}", None)
+            records += searched
+            case = f"{claim} {about}"
+            found = [f for f in found if not for_another_kind(f[1].section or "", case)]
+            if not found:
+                return [], records
+            passages = _passages(found)
             messages = [
                 LLMMessage(role="system" if m.role == "system" else "user", content=m.content)
-                for m in build_rule_pick_messages(f"{claim}\n{about}", _blocks(passages))
+                for m in build_rule_pick_messages(claim, about, _blocks(passages))
             ]
             timer = StageTimer()
             with timer.stage("llm"):
@@ -96,43 +99,68 @@ class Rulebook:
                 )
         except AppError as exc:
             logger.warning("rule_pick_failed", extra={"ctx": {"error": type(exc).__name__}})
-            return [], None
+            return [], records
         proposals = [
-            RuleProposal(r.source, r.provision, r.states, r.quote) for r in response.parsed.rules
+            RuleProposal(
+                r.source,
+                r.provision,
+                r.states,
+                r.quote,
+                question=(r.question.strip() or _DOES_IT_FIT) if r.fits == "unsure" else "",
+            )
+            for r in response.parsed.rules
+            if r.fits != "no"
         ]
         rules = accept_rules(proposals, passages)
         logger.info(
-            "rules_picked", extra={"ctx": {"proposed": len(proposals), "accepted": len(rules)}}
+            "rules_picked",
+            extra={
+                "ctx": {
+                    "proposed": len(proposals),
+                    "accepted": len(rules),
+                    "in_doubt": len(doubts(rules)),
+                }
+            },
         )
-        record = generation_record(
-            kind="rule_pick",
-            prompt_version=RULE_PICK_PROMPT_VERSION,
-            messages=messages,
-            schema=RulePick,
-            response=response,
-            temperature=0.0,
-            latency_ms=timer.timings_ms.get("llm"),
-            retrieved_chunk_ids=[chunk.chunk_id for _, chunk in hits],
-        )
-        return rules, record.as_row()
-
-    def _search(self, query: str, top_k: int) -> list[tuple[str, RetrievedChunk]]:
-        query = tidy(query)[:_QUERY_CHARS]
-        if not query:
-            return []
-        found = [
-            (name, chunk)
-            for book_id, name in self._books.items()
-            for chunk in self._retriever.retrieve(
-                query=query, document_id=str(book_id), owner_id=self._owner_id, top_k=top_k
+        records.append(
+            generation_record(
+                kind="rule_pick",
+                prompt_version=RULE_PICK_PROMPT_VERSION,
+                messages=messages,
+                schema=RulePick,
+                response=response,
+                temperature=0.0,
+                latency_ms=timer.timings_ms.get("llm"),
+                retrieved_chunk_ids=[chunk.chunk_id for _, chunk in found],
             )
-        ]
-        return sorted(found, key=lambda hit: -hit[1].score)[:top_k]
+        )
+        return rules, records
+
+    def _read(
+        self, query: str, max_tokens: int | None
+    ) -> tuple[list[tuple[str, RetrievedChunk]], list[Record]]:
+        query = tidy(query)
+        if not query:
+            return [], []
+        found: list[tuple[str, RetrievedChunk]] = []
+        records: list[Record] = []
+        for book in self._reader.books:
+            reading = self._reader.read(book, query, max_tokens=max_tokens)
+            found += [(book.name, item.chunk) for item in reading.items]
+            records += reading.generations
+        return found, records
 
 
 def _passages(hits: Sequence[tuple[str, RetrievedChunk]]) -> list[Passage]:
     return [
-        Passage(f"S{n}", book, chunk.section or book, chunk.page_start, chunk.raw_text)
+        Passage(
+            f"S{n}",
+            book,
+            chunk.section or book,
+            chunk.page_start,
+            chunk.raw_text,
+            chunk.chunk_index,
+        )
         for n, (book, chunk) in enumerate(hits, start=1)
     ]
 

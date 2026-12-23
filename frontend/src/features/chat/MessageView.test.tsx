@@ -12,7 +12,7 @@ describe("a prepared court document", () => {
       answer: "I have prepared this: Speaking order.",
       questions: ["Whether the petitioner has retired"],
       citations: [],
-      draft: { id: "draft-7", template: "speaking_order", title: "Speaking order" },
+      draft: { id: "draft-7", template: "speaking_order", title: "Speaking order", document_id: null },
     });
     render(
       <MessageView

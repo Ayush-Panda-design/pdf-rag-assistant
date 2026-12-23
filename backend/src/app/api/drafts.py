@@ -78,6 +78,7 @@ def update_draft(
         directions=body.directions,
         save_profile=body.save_profile,
         undo_edits=body.undo_edits,
+        rule_answers=body.rule_answers,
     )
 
 

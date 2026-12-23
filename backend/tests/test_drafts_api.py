@@ -233,7 +233,7 @@ def test_a_completed_draft_downloads_as_the_department_s_affidavit(
             text("SELECT kind, prompt_version, conversation_id FROM generations")
         ).one()
     assert exported == 1
-    assert tuple(record) == ("draft_extract", "draft-extract-v2", None)
+    assert tuple(record) == ("draft_extract", "draft-extract-v3", None)
 
 
 def test_nothing_is_downloaded_while_something_blocks(

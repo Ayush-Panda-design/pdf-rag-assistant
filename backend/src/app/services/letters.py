@@ -52,6 +52,7 @@ class LetterResponder:
             reason=context.skip or "ok",
             retrieved=context.retrieved,
             timings_ms=dict(context.timings_ms),
+            generations=list(context.generations),
         )
         if context.skip is not None:
             return turn
@@ -68,6 +69,7 @@ class LetterResponder:
             turn.kind = "letter_needs_info"
             turn.questions = checked.questions
             turn.text = render_questions(checked.questions)
+            turn.citations = [citation_view(i) for i in checked.asked_from]
         elif checked.status == "ready":
             turn.kind = "letter_ready"
             turn.text = render_letter(checked.segments)
@@ -102,7 +104,11 @@ class LetterResponder:
             messages = [
                 LLMMessage(role="system" if m.role == "system" else "user", content=m.content)
                 for m in build_letter_messages(
-                    transcript, context.blocks(), rejected=rejected, today=today
+                    transcript,
+                    context.blocks(),
+                    rejected=rejected,
+                    today=today,
+                    name_laws=context.from_book,
                 )
             ]
             timer = StageTimer()

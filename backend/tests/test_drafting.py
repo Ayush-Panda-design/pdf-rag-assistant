@@ -313,9 +313,9 @@ def test_the_affidavit_follows_the_department_s_format() -> None:
 def test_the_verification_clause_counts_its_own_paragraphs() -> None:
     text = text_of(facts())
     assert (
-        "8. That, the statements made above in Paragraphs 01 to 02 are true to the best of my "
-        "knowledge and belief and those statements made in Paragraphs 03 to 05 are true to my "
-        "information derived from the records & the statements made in Paragraphs 06 to 07 "
+        "7. That, the statements made above in Paragraphs 01 to 02 are true to the best of my "
+        "knowledge and belief and those statements made in Paragraphs 03 to 04 are true to my "
+        "information derived from the records & the statements made in Paragraphs 05 to 06 "
         "are my submissions"
     ) in text
     with_stay = text_of(
@@ -325,10 +325,10 @@ def test_the_verification_clause_counts_its_own_paragraphs() -> None:
             interim_order_text="Till then, status quo shall be maintained.",
         )
     )
-    assert "6. That, the Hon\u2019ble Division Bench by order dated 01.08.2024" in with_stay
-    assert "Paragraphs 03 to 06 are true to my information" in with_stay
-    assert "Paragraphs 07 to 08 are my submissions" in with_stay
-    assert "9. That, the statements made above" in with_stay
+    assert "5. That, the Hon\u2019ble Division Bench by order dated 01.08.2024" in with_stay
+    assert "Paragraphs 03 to 05 are true to my information" in with_stay
+    assert "Paragraphs 06 to 07 are my submissions" in with_stay
+    assert "8. That, the statements made above" in with_stay
 
 
 def test_gaps_show_in_the_preview() -> None:
@@ -354,7 +354,7 @@ def test_the_word_file_matches_the_department_s_layout() -> None:
     assert normal.paragraph_format.line_spacing == 1.5
     body = "\n".join(p.text for p in doc.paragraphs)
     assert "SHOW CAUSE AFFIDAVIT ON BEHALF OF OPPOSITE PARTY No.1" in body
-    assert "8.\tThat, the statements made above in Paragraphs 01 to 02" in body
+    assert "7.\tThat, the statements made above in Paragraphs 01 to 02" in body
     index = doc.tables[0]
     assert [c.text for c in index.rows[0].cells] == ["Sl. No.", "Items", "Pages"]
     assert "Copy of the status report of W.A. No. 2001/2024" in index.rows[2].cells[1].text

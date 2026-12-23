@@ -11,9 +11,11 @@ from pydantic import BaseModel
 from sqlalchemy import Engine, text
 
 from app.llm.base import LLMMessage
-from app.llm.fake import FakeLLM
+from app.llm.fake import FakeLLM, Handler
 from app.prompt import (
     APPEAL_QUESTION,
+    BOOK_SEARCH_SYSTEM_PROMPT,
+    BOOK_SKIM_SYSTEM_PROMPT,
     DRAFT_ANSWER_SYSTEM_PROMPT,
     DRAFT_EXTRACT_SYSTEM_PROMPT,
     FORMAT_PICK_SYSTEM_PROMPT,
@@ -23,6 +25,8 @@ from app.prompt import (
     ORDINARY_LETTER_OPTION,
     QA_SYSTEM_PROMPT,
     RULE_PICK_SYSTEM_PROMPT,
+    BookSearch,
+    BookSkim,
     DraftAnswer,
     DraftAnswers,
     DraftChange,
@@ -50,6 +54,8 @@ class Model:
         self.changes: list[DraftChange] = []
         self.rule_not_found = False
         self.directions = DIRECTIONS
+        self.doubt: dict[str, str] = {}  # makes the rule it picks one that may not fit
+        self.qa: Handler = lambda _messages: qa_output(answerable=False)
         self.llm = FakeLLM(self)
 
     def __call__(self, messages: Sequence[LLMMessage]) -> BaseModel:
@@ -68,18 +74,23 @@ class Model:
             return DraftExtraction(
                 document_kind="writ_petition_order", facts=FACTS, directions=self.directions
             )
+        if system == BOOK_SEARCH_SYSTEM_PROMPT:
+            return BookSearch(laws=["L1"], searches=["Full pension shall be sanctioned"])
+        if system == BOOK_SKIM_SYSTEM_PROMPT:
+            return BookSkim(passages=[])
         if system == RULE_PICK_SYSTEM_PROMPT:
             shown = messages[-1].content
             number = shown[: shown.index("5. (1)")].count("<source id=")
             return RulePick(
-                working="", rules=[FULL_PENSION.model_copy(update={"source": f"S{number}"})]
+                working="",
+                rules=[FULL_PENSION.model_copy(update={"source": f"S{number}", **self.doubt})],
             )
         if system == LETTER_SYSTEM_PROMPT:
             return LetterModelOutput(
                 working="", status="needs_info", questions=["Your name?"], segments=[], issues=[]
             )
         assert system.startswith(QA_SYSTEM_PROMPT)
-        return qa_output(answerable=False)
+        return self.qa(messages)
 
     def calls(self, system: str) -> list[Sequence[LLMMessage]]:
         return [c for c in self.llm.calls if system_of(c) == system]
@@ -357,8 +368,8 @@ def test_paragraphs_are_removed_added_and_changed_in_the_chat(
 
     model.changes = [
         change("remove", "P2"),
-        change("add", "P5", "That, the claim was received late.", "DELAY"),
-        change("add", "P5", "That, the file is with the Finance Department."),
+        change("add", "P4", "That, the claim was received late.", "DELAY"),
+        change("add", "P4", "That, the file is with the Finance Department."),
         change("replace", "P1", "That, I joined on 01.01.1999."),  # a date nobody gave
     ]
     reply = chat(client, order, "remove paragraph 2 and say the claim came late", **asked).json()
@@ -366,13 +377,13 @@ def test_paragraphs_are_removed_added_and_changed_in_the_chat(
     assert "removed" in reply["answer"] and "claim was received late" in reply["answer"]
     draft = draft_of(client, reply)
     after = paragraphs(draft)
-    assert after[:4] == [before[0], *before[2:5]]  # everything else is as it was, renumbered
-    assert after[4:6] == [
+    assert after[:3] == [before[0], *before[2:4]]  # everything else is as it was, renumbered
+    assert after[3:5] == [
         "That, the claim was received late.",
         "That, the file is with the Finance Department.",
     ]
     assert "Paragraphs 01 are true to the best of my knowledge" in after[-1]
-    assert "Paragraphs 02 to 06 are true to my information" in after[-1]
+    assert "Paragraphs 02 to 05 are true to my information" in after[-1]
     codes = {i["code"]: i["severity"] for i in draft["issues"]}
     assert codes["unconfirmed_edits"] == "blocking"
     assert codes["paragraph_removed"] == codes["added_from_records"] == "warning"

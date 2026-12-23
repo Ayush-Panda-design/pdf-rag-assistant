@@ -1,6 +1,7 @@
 """An officer's chat message about a draft, applied to it: what the model is shown of the draft,
 and which of the changes it understood may be made."""
 
+import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import Any
@@ -75,6 +76,18 @@ def _field_line(spec: FieldSpec, value: str | None) -> str:
     kind = f"choice: {' | '.join(spec.options)}" if spec.kind == "choice" else spec.kind
     line = f"{spec.name} ({kind}): {spec.group}, {spec.label}"
     return f"{line}. Present value: {tidy(value)[:200]}" if value else line
+
+
+def without_repeats(changes: Sequence[Change], values: Sequence[str]) -> list[Change]:
+    """The model sometimes adds as a paragraph what it also gave as a fact: the format already
+    writes that fact in its own place."""
+    given = [set(re.findall(r"\w+", value.lower())) for value in values if len(value) > 20]
+
+    def repeats(change: Change) -> bool:
+        words = set(re.findall(r"\w+", change.text.lower()))
+        return any(len(words & value) >= 0.8 * min(len(words), len(value)) for value in given)
+
+    return [c for c in changes if not (c.action == "add" and c.text and repeats(c))]
 
 
 def apply_changes(

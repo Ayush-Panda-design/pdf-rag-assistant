@@ -4,7 +4,10 @@ Every reply is fixed text from prompt.py, filled in from the app's own records. 
 of it, so it can't contain an invented fact.
 """
 
-from collections.abc import Sequence
+import re
+import uuid
+from collections import Counter
+from collections.abc import Mapping, Sequence
 from typing import Any
 
 from app.prompt import (
@@ -19,6 +22,22 @@ from app.services.turn import Turn
 from app.services.usage import UsageService
 
 _MAX_FILES_LISTED = 10
+_WANTS_THE_LIST = re.compile(r"\b(?:which|list|names?|all)\b", re.IGNORECASE)
+# The kind a law's title ends with, before its year: "... (Tribunal) Rules, 1977".
+_KIND = re.compile(r".*\b(Act|Rules|Order|Regulations|Statutes)\b")
+_KINDS = {
+    "Act": "Acts",
+    "Rules": "sets of Rules",
+    "Order": "Orders",
+    "Regulations": "sets of Regulations",
+    "Statutes": "sets of Statutes",
+}
+_OTHER_KINDS = "others, such as the Education Code, circulars and guidelines"
+
+
+def _kind(law: str) -> str:
+    found = None if " under the " in law else _KIND.match(law)
+    return _KINDS[found[1]] if found else _OTHER_KINDS
 
 
 def _pages(count: int | None) -> str:
@@ -28,12 +47,27 @@ def _pages(count: int | None) -> str:
 
 
 class SmallTalkResponder:
-    def __init__(self, *, documents: DocumentRepository, usage: UsageService) -> None:
+    """`laws` lists the title of every law in each built-in book."""
+
+    def __init__(
+        self,
+        *,
+        documents: DocumentRepository,
+        usage: UsageService,
+        laws: Mapping[uuid.UUID, Sequence[str]],
+    ) -> None:
         self._documents = documents
         self._usage = usage
+        self._laws = laws
 
     def reply(
-        self, intent: ChatIntent, *, owner_id: str, document: Any, topics: Sequence[str]
+        self,
+        intent: ChatIntent,
+        *,
+        owner_id: str,
+        document: Any,
+        topics: Sequence[str],
+        message: str = "",
     ) -> Turn:
         values: dict[str, object] = {"filename": document.filename}
         if intent == "about_files":
@@ -41,6 +75,8 @@ class SmallTalkResponder:
                 "pages": _pages(document.page_count),
                 "files": self._files(owner_id, document),
             }
+        elif intent == "about_contents":
+            values |= self._contents(document, message)
         elif intent == "help_limits":
             values |= self._limits(owner_id)
         options: list[str] = []
@@ -66,6 +102,21 @@ class SmallTalkResponder:
             lines.append(f"• and {len(files) - _MAX_FILES_LISTED} more")
         lines.append("\nEach chat is about one document. Pick another in the sidebar to switch.")
         return "\n".join(lines)
+
+    def _contents(self, document: Any, message: str) -> dict[str, object]:
+        laws = self._laws[document.id]
+        kinds = Counter(_kind(law) for law in laws)
+        others = kinds.pop(_OTHER_KINDS, 0)
+        counted = [*kinds.most_common(), *([(_OTHER_KINDS, others)] if others else [])]
+        listed = ""
+        if _WANTS_THE_LIST.search(message):
+            listed = "\n\nThese are the laws:\n" + "\n".join(f"• {law}" for law in laws)
+        return {
+            "count": len(laws),
+            "page_count": document.page_count,
+            "kinds": "\n".join(f"• {count} {kind}" for kind, count in counted),
+            "listed": listed,
+        }
 
     def _limits(self, owner_id: str) -> dict[str, object]:
         usage = self._usage.snapshot(owner_id)

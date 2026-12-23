@@ -49,6 +49,12 @@ DEFERRED, ALLOWED, REJECTED = (
     "Claim allowed",
     "Claim rejected",
 )
+# "We are rejecting the claim", "the department allows his claim".
+_WE = r"\b(?:we|i|department|government|govt)\b[^.?!\n]{0,40}\b"
+_DECIDED = tuple(
+    (option, re.compile(_WE + verb + r"\w*[^.?!\n]{0,40}\b(?:claim|request)", re.IGNORECASE))
+    for option, verb in ((ALLOWED, "(?<!not )(?:allow|accept)"), (REJECTED, "(?:reject|refus)"))
+)
 _IF_DEFERRED = ("decision", (DEFERRED,))
 _IF_DECIDED = ("decision", (ALLOWED, REJECTED))
 _CASE = {spec.name: spec for spec in CASE_FIELDS}
@@ -77,7 +83,12 @@ FIELDS: tuple[FieldSpec, ...] = (
         "direction to \u2026\u201d is written as \u201ca direction to \u2026\u201d.",
     ),
     FieldSpec(
-        "petitioner_post", "Petitioner's post", PETITION, "text", help="For example Head Clerk."
+        "petitioner_post",
+        "Petitioner's post",
+        PETITION,
+        "text",
+        extract=True,
+        help="For example Head Clerk.",
     ),
     FieldSpec(
         "petitioner_retired",
@@ -216,7 +227,16 @@ def proposed(rules: Sequence[Rule]) -> dict[str, str]:
 
 
 def derived_defaults(facts: Facts) -> dict[str, FieldState]:
-    return {}
+    """What need not be asked again: that the petitioner has retired, when the order gives the
+    date, and the decision, when the officer already gave it in the chat. They confirm both."""
+    known: dict[str, FieldState] = {}
+    retired = facts.fields.get("retirement_date")
+    if retired and retired.value and not facts.value("petitioner_retired"):
+        known["petitioner_retired"] = replace(retired, value="yes", status="check")
+    said = [option for option, words in _DECIDED if words.search(facts.told)]
+    if not facts.value("decision") and len(said) == 1:
+        known["decision"] = FieldState(said[0], "check")
+    return known
 
 
 def check(facts: Facts, *, today: date, profile_age_recorded: date | None = None) -> list[Issue]:

@@ -46,6 +46,14 @@ _PHRASES: dict[ChatIntent, tuple[str, ...]] = {
         "can u read my documents",
     ),
 }
+# "the pdf contains how many rules", "how many laws are there in this book".
+_BOOK = r"(?:the |this )?(?:open |uploaded )?(?:pdf|book|manual|document|rule ?book)"
+_HOW_MANY = r"how many (?:rules|laws|acts)(?: and (?:rules|laws|acts))?"
+_ABOUT_CONTENTS = re.compile(
+    rf"{_BOOK} (?:contains?|has|have) {_HOW_MANY}"
+    rf"|{_HOW_MANY} (?:are |r )?(?:there )?(?:in )?{_BOOK}"
+    rf"|{_HOW_MANY} (?:does|do) {_BOOK} (?:contain|have)"
+)
 # An acknowledgement, unless the last reply asked something: then it may be the answer to it.
 _ACKNOWLEDGEMENTS = ("ok", "okay", "cool", "great", "nice", "got it", "perfect")
 
@@ -65,4 +73,6 @@ def match_shortcut(message: str, *, awaiting_reply: bool) -> ChatIntent | None:
     text = _plain(message)
     if text in _ACKNOWLEDGEMENTS:
         return None if awaiting_reply else "thanks"
+    if _ABOUT_CONTENTS.fullmatch(text):
+        return "about_contents"
     return _LOOKUP.get(text)

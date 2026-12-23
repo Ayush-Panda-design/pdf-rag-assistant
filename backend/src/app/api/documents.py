@@ -13,7 +13,7 @@ from app.api.deps import (
     is_admin_email,
 )
 from app.core.config import Settings
-from app.schemas.documents import DocumentView, TopicsView, UploadResponse
+from app.schemas.documents import DocumentView, PageView, TopicsView, UploadResponse
 from app.schemas.search import SearchRequest, SearchResponse
 from app.services.auth import AuthUser
 from app.services.factory import ServiceFactory
@@ -87,6 +87,16 @@ def get_topics(
     """Headings from the document itself, offered as starter questions."""
     topics = services.document_service(session).topics(owner_id=owner_id, document_id=document_id)
     return TopicsView(topics=topics)
+
+
+@router.get("/{document_id}/pages/{page}")
+def get_page(
+    document_id: uuid.UUID, page: int, owner_id: Owner, services: Services, session: DbSession
+) -> PageView:
+    """One whole page, to compare a rule or a fact with where it was found."""
+    return services.document_service(session).page(
+        owner_id=owner_id, document_id=document_id, page=page
+    )
 
 
 @router.delete("/{document_id}", status_code=204)

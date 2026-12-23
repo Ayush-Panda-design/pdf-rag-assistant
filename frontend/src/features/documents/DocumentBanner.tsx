@@ -6,8 +6,8 @@ export function DocumentBanner({ document }: { document: DocumentView }) {
     return (
       <p role="status" className="banner banner-info">
         <span>
-          <strong>{document.filename}</strong> is being set up on the server. This happens once and
-          takes a minute or two. You can ask questions as soon as it's ready.
+          <strong>{document.filename}</strong> is being prepared. This happens once and takes a
+          minute or two. You can ask questions as soon as it's ready.
         </span>
       </p>
     );
@@ -16,9 +16,8 @@ export function DocumentBanner({ document }: { document: DocumentView }) {
     return (
       <p role="status" className="banner banner-info">
         <span>
-          Reading <strong>{document.filename}</strong> is paused at {document.progress.percent}%
-          because the AI service's daily limit is used up. It carries on by itself when the limit
-          resets, so there's no need to upload it again.
+          Reading <strong>{document.filename}</strong> is paused at {document.progress.percent}%. It
+          will carry on by itself, so there's no need to upload it again.
         </span>
       </p>
     );

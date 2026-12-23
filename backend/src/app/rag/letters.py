@@ -49,11 +49,12 @@ _PLACEHOLDER = re.compile(
 # together on one line.
 _BLOCK_START = re.compile(
     r"^(?:(?i:to[,:]|to the (?!best\b)[^.\n]{1,40},|subject:)|[A-Z]{3,}:\s"
-    r"|\d{1,2} [A-Z][a-z]+ \d{4}\s*$"
+    r"|(?:[A-Z][a-z]+day, )?\d{1,2} [A-Z][a-z]+ \d{4}\s*$"
     r"|\u0938\u0947\u0935\u093e \u092e\u0947\u0902)"
 )
 _PARAGRAPH_START = re.compile(
-    r"^(?:dear\b|respected\b|yours\b|sincerely\b|regards\b|with regards\b|"
+    r"^(?:dear\b|respected\b|(?:sir|madam|sir/madam),\s*$|"
+    r"yours\b|sincerely\b|regards\b|with regards\b|"
     r"\u0906\u0926\u0930\u0923\u0940\u092f|\u092d\u0935\u0926\u0940\u092f)",
     re.IGNORECASE,
 )
@@ -61,6 +62,12 @@ _PARAGRAPH_START = re.compile(
 _SALUTATION = re.compile(
     r"^(?:(?:dear|respected)\b[^.\n]{0,60}|sir|madam|sir/madam),\s*$", re.IGNORECASE
 )
+# The salutation written into the subject line.
+_AFTER_SUBJECT = re.compile(
+    r"^(subject:[^\n]*?)\s+((?:(?:dear|respected) )?(?:sir|madam|sir/madam),)\s*$", re.IGNORECASE
+)
+_WEEKDAY = re.compile(r"\b[A-Z][a-z]+day, (?=\d{1,2} [A-Z][a-z]+ \d{4}\s*$)", re.MULTILINE)
+_PARAGRAPH_CHARS = 40  # shorter pieces are lines of an address or a signature
 _DATE_OR_CLOSING = re.compile(
     r"^(?:(?:date:\s*)?\d{1,2} [a-z]+ \d{4}"
     r"|(?:yours\b|sincerely\b|regards\b|with regards\b|thanking you\b)[^.\n]{0,30},)\s*$",
@@ -94,7 +101,9 @@ def _sources_stating(numbers: set[str], context: Sequence[ContextItem]) -> list[
 def _with_block_breaks(segments: list["GroundedSegment"]) -> list["GroundedSegment"]:
     fixed: list[GroundedSegment] = []
     for segment in segments:
-        text = segment.text
+        text = _AFTER_SUBJECT.sub(r"\1\n\n\2", segment.text)
+        if not segment.sources:  # a letter is dated without the day of the week
+            text = _WEEKDAY.sub("", text)
         if fixed and not fixed[-1].text.endswith("\n") and not text.startswith("\n"):
             line_before = fixed[-1].text.rsplit("\n", 1)[-1]
             if _PARAGRAPH_START.match(text) or _SALUTATION.match(line_before):
@@ -117,6 +126,9 @@ class SegmentLike(Protocol):
     @property
     def citations(self) -> Sequence[str]: ...
 
+    @property
+    def starts_paragraph(self) -> bool: ...
+
 
 class LetterLike(Protocol):
     @property
@@ -124,6 +136,9 @@ class LetterLike(Protocol):
 
     @property
     def questions(self) -> Sequence[str]: ...
+
+    @property
+    def question_sources(self) -> Sequence[str]: ...
 
     @property
     def issues(self) -> Sequence[str]: ...
@@ -144,6 +159,7 @@ class LetterCheck:
     status: Status
     reason: Reason
     questions: list[str] = field(default_factory=list)
+    asked_from: list[ContextItem] = field(default_factory=list)  # the rules behind the questions
     segments: list[GroundedSegment] = field(default_factory=list)
     unknown_ids: list[str] = field(default_factory=list)
     issues: list[str] = field(default_factory=list)  # problems to tell the user about
@@ -162,7 +178,10 @@ def check_letter(output: LetterLike, context: Sequence[ContextItem], user_text: 
         questions = [q.strip() for q in output.questions if q.strip()][:MAX_QUESTIONS]
         if not questions:
             return _refused("needs_info_without_questions")
-        return LetterCheck(status="needs_info", reason="ok", questions=questions)
+        asked_from, _ = resolve_citations(output.question_sources, context)
+        return LetterCheck(
+            status="needs_info", reason="ok", questions=questions, asked_from=asked_from
+        )
 
     user_numbers = set(_DIGITS.findall(user_text))
     segments: list[GroundedSegment] = []
@@ -171,6 +190,8 @@ def check_letter(output: LetterLike, context: Sequence[ContextItem], user_text: 
         text = raw.text.strip(" \t")  # keep newlines: they are the letter's line breaks
         if not text.strip():
             continue
+        if raw.starts_paragraph and segments and len(text) >= _PARAGRAPH_CHARS:
+            text = "\n\n" + text.lstrip("\n")
         if raw.tag == "DOC":
             sources, missing = resolve_citations(raw.citations, context)
             unknown += missing

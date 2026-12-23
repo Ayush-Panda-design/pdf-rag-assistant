@@ -15,7 +15,7 @@ from app.prompt import (
     INTENT_PROMPT_VERSION,
     LETTER_PROMPT_VERSION,
     PROMPT_VERSION,
-    REFUSAL_TEXT,
+    UNCONFIRMED_TEXT,
     AnswerClaim,
     LetterModelOutput,
     LetterSegmentOutput,
@@ -61,7 +61,7 @@ def test_an_answer_whose_every_fact_is_uncited_is_refused(engine: Engine, tmp_pa
     answer = qa_output(claims=[fact("Annual leave is 40 days."), gap])
     app = build_app(tmp_path, llm=fake_llm(lambda _m: answer))
     body = chat(TestClient(app), ready_document(app, tmp_path)).json()
-    assert body["kind"] == "insufficient_context" and body["answer"] == REFUSAL_TEXT
+    assert body["kind"] == "insufficient_context" and body["answer"] == UNCONFIRMED_TEXT
 
 
 def test_claims_are_shown_again_after_a_reload(engine: Engine, tmp_path: Path) -> None:

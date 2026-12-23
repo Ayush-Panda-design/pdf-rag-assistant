@@ -13,6 +13,7 @@ class HistoryItem:
     kind: str | None
     content: str
     draft_id: uuid.UUID | None = None  # the court document this reply prepared or changed
+    order_id: uuid.UUID | None = None  # the court order attached to this message
 
 
 # The letter is still open after these: more details or "try again" continue it.
@@ -44,6 +45,11 @@ def pending_letter(history: Sequence[HistoryItem]) -> bool:
 def finished_letter(history: Sequence[HistoryItem]) -> bool:
     """True when this conversation has a finished letter that could be edited."""
     return any(i.role == "assistant" and i.kind == "letter_ready" for i in history)
+
+
+def attached_order(history: Sequence[HistoryItem]) -> uuid.UUID | None:
+    """The court order last attached in this conversation."""
+    return next((i.order_id for i in reversed(history) if i.order_id is not None), None)
 
 
 def open_draft(history: Sequence[HistoryItem]) -> uuid.UUID | None:
