@@ -238,7 +238,7 @@ def test_a_conversation_cannot_be_moved_to_another_document(engine: Engine, tmp_
     [
         {"message": ""},
         {"message": "   "},
-        {"message": "x" * 2001},
+        {"message": "x" * 8001},
         {"message": "ok", "document_id": "nope"},
     ],
 )

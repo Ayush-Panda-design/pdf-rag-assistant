@@ -183,6 +183,7 @@ DEFAULTS = {
 }
 # Offered to the officer, who must confirm or correct it before the order can be downloaded.
 PROPOSED = ("reasons",)
+OWN_POINTS = "reasons"  # the officer's own reasons and points are lines of this field
 # The department's reasons in pension claims from Block Grant colleges, and the laws they rest on.
 USUAL_LAWS = (
     "Aided Educational Institutions' Employees Retirement Benefit Rules, 1981",

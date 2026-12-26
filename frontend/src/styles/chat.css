@@ -449,6 +449,10 @@
   text-align: right;
 }
 
+.composer-count {
+  white-space: nowrap;
+}
+
 .send {
   display: grid;
   flex: none;
@@ -488,7 +492,8 @@
   height: 18px;
 }
 
-.attach-problem {
+.attach-problem,
+.composer-problem {
   margin-bottom: 8px;
   color: var(--error-text);
   font-size: 0.88rem;
@@ -554,6 +559,16 @@
 
   .letter-body {
     padding: 18px 16px;
+  }
+
+  /* The count gets a line of its own above the buttons. */
+  .composer-foot {
+    flex-wrap: wrap;
+  }
+
+  .composer-foot .composer-count {
+    flex-basis: 100%;
+    order: -1;
   }
 
   .composer {

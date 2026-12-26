@@ -48,6 +48,7 @@ WHEN = (
 FIELDS = (*CASE_FIELDS, *APPEAL_FIELDS, *INTERIM_FIELDS, *DEPONENT_FIELDS)
 SPECS = {spec.name: spec for spec in FIELDS}
 PROPOSED: tuple[str, ...] = ()
+OWN_POINTS = "appeal"  # the paragraph after which the officer's own points stand
 USUAL_LAWS: tuple[str, ...] = ()
 
 

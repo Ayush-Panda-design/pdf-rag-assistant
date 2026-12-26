@@ -53,6 +53,7 @@ SPECS = {spec.name: spec for spec in FIELDS}
 _LABELS = {spec.name: spec.label for spec in FIELDS}
 # Filled from the rule book, for the officer to confirm before the affidavit can be downloaded.
 PROPOSED = (RULES.name,)
+OWN_POINTS = "appeal"  # the paragraph after which the officer's own points stand
 
 
 # The laws the department cites in retirement claims: title in the rule book -> as it writes them.

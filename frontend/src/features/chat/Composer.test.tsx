@@ -62,10 +62,26 @@ describe("Composer", () => {
     expect(box()).toHaveAttribute("placeholder", "Not ready yet");
   });
 
-  it("limits the length and shows a counter when close to the limit", async () => {
+  it("shows a counter when close to the limit", async () => {
     render(<Harness onSubmit={vi.fn()} maxChars={10} />);
-    expect(box()).toHaveAttribute("maxlength", "10");
     await userEvent.setup().type(box(), "123456789");
-    expect(screen.getByText("9/10")).toBeInTheDocument();
+    expect(screen.getByText("9 of 10")).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("keeps all of a pasted text that is too long, and says by how much", async () => {
+    const onSubmit = vi.fn();
+    const user = userEvent.setup();
+    render(<Harness onSubmit={onSubmit} maxChars={10} />);
+    await user.click(box());
+    await user.paste("1234567890abc");
+    expect(box()).toHaveValue("1234567890abc");
+    expect(screen.getByRole("alert")).toHaveTextContent("Shorten it by 3 characters");
+    await user.keyboard("{Enter}");
+    expect(onSubmit).not.toHaveBeenCalled();
+
+    await user.keyboard("{Backspace}{Backspace}{Backspace}{Enter}");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(onSubmit).toHaveBeenCalledTimes(1);
   });
 });

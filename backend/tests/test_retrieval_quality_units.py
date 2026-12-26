@@ -264,7 +264,7 @@ def test_the_rewrite_is_used_as_the_standalone_question() -> None:
     assert result.standalone_question == "What is the syllabus of OS?"
 
 
-@pytest.mark.parametrize("bad", ["", "   ", "x" * 401])
+@pytest.mark.parametrize("bad", ["", "   ", "x" * 601])
 def test_an_unusable_rewrite_falls_back_to_the_users_words(bad: str) -> None:
     result, _ = classify(IntentOutput(intent="question", standalone_question=bad))
     assert result.standalone_question == "os"

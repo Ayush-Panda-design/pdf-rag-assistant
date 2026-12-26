@@ -113,10 +113,10 @@ def field_line(spec: FieldSpec, value: str | None) -> str:
 def without_repeats(changes: Sequence[Change], values: Sequence[str]) -> list[Change]:
     """The model sometimes adds as a paragraph what it also gave as a fact: the format already
     writes that fact in its own place."""
-    given = [set(re.findall(r"\w+", value.lower())) for value in values if len(value) > 20]
+    given = [_words(value) for value in values if len(value) > 20]
 
     def repeats(change: Change) -> bool:
-        words = set(re.findall(r"\w+", change.text.lower()))
+        words = _words(change.text)
         return any(len(words & value) >= 0.8 * min(len(words), len(value)) for value in given)
 
     return [c for c in changes if not (c.action == "add" and c.text and repeats(c))]
@@ -196,6 +196,65 @@ def _carry_out(
             updates[name] = FieldState("\n".join(lines) or None, "entered" if settled else "check")
             done += did
     return replace(facts, edits=edits).with_fields(updates), done
+
+
+def add_points(
+    facts: Facts,
+    document: CourtDocument,
+    points: Sequence[str],
+    module: Any,
+    *,
+    request: str,
+    given: Sequence[str],
+) -> Facts:
+    """The facts with the reasons and points from the officer's `request` as paragraphs of their
+    own, where the format has a place for them (`OWN_POINTS`: a field with one paragraph per line,
+    or a paragraph). The model put them into words, so the officer confirms them; a point with a
+    figure that nobody wrote is left out, and so is one that only repeats what was `given` or, in an
+    affidavit, what one of its sentences already says. A reason for a decision is not compared with
+    the draft: one too many is better than one lost."""
+    known = [_words(value) for value in given]
+    place = module.OWN_POINTS
+    said = [] if place in module.SPECS else [s for p in document.parts for s in _sentences(p.text)]
+
+    def repeats(text: str) -> bool:
+        words = _words(text)
+        return any(words <= sentence for sentence in said) or any(
+            len(words & value) >= 0.8 * max(len(words), len(value)) for value in known
+        )
+
+    lines: dict[str, tuple[str, int]] = {}
+    parts = {p.key: p for p in document.parts if p.key == place}
+    if place in module.SPECS:
+        lines = {place: (place, max(len((facts.value(place) or "").splitlines()) - 1, 0))}
+    shown = Shown(fields=[], paragraphs=[], parts=parts, lines=lines, removed={})
+    changes = [Change("add", place, text) for text in points if not repeats(text)]
+    allowed = new_wording_check(request, document.plain_text(), {})
+    return _carry_out(facts, shown, changes, allowed)[0]
+
+
+def _words(text: str) -> set[str]:
+    return set(re.findall(r"\w+", text.lower()))
+
+
+def _sentences(text: str) -> list[set[str]]:
+    """The words of each sentence. Whole paragraphs would not do: a long one holds enough small
+    words, "not" among them, to cover a sentence that says the opposite."""
+    text = text.replace("W.P.(C)", "writ petition").replace("W.A.", "writ appeal")
+    return [_words(sentence) for sentence in re.split(r"(?<=[.?!])\s+(?=[A-Z])", text)]
+
+
+def keep_own_lines(
+    present: Mapping[str, str | None], was: Mapping[str, str], now: Mapping[str, str]
+) -> dict[str, str]:
+    """New proposals for the fields with one paragraph per line, with the lines that the officer's
+    own words had added to the old ones."""
+    kept: dict[str, str] = {}
+    for name, value in now.items():
+        proposed = [*(was.get(name) or "").splitlines(), *value.splitlines()]
+        own = [line for line in (present.get(name) or "").splitlines() if line not in proposed]
+        kept[name] = "\n".join([value, *own])
+    return kept
 
 
 @dataclass(frozen=True)

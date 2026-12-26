@@ -53,9 +53,11 @@ class Model:
     def __init__(self) -> None:
         self.intent = "letter"
         self.standalone = "q"
+        self.earlier = "no"  # whether the message needs what was told before in the chat
         self.pick = FormatPick(format="unknown", evidence="")
         self.answers: list[tuple[str, str]] = []
         self.told: list[tuple[str, str]] = []  # what it finds in the first message
+        self.points: list[str] = []  # the officer's own reasons it finds there
         self.busy_on = ""  # the system prompt of the call that fails
         self.changes: list[DraftChange] = []
         self.rule_not_found = False
@@ -73,6 +75,7 @@ class Model:
             return IntentOutput(
                 intent=self.intent,  # type: ignore[arg-type]
                 standalone_question=self.standalone,
+                earlier=self.earlier,  # type: ignore[arg-type]
             )
         if system == FORMAT_PICK_SYSTEM_PROMPT:
             return self.pick
@@ -83,7 +86,9 @@ class Model:
                 rule_not_found=self.rule_not_found,
             )
         if system == DRAFT_TOLD_SYSTEM_PROMPT:
-            return DraftTold(answers=[DraftAnswer(field=f, value=v) for f, v in self.told])
+            return DraftTold(
+                answers=[DraftAnswer(field=f, value=v) for f, v in self.told], points=self.points
+            )
         if system == DRAFT_EXTRACT_SYSTEM_PROMPT:
             return DraftExtraction(
                 document_kind="writ_petition_order", facts=FACTS, directions=self.directions

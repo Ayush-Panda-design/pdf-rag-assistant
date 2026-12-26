@@ -82,7 +82,9 @@ refuses what it cannot support.
    - *The petitioner has filed a contempt case. Our writ appeal is still pending. Make our reply.*
    - *Write the order deciding his claim as the court directed. We are rejecting the claim.*
    - *Which rules of the manual does this order come under?*
-5. Answer what the app asks, in one message or several.
+5. Answer what the app asks, in one message or several. One message can hold up to 8,000 characters,
+   so a whole case fits in it. The app remembers what you told it in the same chat: after talking
+   about a case you can write *now write a letter for him to the Director*.
 6. Open the draft. **To do** lists what is left: type what is missing, and compare each point with the
    page shown before you click **This is right**. The Word file can be downloaded once nothing is
    left and you have ticked that you read the whole document.
@@ -504,6 +506,12 @@ attached. A book of many laws needs the outline.
 - One message can be enough. What the order does not hold, such as the file number, the college or
   the wording of the decision, is taken from the officer's first message, and only if it stands
   there. The app asks for the rest.
+- Reasons and further points in that message become paragraphs of their own, put into formal words.
+  A figure or date that the officer did not write is never added, and the officer confirms the
+  wording. A rule that the officer names is not copied: rules come only from the manual.
+- What the officer told earlier in the same chat is used when the request refers back to it
+  ("prepare the order for this case"). Those facts have to be confirmed. If several people were
+  talked about and it is not clear who is meant, the app asks.
 - The decision in a speaking order always comes from the officer.
 - Each fact on the draft shows where it came from: a page of the order, the officer, saved details,
   or the usual wording.

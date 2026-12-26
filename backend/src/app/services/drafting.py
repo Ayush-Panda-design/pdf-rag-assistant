@@ -28,12 +28,15 @@ from app.core.errors import (
     ParagraphRefused,
     ValidationFailed,
 )
+from app.core.text import gist
 from app.drafting.changes import (
     TypedChange,
+    add_points,
     apply_changes,
     apply_typed,
     editable,
     field_line,
+    keep_own_lines,
     show,
     without_repeats,
 )
@@ -111,7 +114,8 @@ IST = timezone(timedelta(hours=5, minutes=30))
 MAX_SOURCE_CHARS = 80_000
 MAX_DRAFTS_LISTED = 100
 MAX_ORDER_CHARS = 20_000  # shown again when the officer changes the draft in the chat
-_MAX_TOLD_CHARS = 4000  # of what the officer wrote about the case, kept to judge its rules
+_MAX_TOLD_CHARS = 16_000  # of what the officer wrote about the case, kept with the draft
+_MAX_JUDGED_CHARS = 4000  # of that, to judge which rules fit
 # The buttons under a question about a rule of the manual; the rule's key follows.
 USE_RULE, LEAVE_RULE = "Yes, use ", "No, leave out "
 _ABOUT_RULES = re.compile(
@@ -196,19 +200,25 @@ class DraftingService:
         document_id: uuid.UUID,
         template: str,
         request: str = "",
+        earlier: str = "",
         before: Facts | None = None,
     ) -> DraftView:
         """`request` is what the officer asked for in the chat, which may name the appeal and give
         facts that no order holds. In a built-in rule book there is no order: the facts are only
-        what the officer tells. `before` is the draft made that way, when its order is attached
-        afterwards."""
+        what the officer tells. `earlier` is what they had told in the chat before the request,
+        when it refers back to that. Some of it may be about another person, so they confirm each
+        such fact. `before` is the draft made that way, when its order is attached afterwards."""
         module = _template(template)
         document = DocumentRepository(self._session).get_readable(
             owner_id=owner_id, document_id=document_id
         )
         if document.status != "ready":
             raise DocumentNotReady()
-        told = facts_in_request(request)
+        told = {
+            **{n: replace(s, status="check") for n, s in facts_in_request(earlier).items()},
+            **facts_in_request(request),
+        }
+        said = f"{earlier}\n{request}".strip()
         pages: list[PageText] = []
         extracted: dict[str, FieldState] = {}
         directions: list[Direction] = []
@@ -216,11 +226,11 @@ class DraftingService:
         if not document.built_in:
             pages = self._source(owner_id, document_id)
             extracted, directions, read, record = self._extract(pages)
-        elif request.strip():
-            extracted, directions, _, record = self._extract([PageText(1, request)])
+        elif said:
+            extracted, directions, _, record = self._extract([PageText(1, said)])
             extracted, directions = facts_told(extracted, directions, told)
         entered = _entered(before)
-        about = f"{before.told if before else ''}\n{request}".strip()[-_MAX_TOLD_CHARS:]
+        about = f"{before.told if before else ''}\n{said}".strip()[-_MAX_TOLD_CHARS:]
         rules, picked = self._rules(extracted, pages, module, about)
         facts = Facts(
             fields={
@@ -236,9 +246,13 @@ class DraftingService:
             told=about,
         )
         facts = facts.with_fields(module.derived_defaults(facts))
-        given, heard = self._given_in_request(request, module, facts, known=told)
+        given, points, heard = self._given_in_request(request, earlier, module, facts, known=told)
         facts = facts.with_fields(given)
         facts = facts.with_fields(module.derived_defaults(facts))
+        if points:
+            document_now = module.render(facts, today=self._today())
+            stated = [s.value for s in facts.fields.values() if s.value]
+            facts = add_points(facts, document_now, points, module, request=said, given=stated)
         row = self._drafts.add(
             owner_id=owner_id,
             document_id=document_id,
@@ -257,6 +271,7 @@ class DraftingService:
                     "found": sum(s.status == "found" for s in extracted.values()),
                     "to_check": sum(s.status == "check" for s in extracted.values()),
                     "given": len(given),
+                    "points": len(points),
                 }
             },
         )
@@ -265,19 +280,29 @@ class DraftingService:
     def _given_in_request(
         self,
         request: str,
+        earlier: str,
         module: Any,
         facts: Facts,
         known: Collection[str],
-    ) -> tuple[dict[str, FieldState], dict[str, Any] | None]:
+    ) -> tuple[dict[str, FieldState], list[str], dict[str, Any] | None]:
         """What else the document needs and the officer's first message already gives, so that one
-        message can be enough. What was read from the order, and what is `known`, is not looked
-        for again. The draft does not fail with this step: the app then asks for what is missing."""
+        message can be enough: facts, and the officer's own reasons and points. What was read from
+        the order, and what is `known`, is not looked for again. The draft does not fail with this
+        step: the app then asks for what is missing."""
         read = {n for n, s in facts.fields.items() if s.value and s.status in ("found", "check")}
         names = [n for n in module.SPECS if n not in {*read, *known, *module.PROPOSED}]
-        if not names or not may_give_details(request):
-            return {}, None
+        if not (earlier or may_give_details(request)):
+            return {}, [], None
+        # An affidavit says much of it anyway. A decision's reasons are not compared with its text:
+        # one too many is better than one lost.
+        own_field = module.OWN_POINTS in module.SPECS
+        draft = None if own_field else module.render(facts, today=self._today())
         prompt = build_draft_told_messages(
-            [field_line(module.SPECS[n], facts.value(n)) for n in names], request
+            module.TITLE,
+            [field_line(module.SPECS[n], facts.value(n)) for n in names],
+            request,
+            earlier=earlier,
+            says=[p.text for p in draft.parts] if draft else (),
         )
         messages = [LLMMessage(role=m.role, content=m.content) for m in prompt]  # type: ignore[arg-type]
         started = time.perf_counter()
@@ -287,7 +312,7 @@ class DraftingService:
             )
         except AppError as exc:
             logger.warning("draft_request_not_read", extra={"ctx": {"error": type(exc).__name__}})
-            return {}, None
+            return {}, [], None
         record = generation_record(
             kind="draft_told",
             prompt_version=DRAFT_TOLD_PROMPT_VERSION,
@@ -298,8 +323,15 @@ class DraftingService:
             latency_ms=(time.perf_counter() - started) * 1000,
         ).as_row()
         answers = [(a.field, a.value) for a in response.parsed.answers]
-        given = accept_answers(module.SPECS, names, answers, request)
-        return {n: s for n, s in given.items() if s.value != facts.value(n)}, record
+        given = {
+            **{
+                n: replace(s, status="check")
+                for n, s in accept_answers(module.SPECS, names, answers, earlier).items()
+            },
+            **accept_answers(module.SPECS, names, answers, request),
+        }
+        new = {n: s for n, s in given.items() if s.value != facts.value(n)}
+        return new, response.parsed.points, record
 
     def attach_order(
         self, *, owner_id: str, draft_id: uuid.UUID, document_id: uuid.UUID, message: str
@@ -327,7 +359,7 @@ class DraftingService:
         claim = (relief and relief.value) or claim_in(pages)
         if not claim:
             return [], []
-        about = [claim_in(pages) if pages else "", told, case_in(pages)]
+        about = [claim_in(pages) if pages else "", gist(told, _MAX_JUDGED_CHARS), case_in(pages)]
         rules, records = self._rulebook.rules_for(claim, about="\n".join(filter(None, about)))
         return self._with_usual(rules, claim, module), [r.as_row() for r in records]
 
@@ -340,14 +372,27 @@ class DraftingService:
         if facts.pages_total is not None or not claim or claim == before.value("relief_sought"):
             return facts, []
         known = ("petitioner_post", "institution", "approval_order", "decision_text")
-        about = "\n".join([*(facts.value(n) or "" for n in known), facts.told]).strip()
+        told = gist(facts.told, _MAX_JUDGED_CHARS)
+        about = "\n".join([*(facts.value(n) or "" for n in known), told]).strip()
         found, records = self._rulebook.rules_for(claim, about=about)
         rules = self._with_usual(found, claim, module)
         entered = {n for n, s in facts.fields.items() if s.status == "entered" and s.value}
-        proposed = {n: s for n, s in _proposed(module, rules).items() if n not in entered}
+        proposed = self._proposed_again(facts, rules, module, entered)
         edits = [r for r in facts.rules if r.origin == "edit"]
         facts = replace(facts, rules=[*rules, *edits]).with_fields(proposed)
         return facts, [r.as_row() for r in records]
+
+    @staticmethod
+    def _proposed_again(
+        facts: Facts, rules: Sequence[Rule], module: Any, entered: Collection[str]
+    ) -> dict[str, FieldState]:
+        """The usual wording for other rules than before; the officer's own lines in it stay."""
+        lines = keep_own_lines(
+            {n: facts.value(n) for n in module.PROPOSED},
+            module.proposed(facts.rules),
+            module.proposed(rules),
+        )
+        return {n: FieldState(v, "check") for n, v in lines.items() if n not in entered}
 
     def _settled(self, facts: Facts, answers: Mapping[str, bool], module: Any) -> Facts:
         """A rule the officer accepts is written into the draft beside what stands there."""
@@ -434,7 +479,13 @@ class DraftingService:
         }
         officer_directions = any(d.status == "entered" for d in facts.directions)
         facts = Facts(
-            fields={**facts.fields, **dropped, **_proposed(module, rules), **extracted, **kept},
+            fields={
+                **facts.fields,
+                **dropped,
+                **self._proposed_again(facts, rules, module, kept),
+                **extracted,
+                **kept,
+            },
             directions=facts.directions if officer_directions else directions,
             pages_read=read,
             pages_total=len(pages),

@@ -209,7 +209,7 @@ def test_an_empty_message_or_someone_else_s_draft_is_refused(
     draft: dict,  # type: ignore[type-arg]
 ) -> None:
     assert ask(client, draft, "  ").status_code == 422
-    assert ask(client, draft, "x" * 2001).status_code == 422
+    assert ask(client, draft, "x" * 8001).status_code == 422
     unknown = {**draft, "id": "00000000-0000-0000-0000-000000000000"}
     assert ask(client, unknown, "remove paragraph 5").status_code == 404
 
