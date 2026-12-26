@@ -1445,10 +1445,11 @@ RULE_NOT_FOUND = (
     "I did not find that rule in the manual, so I have not written it. Tell me the law or the rule "
     "number, or give me the exact wording."
 )
-DRAFT_REQUEST_UNCLEAR = (  # beside the open draft, where nothing else is answered
+DRAFT_REQUEST_UNCLEAR = (  # beside the open draft, where no other letter is written
     "I could not tell what to change. Name the paragraph and what to do, for example \u201cmake "
     "paragraph 5 shorter\u201d or \u201cafter paragraph 4 add that the claim was received "
-    "late\u201d. For a question about a rule, go back to the chat."
+    "late\u201d. You can also ask a question about a rule or the court order here. For another "
+    "letter, go back to the chat."
 )
 DRAFT_CHANGE_UNCLEAR = (
     "I could not tell what to change in the draft. Name the paragraph and what to do, for example "

@@ -524,6 +524,10 @@ attached. A book of many laws needs the outline.
   as one message. It works only on the version of the draft that is on the screen, so "paragraph 5"
   is always the one the officer sees. These requests are not kept in the saved chat; the changes
   are kept in the draft.
+- The same box answers questions about a rule or the court order, with the pages to open. A message
+  that starts like a question ("what", "which", "how") is answered first, so a rule that is asked
+  about is not written into the document. A follow-up ("and for a lecturer?") is understood from the
+  last three messages in the box; what was said in the main chat is not known there.
 - Changes to the standard wording are kept separately and can each be undone. The reasons and the
   decision of a speaking order are kept in their own fields, and are changed there.
 - The draft can be moved to another format without reading the order again.

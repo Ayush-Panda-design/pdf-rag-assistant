@@ -16,7 +16,7 @@ import { Changes } from "./Changes";
 import { Details } from "./Details";
 import { DraftPaper } from "./DraftPaper";
 import { DraftRequest } from "./DraftRequest";
-import type { Changed } from "./DraftRequest";
+import type { Earlier, Replied } from "./DraftRequest";
 import { FormatMenu } from "./FormatMenu";
 import type { Writing } from "./ParagraphEditor";
 import { Rules } from "./Rules";
@@ -106,12 +106,19 @@ function Editor({ draft, onBack }: { draft: DraftView; onBack: () => void }) {
     else download.mutate();
   }
 
-  async function askFor(message: string): Promise<Changed> {
-    const { was, draft: now, answer } = await ask.send(message);
+  async function askFor(message: string, earlier: Earlier): Promise<Replied> {
+    const { was, draft: now, ...reply } = await ask.send({ message, earlier });
     if (now.revision !== was.revision) setAsked({ revision: now.revision, before: was.preview });
     const old = new Map(was.fields.map((field) => [field.name, field.value]));
     const field = now.fields.find((other) => other.status === "check" && other.value !== old.get(other.name));
-    return { answer, field: field?.name ?? null };
+    return { ...reply, field: field?.name ?? null };
+  }
+
+  function status(): string {
+    if (ask.isPending) return "Working…"; // perhaps only on an answer, so nothing is being saved
+    if (saving) return "Saving…";
+    if (form.hasProblem || rewrite.error) return "Not saved";
+    return unsaved ? "Not saved yet" : "Saved";
   }
 
   const saveParagraph = (change: ParagraphChange) =>
@@ -166,7 +173,7 @@ function Editor({ draft, onBack }: { draft: DraftView; onBack: () => void }) {
           <p className="hint">{order ? `From ${order.filename}` : "Made without a court order"}</p>
         </div>
         <p className="hint draft-saved" role="status">
-          {saving ? "Saving…" : form.hasProblem || rewrite.error ? "Not saved" : unsaved ? "Not saved yet" : "Saved"}
+          {status()}
         </p>
         <FormatMenu draft={draft} disabled={writing !== null || ask.isPending} />
         <button
@@ -229,7 +236,7 @@ function Editor({ draft, onBack }: { draft: DraftView; onBack: () => void }) {
   );
 }
 
-/** One court document: the page itself, a box to ask for changes, and what is left to settle. */
+/** One court document: the page itself, a box for questions and changes, and what is left to settle. */
 export function DraftEditor({ id, onBack }: Props) {
   const { data: draft, error, refetch } = useDraft(id);
   // Another format has other points and paragraphs, so its page starts afresh.

@@ -2169,3 +2169,10 @@ Having the components above does not make the system ready. Before officers rely
 - **Not mixing two people.** A request that does not refer back gets nothing from before. When several people were talked about and it is not clear who is meant, the app asks once; the reply completes the request. In a court document every fact from an earlier message has to be confirmed.
 - **Measured with the real model:** 71 of 71 messages go to the right place, 12 of them follow-ups in a chat (`python -m eval.routing --chat`). One message of 2,341 characters with an invented order gave a speaking order without gaps, with six paragraphs from the officer's own reasons and points. "Write a letter for him" used the name, college, dates and service told three messages before.
 - **Not yet**: the box beside the open draft does not see the chat. Moving a speaking order to an affidavit format leaves the reasons behind, the officer's own ones too.
+
+## PR 2j: questions beside the open draft
+
+- **One box for both.** The box in the draft editor only made changes; for a question the officer was sent back to the chat. `POST /drafts/{id}/messages` now also answers questions, with the chat's own parts: the router (`intent-v9`), the search in the manual and in the court order, and the check that each sentence names its passage. No new prompt and no new search.
+- **A question does not write into the document.** What opens like a question ("what", "which", "how many") is first taken as one (`opens_a_question`), and only if the router says it is none is it tried as a change. Everything else is tried as a change first, as before.
+- **Follow-ups.** Nothing is stored: the page sends the last three messages of the box with their replies, and the router uses them to complete the next one.
+- **Not yet**: the box does not know what was said in the main chat, and the chat does not show what was asked in the box. It writes no other letters.
