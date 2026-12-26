@@ -15,5 +15,9 @@ def plain(value: Any) -> Any:
 
 
 PlainText = Annotated[str, BeforeValidator(plain)]
-# What someone writes to the assistant in one go.
-Message = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2000)]
+# What someone writes to the assistant in one go: room for a whole case in one message. The page
+# has the same limit (frontend/src/config.ts).
+MAX_MESSAGE_CHARS = 8000
+Message = Annotated[
+    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=MAX_MESSAGE_CHARS)
+]

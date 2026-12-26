@@ -103,6 +103,7 @@ SPECS = {spec.name: spec for spec in FIELDS}
 _LABELS = {spec.name: spec.label for spec in FIELDS}
 DEFAULTS = {**affidavit.DEFAULTS, "contemnor_label": "Opp. Party"}
 PROPOSED: tuple[str, ...] = ()
+OWN_POINTS = "set_aside"  # the paragraph after which the officer's own points stand
 USUAL_LAWS: tuple[str, ...] = ()
 
 

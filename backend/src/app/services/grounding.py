@@ -5,6 +5,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import Literal
 
+from app.core.text import gist
 from app.core.timing import StageTimer
 from app.drafting.rules import Rule
 from app.prompt import ContextBlock
@@ -21,6 +22,7 @@ from app.services.book_reader import BookReader
 from app.services.turn import GenerationRecord
 
 Skip = Literal["below_similarity_floor", "context_empty"]
+_QUERY_CHARS = 2000  # a search works on the subject, not on every detail of a long message
 
 
 @dataclass
@@ -93,6 +95,7 @@ class ContextProvider:
         self._books = books
 
     def fetch(self, *, query: str, owner_id: str, document_id: str) -> GroundingContext:
+        query = gist(query, _QUERY_CHARS)
         book = self._books.book(document_id) if self._books else None
         if self._books is not None and book is not None:
             reading = self._books.read(book, query)

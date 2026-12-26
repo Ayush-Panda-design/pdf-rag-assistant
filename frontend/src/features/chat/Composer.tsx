@@ -52,6 +52,7 @@ export function Composer({
     !(disabled || busy || hold || attach?.reading) &&
     (value.trim().length > 0 || attached) &&
     value.length <= maxChars;
+  const tooMany = value.length - maxChars;
 
   function submit(event?: FormEvent) {
     event?.preventDefault();
@@ -98,12 +99,20 @@ export function Composer({
         ref={inputRef}
         rows={rows}
         value={value}
-        maxLength={maxChars}
+        aria-invalid={tooMany > 0 || undefined}
+        aria-describedby={tooMany > 0 ? `${id}-long` : undefined}
         disabled={disabled}
         placeholder={disabled && disabledReason ? disabledReason : placeholder}
         onChange={(event) => onChange(event.target.value)}
         onKeyDown={onKeyDown}
       />
+      {/* Nothing is cut off without a word: the officer decides what to leave out. */}
+      {tooMany > 0 && (
+        <p id={`${id}-long`} className="composer-problem" role="alert">
+          This message is too long. Shorten it by {tooMany.toLocaleString("en-IN")}{" "}
+          {tooMany === 1 ? "character" : "characters"}, or send the rest in a second message.
+        </p>
+      )}
       <div className="composer-foot">
         {attach && (
           <>
@@ -132,8 +141,8 @@ export function Composer({
           </>
         )}
         {value.length > maxChars * 0.8 ? (
-          <span className="hint" aria-live="off">
-            {value.length}/{maxChars}
+          <span className="hint composer-count" aria-live="off">
+            {value.length.toLocaleString("en-IN")} of {maxChars.toLocaleString("en-IN")}
           </span>
         ) : (
           // Keyboard advice means nothing on a touchscreen, so phones hide it.

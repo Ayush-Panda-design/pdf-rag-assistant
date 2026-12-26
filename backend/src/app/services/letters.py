@@ -2,6 +2,7 @@
 
 from collections.abc import Sequence
 
+from app.core.text import gist
 from app.core.timing import StageTimer
 from app.llm.base import LLMClient, LLMMessage
 from app.prompt import (
@@ -41,9 +42,11 @@ class LetterResponder:
     ) -> Turn:
         """`rules` are passages of the rule book on the matter, each with the book's name."""
         user_text = "\n".join(t.content for t in transcript if t.role == "user")
-        # Retrieve on the user's own words, newest last, so details given later still count.
+        # Retrieve on the user's own words, newest last, so details given later still count. A long
+        # message says at its beginning what the letter is about.
+        said = "\n".join(gist(t.content, _QUERY_CHARS) for t in transcript if t.role == "user")
         context = self._provider.fetch(
-            query=user_text[-_QUERY_CHARS:], owner_id=owner_id, document_id=document_id
+            query=said[-_QUERY_CHARS:], owner_id=owner_id, document_id=document_id
         )
         turn = Turn(
             kind="insufficient_context",

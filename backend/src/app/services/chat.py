@@ -26,8 +26,10 @@ from app.prompt import (
     DRAFT_CHANGE_UNCLEAR,
     DRAFT_REQUEST_UNCLEAR,
     FORMAT_PICK_PROMPT_VERSION,
+    INTENT_PROMPT_VERSION,
     LETTER_NEEDS_INFO_INTRO,
     SUGGESTED_TOPIC_QUESTION,
+    WHICH_CASE_QUESTION,
     TranscriptTurn,
     render_draft_answered,
     render_draft_questions,
@@ -80,11 +82,14 @@ from app.services.transcript import (
     last_was_clarification,
     latest_draft,
     letter_transcript,
+    older_messages,
     open_draft,
     open_format_question,
     pending_letter,
     recent_turns,
     said_of_order,
+    told_earlier,
+    unclear_request,
     without_small_talk,
 )
 from app.services.turn import GenerationRecord, Turn, add_tokens
@@ -320,6 +325,7 @@ class ChatService:
                     draft_id=_id_in(m.payload, "draft"),
                     order_id=_id_in(m.payload, "order"),
                     typed=_typed_in(m),
+                    refers_back=bool((m.payload or {}).get("refers_back")),
                 )
                 for m in self._conversations.list_messages(conversation_id=conversation.id)
             ]
@@ -341,10 +347,17 @@ class ChatService:
             topics = suggest_topics(
                 self._chunks.section_labels(owner_id=text_owner, document_id=document_id)
             )
-        recent = recent_turns(history)
+        recent, older = recent_turns(history), older_messages(history)
         history = without_small_talk(history)
         picked_topic = message in topics and not pending_letter(history)
-        drafted = open_draft(history)
+        typed = message
+        # The reply to "which person do you mean?" completes the request that raised the question.
+        unclear = unclear_request(history)
+        if picked_topic or match_shortcut(message, awaiting_reply=True) is not None:
+            unclear = None
+        if unclear is not None:
+            message, history = f"{unclear}\n{message}", history[:-2]
+        drafted = open_draft(history) if unclear is None else None
         turn: Turn | None = None
         if drafted is not None and order is not None and order_id and not names_a_format(message):
             turn = self._from_order(owner_id, drafted, order.id, message)
@@ -358,11 +371,13 @@ class ChatService:
                 message,
                 history,
                 recent,
+                older,
                 owner_id,
                 case_id,
                 in_book=in_book and order is None,
                 court_order=court_order,
                 picked_topic=picked_topic,
+                settled=unclear is not None or order is not None,
             )
             # "how many rules are there in total" says which document only once it is reworded.
             if (
@@ -382,16 +397,32 @@ class ChatService:
                     prompt_version=DRAFT_ANSWER_PROMPT_VERSION,
                     reason="change_unclear",
                 )
+        if turn is None and intent.earlier == "unclear":
+            turn = Turn(
+                kind="clarification",
+                text=WHICH_CASE_QUESTION,
+                prompt_version=INTENT_PROMPT_VERSION,
+                reason="case_unclear",
+            )
         interpreted_as: str | None = None
         editing = intent.intent == "letter_edit" and turn is None
+        refers_back = intent.earlier != "no"
         if turn is not None:
             pass
         elif choice is not None and choice.outcome in ("draft", "ask"):
-            turn = self._court_document(choice, asked, owner_id, case_id)
+            turn = self._court_document(
+                choice,
+                asked,
+                owner_id,
+                case_id,
+                earlier=told_earlier(history, refers_back=refers_back),
+            )
         elif intent.intent == "letter" or intent.intent == "letter_edit":
             rules, searched = self._rules_for(owner_id, case_id, attached=order is not None)
             turn = self._letters.draft(
-                transcript=letter_transcript(history, message, editing=editing),
+                transcript=letter_transcript(
+                    history, message, editing=editing, refers_back=refers_back
+                ),
                 owner_id=owner_id if order else text_owner,
                 document_id=str(case_id),
                 today=today,
@@ -417,7 +448,10 @@ class ChatService:
                 question=intent.standalone_question,
                 typed=None if picked_topic else message,
                 allow_clarification=not (
-                    off_topic or picked_topic or last_was_clarification(history)
+                    off_topic
+                    or picked_topic
+                    or unclear is not None
+                    or last_was_clarification(history)
                 ),
                 today=today,
             )
@@ -457,7 +491,7 @@ class ChatService:
         reply = self._save(
             owner_id,
             conversation.id,
-            message,
+            typed,
             turn,
             intent.model,
             tokens_in,
@@ -467,6 +501,7 @@ class ChatService:
             if order is not None and order_id
             else None,
             interpreted_as=interpreted_as,
+            refers_back=refers_back,
             generations=[
                 intent.generation,
                 choice.generation if choice else None,
@@ -488,6 +523,7 @@ class ChatService:
                     "expanded": turn.expanded,
                     "drafts": turn.drafts,
                     "rewritten": interpreted_as is not None,
+                    "earlier": intent.earlier,
                     "cited": len(turn.citations),
                     "dropped_claims": turn.dropped_claims,
                     "unknown_citations": turn.unknown_citations,
@@ -606,16 +642,20 @@ class ChatService:
         message: str,
         history: Sequence[HistoryItem],
         recent: Sequence[TranscriptTurn],
+        older: Sequence[str],
         owner_id: str,
         document_id: uuid.UUID,
         *,
         in_book: bool,
         court_order: bool,
         picked_topic: bool,
+        settled: bool,
     ) -> tuple[IntentResult, FormatChoice | None, list[str]]:
         """What the message is and, when a document is wanted from a court paper, which of the
         department's formats fits, with everything the officer wrote towards it. `document_id` is
-        the court paper, or the rule book when no order is open (`in_book`)."""
+        the court paper, or the rule book when no order is open (`in_book`). `settled`: it is
+        known whose case is meant, from the order or because the officer has just said so."""
+        earlier = told_earlier(history, refers_back=False)
         waiting = open_format_question(history)
         if waiting is not None:
             question, said = waiting
@@ -624,19 +664,28 @@ class ChatService:
             choice = chosen_option(question, message)
             if choice is None:  # typed an answer instead of picking one
                 pages = self._drafting.source(owner_id=owner_id, document_id=document_id)
-                choice = self._formats.pick(asked, pages)
+                choice = self._formats.pick([*earlier, *asked], pages)
             if choice.outcome != "other":
                 return as_letter, choice, asked
             return (
                 self._route(
-                    message, history, recent, court_order=court_order, picked_topic=picked_topic
+                    message,
+                    history,
+                    recent,
+                    older,
+                    court_order=court_order,
+                    picked_topic=picked_topic,
                 ),
                 choice,
                 [message],
             )
         intent = self._route(
-            message, history, recent, court_order=court_order, picked_topic=picked_topic
+            message, history, recent, older, court_order=court_order, picked_topic=picked_topic
         )
+        if intent.earlier == "unclear":
+            if not settled and intent.intent in ("question", "letter"):
+                return intent, None, [message]
+            intent = replace(intent, earlier="yes")
         if intent.intent == "letter_edit" and latest_draft(history) is not None:
             return intent, None, [message]
         wanted = intent.intent == "letter" and not pending_letter(history)
@@ -644,16 +693,23 @@ class ChatService:
             return intent, None, [message]
         pages = self._drafting.source(owner_id=owner_id, document_id=document_id)
         # In a built-in rule book the officer has no order open and tells the case in the chat.
-        told = in_book and about_a_case(message)
+        earlier = told_earlier(history, refers_back=intent.earlier == "yes")
+        told = in_book and any(about_a_case(text) for text in (message, *earlier))
         if not (told or looks_like_court_paper(pages)):
             return intent, None, [message]
-        choice = self._formats.pick([message], pages)
+        choice = self._formats.pick([*earlier, message], pages)
         if choice.outcome == "letter":
             intent = replace(intent, intent="letter")
         return intent, choice, [message]
 
     def _court_document(
-        self, choice: FormatChoice, asked: Sequence[str], owner_id: str, document_id: uuid.UUID
+        self,
+        choice: FormatChoice,
+        asked: Sequence[str],
+        owner_id: str,
+        document_id: uuid.UUID,
+        *,
+        earlier: Sequence[str],
     ) -> Turn:
         """Prepare the document, or ask the one question that settles its format."""
         if choice.template is None:
@@ -669,6 +725,7 @@ class ChatService:
             document_id=document_id,
             template=choice.template,
             request="\n".join(asked),
+            earlier="\n".join(earlier),
         )
         return self._ready_turn(
             draft, because=choice.because, said_by_officer=choice.said_by_officer
@@ -754,6 +811,7 @@ class ChatService:
         message: str,
         history: Sequence[HistoryItem],
         recent: Sequence[TranscriptTurn],
+        older: Sequence[str],
         *,
         court_order: bool,
         picked_topic: bool,
@@ -776,6 +834,7 @@ class ChatService:
             finished_letter=finished_letter(history) or latest_draft(history) is not None,
             court_order=court_order,
             recent=recent,
+            earlier=older,
         )
 
     def _save(
@@ -791,14 +850,20 @@ class ChatService:
         message_kind: str | None = None,
         interpreted_as: str | None = None,
         order: AttachedOrder | None = None,
+        refers_back: bool = False,
         generations: Sequence[GenerationRecord | None] = (),
     ) -> uuid.UUID:
+        about: dict[str, Any] = {}
+        if order is not None:
+            about["order"] = order.model_dump(mode="json")
+        if refers_back:  # so that the next messages about the same letter know it too
+            about["refers_back"] = True
         self._conversations.add_message(
             conversation_id=conversation_id,
             role="user",
             content=message,
             kind=message_kind,
-            payload={"order": order.model_dump(mode="json")} if order else None,
+            payload=about or None,
         )
         answerable = {
             "answer": True,
