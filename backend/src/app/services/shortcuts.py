@@ -58,6 +58,12 @@ _ABOUT_CONTENTS = re.compile(
 # An acknowledgement, unless the last reply asked something: then it may be the answer to it.
 _ACKNOWLEDGEMENTS = ("ok", "okay", "cool", "great", "nice", "got it", "perfect")
 
+# Opens a question. "What if we add ..." and "how about ..." may ask for a change instead.
+_QUESTION = re.compile(
+    r"(?:please |kindly )?(?:(?:tell|show) me |explain )?"
+    r"(?:what|whats|which|who|whom|whose|when|where|why|how)\b(?! (?:if|about|not)\b)"
+)
+
 _LOOKUP: dict[str, ChatIntent] = {
     phrase: intent for intent, phrases in _PHRASES.items() for phrase in phrases
 }
@@ -77,6 +83,11 @@ def match_shortcut(message: str, *, awaiting_reply: bool) -> ChatIntent | None:
     if asks_what_it_holds(message):
         return "about_contents"
     return _LOOKUP.get(text)
+
+
+def opens_a_question(message: str) -> bool:
+    """Whether it starts like a question ("what is the rule on ..."), not like a request."""
+    return _QUESTION.match(_plain(message)) is not None
 
 
 def asks_what_it_holds(question: str, name: str = "") -> bool:

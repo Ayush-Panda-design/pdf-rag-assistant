@@ -52,7 +52,7 @@ from app.schemas.chat import (
     Kind,
     LetterSegmentView,
 )
-from app.schemas.drafts import DraftMessageReply, DraftView
+from app.schemas.drafts import DraftMessageReply, DraftView, Exchange
 from app.services.drafting import LEAVE_RULE, USE_RULE, DraftingService, DraftReply
 from app.services.formats import (
     FIRST_PAGES,
@@ -71,7 +71,7 @@ from app.services.order_rules import order_rules_turn
 from app.services.qa import QAResponder
 from app.services.rulebook import Rulebook, claim_in
 from app.services.search import ensure_searchable
-from app.services.shortcuts import asks_what_it_holds, match_shortcut
+from app.services.shortcuts import asks_what_it_holds, match_shortcut, opens_a_question
 from app.services.smalltalk import SmallTalkResponder
 from app.services.suggestions import suggest_topics
 from app.services.transcript import (
@@ -96,6 +96,7 @@ from app.services.turn import GenerationRecord, Turn, add_tokens
 
 _MAX_CHATS_LISTED = 50
 _TITLE_CHARS = 70
+_OFFICE_TIME_ZONE = "Asia/Kolkata"  # drafts are for offices in Odisha, whatever the browser says
 # Words that only a question about the attached order uses, not one about a rule.
 _ABOUT_ORDER = re.compile(
     r"\b(?:orders?|court|judge|petitioners?|petition|direct(?:s|ed|ions?)?)\b", re.IGNORECASE
@@ -125,6 +126,16 @@ def _what_was_done(reply: DraftReply, *, beside_draft: bool = False) -> str:
         rule_not_found=reply.rule_not_found,
         to_do=None if beside_draft else to_do,
     )
+
+
+def _to_read(
+    order: DocumentRow | None, books: Sequence[DocumentRow], message: str
+) -> list[DocumentRow]:
+    """With an order there are two places to look: the order first for a question about the case,
+    the manual first for one about the rules."""
+    if order is None:
+        return list(books)
+    return [order, *books] if _ABOUT_ORDER.search(message) else [*books, order]
 
 
 def _typed_in(message: MessageRow) -> str:
@@ -759,21 +770,109 @@ class ChatService:
         return self._draft_turn(reply.draft, _what_was_done(reply), DRAFT_ANSWER_PROMPT_VERSION)
 
     def message_draft(
-        self, *, owner_id: str, draft_id: uuid.UUID, revision: int, message: str
+        self,
+        *,
+        owner_id: str,
+        draft_id: uuid.UUID,
+        revision: int,
+        message: str,
+        earlier: Sequence[Exchange] = (),
     ) -> DraftMessageReply:
         """A message typed beside the open draft: the same changes as in the chat, on the page the
-        officer is looking at. It is not part of a saved chat; what it changes is kept in the
-        draft, where each change can be undone."""
+        officer is looking at, and the same answers from the manual and the court order. It is not
+        part of a saved chat; what it changes is kept in the draft, where each change can be
+        undone. What opens like a question is first taken as one, so that asking about a rule
+        does not write it into the document."""
         reply = None
         if not match_shortcut(message, awaiting_reply=False):
-            reply = self._drafting.apply_message(
-                owner_id=owner_id, draft_id=draft_id, message=message, revision=revision
-            )
+            is_question = opens_a_question(message)
+            if is_question:
+                reply = self._answer_beside(owner_id, draft_id, message, earlier)
+            if reply is None:
+                done = self._drafting.apply_message(
+                    owner_id=owner_id, draft_id=draft_id, message=message, revision=revision
+                )
+                if done is not None:
+                    text = _what_was_done(done, beside_draft=True)
+                    return DraftMessageReply(answer=text, draft=done.draft)
+                if not is_question:
+                    reply = self._answer_beside(owner_id, draft_id, message, earlier)
         if reply is None:
             draft = self._drafting.get(owner_id=owner_id, draft_id=draft_id)
-            return DraftMessageReply(answer=DRAFT_REQUEST_UNCLEAR, draft=draft)
-        answer = _what_was_done(reply, beside_draft=True)
-        return DraftMessageReply(answer=answer, draft=reply.draft)
+            reply = DraftMessageReply(answer=DRAFT_REQUEST_UNCLEAR, draft=draft)
+        return reply
+
+    def _answer_beside(
+        self, owner_id: str, draft_id: uuid.UUID, message: str, earlier: Sequence[Exchange]
+    ) -> DraftMessageReply | None:
+        """The answer to a question asked beside the open draft; None when it is no question."""
+        draft = self._drafting.get(owner_id=owner_id, draft_id=draft_id)
+        document = self._documents.get_readable(owner_id=owner_id, document_id=draft.document_id)
+        order = None if document.built_in else document
+        recent = [
+            line
+            for said in earlier
+            for line in (
+                TranscriptTurn(role="user", content=said.asked),
+                TranscriptTurn(role="assistant", content=said.answer),
+            )
+        ]
+        intent = self._classifier.classify(
+            message,
+            pending_letter=False,
+            finished_letter=True,
+            court_order=order is not None and bool(self._book_topics),
+            recent=recent,
+        )
+        turn: Turn | None = None
+        if order is not None and intent.intent == "order_rules":
+            turn = self._order_rules(owner_id, order.id, (), message)
+        elif intent.intent in ("question", "off_topic", "about_contents", "order_rules"):
+            books = [
+                self._documents.get_readable(owner_id=owner_id, document_id=book)
+                for book in self._book_topics
+            ]
+            read = _to_read(order, books or [document], message)
+            for paper in read:
+                ensure_searchable(paper, self._embedder)
+            turn = self._answer(
+                [(paper.owner_id, paper.id) for paper in read],
+                question=intent.standalone_question,
+                typed=message,
+                allow_clarification=False,
+                today=todays_date_line(_OFFICE_TIME_ZONE),
+            )
+        records = [intent.generation, *(turn.generations if turn else [])]
+        self._generations.add_many(
+            owner_id=owner_id,
+            conversation_id=None,
+            message_id=None,
+            draft_id=draft_id,
+            records=[r.as_row() for r in records if r is not None],
+        )
+        self._session.commit()
+        logger.info(
+            "draft_question",
+            extra={
+                "ctx": {
+                    "draft_id": str(draft_id),
+                    "intent": intent.intent,
+                    "kind": turn.kind if turn else None,
+                    "cited": len(turn.citations) if turn else 0,
+                }
+            },
+        )
+        if turn is None or (turn.kind == "insufficient_context" and intent.intent == "off_topic"):
+            return None
+        understood = intent.standalone_question
+        return DraftMessageReply(
+            answer=turn.text,
+            draft=draft,
+            claims=turn.claims,
+            citations=turn.citations,
+            dropped_claims=turn.dropped_claims if turn.kind == "answer" else 0,
+            interpreted_as=understood if _normalise(understood) != _normalise(message) else None,
+        )
 
     def _draft_turn(self, draft: DraftView, text: str, prompt_version: str) -> Turn:
         """A court document, with the questions whose answers would complete it. Whether a rule

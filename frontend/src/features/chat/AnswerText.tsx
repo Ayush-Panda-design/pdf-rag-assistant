@@ -4,7 +4,10 @@ import { pageLabel } from "./CitationList";
 // A claim that starts a list item goes on its own line.
 const LIST_ITEM = /^(?:[-*\u2022]|\d{1,2}[.)]|\(?[a-z]\))\s/;
 
-function Refs({ claim, response }: { claim: Claim; response: ChatResponse }) {
+/** An answer in the chat, or one given beside an open draft. */
+type Answer = Pick<ChatResponse, "answer" | "claims" | "citations" | "dropped_claims">;
+
+function Refs({ claim, response }: { claim: Claim; response: Answer }) {
   const refs = claim.source_ids
     .map((id) => response.citations.findIndex((c) => c.source_id === id))
     .filter((index) => index >= 0);
@@ -23,7 +26,7 @@ function Refs({ claim, response }: { claim: Claim; response: ChatResponse }) {
 }
 
 /** The answer sentence by sentence, each followed by the numbers of the sources it cites. */
-export function AnswerText({ response }: { response: ChatResponse }) {
+export function AnswerText({ response }: { response: Answer }) {
   if (response.claims.length === 0) return <p className="prose">{response.answer}</p>;
   return (
     <>

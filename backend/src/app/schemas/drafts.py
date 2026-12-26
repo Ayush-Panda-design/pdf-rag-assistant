@@ -2,10 +2,11 @@
 
 import uuid
 from datetime import datetime
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StringConstraints
 
+from app.schemas.chat import CitationView, ClaimView
 from app.schemas.text import Message, PlainText
 
 FieldStatus = Literal["found", "check", "entered", "profile", "default"]
@@ -164,16 +165,32 @@ class UpdateDraftRequest(BaseModel):
     save_profile: bool = False
 
 
+class Exchange(BaseModel):
+    """A message typed beside the open draft and the reply to it."""
+
+    asked: Message
+    answer: Annotated[str, StringConstraints(strip_whitespace=True, max_length=4000)]
+
+
 class DraftMessageRequest(BaseModel):
-    """What the officer asks for in the chat beside the open draft."""
+    """What the officer asks or asks for beside the open draft."""
 
     revision: int = Field(ge=1)
     message: Message
+    # What was said there just before, oldest first, so that "and for a lecturer?" is understood.
+    # These messages are not saved, so the page sends them along.
+    earlier: list[Exchange] = Field(default_factory=list, max_length=3)
 
 
 class DraftMessageReply(BaseModel):
+    """What was changed, or the answer to a question with the passages it came from."""
+
     answer: str
     draft: DraftView
+    claims: list[ClaimView] = []
+    citations: list[CitationView] = []
+    dropped_claims: int = 0
+    interpreted_as: str | None = None
 
 
 class ChangeFormatRequest(BaseModel):

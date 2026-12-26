@@ -5,6 +5,7 @@ import { authKeys } from "./auth";
 import { ApiError, download, patchJson, postJson, request } from "./client";
 import type {
   DraftMessageReply,
+  DraftMessageRequest,
   DraftSummary,
   DraftTemplate,
   DraftView,
@@ -121,18 +122,23 @@ function useCountAgain() {
   return { onSettled: () => void queryClient.invalidateQueries({ queryKey: authKeys.usage }) };
 }
 
-/** Changes the draft as the officer asks in their own words. `was` is the draft before it. */
+/** For the minutes after a release in which the server is still the one before it. */
+const NO_SOURCES = { claims: [], citations: [], dropped_claims: 0, interpreted_as: null };
+
+/** Changes the draft as the officer asks in their own words, or answers their question. `was` is the
+ * draft before it. */
 export function useAskDraft(id: string) {
   const ask = useDraftChange(
     id,
-    async (message: string, was) => {
-      const body = { revision: was.revision, message };
-      return { was, ...(await postJson<DraftMessageReply>(`/drafts/${id}/messages`, body)) };
+    async (asked: Omit<DraftMessageRequest, "revision">, was) => {
+      const body = { revision: was.revision, ...asked };
+      const reply = await postJson<DraftMessageReply>(`/drafts/${id}/messages`, body);
+      return { was, ...NO_SOURCES, ...reply };
     },
     (reply) => reply.draft,
   );
   const count = useCountAgain();
-  return { isPending: ask.isPending, send: (message: string) => ask.mutateAsync(message, count) };
+  return { isPending: ask.isPending, send: (asked: Omit<DraftMessageRequest, "revision">) => ask.mutateAsync(asked, count) };
 }
 
 /** Reads the order again; what the officer entered stays. */

@@ -97,11 +97,16 @@ def message_draft(
     services: Services,
     session: DbSession,
 ) -> DraftMessageReply:
-    """Change the open draft as the officer asks in their own words. One model call, counted like
-    a message. 409 if the draft was changed elsewhere."""
+    """Change the open draft as the officer asks in their own words, or answer their question
+    about a rule or the court order. Counted like a message. 409 if a change is asked for and the
+    draft was changed elsewhere."""
     services.usage_service(session).charge_chat(owner_id)
     return services.chat_service(session).message_draft(
-        owner_id=owner_id, draft_id=draft_id, revision=body.revision, message=body.message
+        owner_id=owner_id,
+        draft_id=draft_id,
+        revision=body.revision,
+        message=body.message,
+        earlier=body.earlier,
     )
 
 

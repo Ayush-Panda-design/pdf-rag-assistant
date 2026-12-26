@@ -206,15 +206,21 @@ export interface DraftLink {
   document_id: string | null;
 }
 
+/** What was changed, or the answer to a question with the passages it came from. */
 export interface DraftMessageReply {
   answer: string;
   draft: DraftView;
+  claims: ClaimView[];
+  citations: CitationView[];
+  dropped_claims: number;
+  interpreted_as: string | null;
 }
 
-/** What the officer asks for in the chat beside the open draft. */
+/** What the officer asks or asks for beside the open draft. */
 export interface DraftMessageRequest {
   revision: number;
   message: string;
+  earlier?: Exchange[];
 }
 
 export interface DraftSummary {
@@ -264,6 +270,12 @@ export interface EditView {
 export interface EditableView {
   key: string;
   text: string;
+}
+
+/** A message typed beside the open draft and the reply to it. */
+export interface Exchange {
+  asked: string;
+  answer: string;
 }
 
 export interface FieldView {

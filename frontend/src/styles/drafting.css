@@ -245,7 +245,7 @@
     serif;
 }
 
-/* Asking for a change, under the page */
+/* Questions and changes, under the page */
 
 .request {
   display: grid;
@@ -256,17 +256,35 @@
 }
 
 .request-reply {
-  position: relative;
   display: grid;
-  gap: 8px;
-  max-height: 30vh;
-  padding: 12px 48px 14px 18px;
-  overflow-y: auto;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 10px 4px;
+  padding: 8px 8px 14px 18px;
   border: 1px solid var(--border);
   border-radius: 18px;
   background: var(--surface);
   box-shadow: var(--shadow);
   font-size: 0.94rem;
+}
+
+.request-list {
+  position: relative;
+  display: grid;
+  gap: 14px;
+  max-height: 38vh;
+  padding: 4px 8px 0 0;
+  overflow-y: auto;
+}
+
+.request-said {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+
+.request-said + .request-said {
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
 }
 
 .request-asked {
@@ -278,9 +296,8 @@
 }
 
 .request-close {
-  position: absolute;
-  top: 6px;
-  right: 6px;
+  grid-area: 1 / 2;
+  align-self: start;
 }
 
 .request .composer {

@@ -565,13 +565,13 @@ describe("asking for a change", () => {
     open();
     fireEvent.click(await screen.findByLabelText(READ));
     send("make paragraph 2 shorter");
-    expect(await screen.findByText("Changing the document…")).toBeInTheDocument();
+    expect(await screen.findByText("Working on it…")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Edit paragraph 1" })).toBeDisabled();
     reply();
     expect(await screen.findByText("I have changed paragraph 2.")).toBeInTheDocument();
     expect(calls.find((c) => c.method === "POST")).toMatchObject({
       path: "/drafts/draft-1/messages",
-      body: { revision: 3, message: "make paragraph 2 shorter" },
+      body: { revision: 3, message: "make paragraph 2 shorter", earlier: [] },
     });
     expect(page().querySelectorAll(".pv-new")).toHaveLength(1);
     expect(page().querySelector(".pv-new")).toHaveTextContent("That, I have read it.");
@@ -599,6 +599,38 @@ describe("asking for a change", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Check and confirm the changes" }));
     expect(screen.getByLabelText("Reasons")).toHaveFocus();
     expect([...page().querySelectorAll(".pv-new")].map((p) => p.textContent)).toEqual(["(4) Heard."]);
+  });
+
+  it("answers a question with its pages, and sends it along with the next one", async () => {
+    const answer = {
+      answer: "Rule 4 fixes thirty days.",
+      claims: [{ kind: "fact", text: "Rule 4 fixes thirty days.", source_ids: ["S1"] }],
+      citations: [
+        { source_id: "S1", chunk_id: "c1", page_start: 41, page_end: 41, section: "Rule 4", excerpt: "within thirty days",
+          book: "Example Rules, 1990", document_id: "book-1" },
+      ],
+      dropped_claims: 0,
+      interpreted_as: null,
+    };
+    const calls = backend(finished({ preview }), () => ({ json: { ...answer, draft: finished({ preview }) } }));
+    open();
+    fireEvent.click(await screen.findByLabelText(READ));
+    send("what is the time limit?");
+    const replies = screen.getByRole("log", { name: "Replies" });
+    expect(await within(replies).findByLabelText("Source 1, p. 41")).toBeInTheDocument();
+    expect(within(replies).getByRole("button", { name: "Open page 41" })).toBeInTheDocument();
+    // The document is as it was: nothing is marked, and it need not be read again.
+    expect(page().querySelectorAll(".pv-new")).toHaveLength(0);
+    expect(screen.getByLabelText(READ)).toBeChecked();
+
+    send("and for a lecturer?");
+    await waitFor(() => expect(within(replies).getAllByText("Sources")).toHaveLength(2));
+    expect(changes(calls)[1]).toMatchObject({
+      message: "and for a lecturer?",
+      earlier: [{ asked: "what is the time limit?", answer: "Rule 4 fixes thirty days." }],
+    });
+    press("Close the replies");
+    expect(replies).toBeEmptyDOMElement();
   });
 
   it("keeps the message and the page when it cannot be sent", async () => {
